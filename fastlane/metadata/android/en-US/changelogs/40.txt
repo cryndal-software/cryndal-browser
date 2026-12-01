@@ -1,0 +1,8 @@
+New in this test build:
+- Password manager: the browser asks to save a password after you sign in, and
+  offers saved passwords on the login page.
+- Import passwords from Chrome's exported CSV file.
+- Profile screen: photo, name, saved passwords, encrypted backup and restore,
+  all offline.
+- Highest refresh rate: 120Hz screens run at 120Hz.
+- Smoother screens and tab switches.

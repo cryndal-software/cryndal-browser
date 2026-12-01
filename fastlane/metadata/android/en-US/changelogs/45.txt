@@ -1,0 +1,12 @@
+1.3.2
+
+- Password manager: save a login once, then fill it with one tap from the bar on
+  the login page. The bar appears only where the page has a password box.
+- The password list moved to Settings and asks for the phone lock before it
+  opens. Passwords are stored encrypted with a key kept in the Android Keystore.
+- Import Chrome's exported CSV, and keep an encrypted backup with your own
+  passphrase.
+- Profile row on top of the menu, a profile settings screen, and a switch for the
+  screen's highest refresh rate.
+- The menu opens in its own window with lighter rows, so scrolling is smoother.
+- About screen lists the new features, with tappable links.

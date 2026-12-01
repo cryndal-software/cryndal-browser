@@ -78,7 +78,7 @@ JAVA_HOME=/path/to/jdk-17 PATH=$JAVA_HOME/bin:$PATH bash build.sh
 
 ## Gotchas
 
-- `Updater` hardcodes `Mamun015/skyble-browser`; renaming the repo breaks updates.
+- `Updater` hardcodes `skyble-software/skyble-browser`; renaming the repo breaks updates.
 - The update check compares the release `tag_name` with the installed
   `versionName`; test builds must follow the `1.2.5 test 1` pattern handled by
   `Updater.baseVersion`.

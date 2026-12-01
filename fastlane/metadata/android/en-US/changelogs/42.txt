@@ -1,0 +1,5 @@
+Fixed in this test build:
+- Menu scrolling is smoother (no over-scroll glow, lighter shadow).
+- The close cross in the menu header is gone; tap outside the menu to close it.
+- The saved-password bar now appears only on pages that actually have a login
+  form, not on every page of a site.

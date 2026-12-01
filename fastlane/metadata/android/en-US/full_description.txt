@@ -35,6 +35,16 @@ everything else live on the phone and can be cleared from the settings screen
 in one tap. If a site presents a broken security certificate, Skyble warns you
 before the page opens and lets you decide.
 
+Passwords
+
+When you log in, Skyble offers to save the password. Next time the login page
+opens, a small bar fills the username and password with one tap. The bar only
+appears on pages that really have a password box. The saved list is in Settings
+and asks for your phone lock before it opens, and it locks again after a minute
+away. Passwords are encrypted on the device with a key held in the Android
+Keystore, Chrome's exported CSV can be imported, and an encrypted backup can be
+kept with your own passphrase. Nothing is uploaded.
+
 Reading
 
 Choose a light theme, a dark theme, follow the system setting, or force every

@@ -4,14 +4,14 @@
 
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%205.0%2B-3DDC84.svg)](https://developer.android.com)
-[![Latest release](https://img.shields.io/github/v/release/Mamun015/skyble-browser)](https://github.com/Mamun015/skyble-browser/releases)
-[![APK size](https://img.shields.io/badge/APK-2.9%20MB-blueviolet.svg)](https://github.com/Mamun015/skyble-browser/releases)
+[![Latest release](https://img.shields.io/github/v/release/skyble-software/skyble-browser)](https://github.com/skyble-software/skyble-browser/releases)
+[![APK size](https://img.shields.io/badge/APK-2.9%20MB-blueviolet.svg)](https://github.com/skyble-software/skyble-browser/releases)
 
-**Website: [mamun015.github.io/skyble-browser](https://mamun015.github.io/skyble-browser/)**
+**Website: [skyble-software.github.io/skyble-browser](https://skyble-software.github.io/skyble-browser/)**
 
-**Download page with checksum and install steps: [download](https://mamun015.github.io/skyble-browser/download.html)** · [বাংলা](https://mamun015.github.io/skyble-browser/bn.html)
+**Download page with checksum and install steps: [download](https://skyble-software.github.io/skyble-browser/download.html)** · [বাংলা](https://skyble-software.github.io/skyble-browser/bn.html)
 
-**Download the latest APK: [SkybleBrowser-1.3.1.apk](https://github.com/Mamun015/skyble-browser/releases/latest)** (version 1.3.1, Android 5.0+, about 3 MB)
+**Download the latest APK: [SkybleBrowser-1.3.2.apk](https://github.com/skyble-software/skyble-browser/releases/latest)** (version 1.3.2, Android 5.0+, about 3 MB, published by Skyble Software)
 
 A fast, light web browser for Android with a downloader and a video player built
 in. No ads, no tracking, no account. Pages translate themselves as they open,
@@ -19,7 +19,8 @@ and on Android 12+ the palette comes from your wallpaper. Tabs show up as a grid
 of page previews, videos from websites and from your download list play in the
 app's own player, YouTube videos save at up to 1080p as ordinary MP4 files, and
 media from other sites lands in the same download list. Downloads can be handed
-to the download app you already use. Pages are drawn by the Android System
+to the download app you already use. Saved passwords fill in with one tap and
+stay encrypted behind your phone lock. Pages are drawn by the Android System
 WebView so the engine stays current with the phone.
 
 ## Screenshots
@@ -103,6 +104,26 @@ WebView so the engine stays current with the phone.
 - One-tap clearing of history, bookmarks, cookies, cache or everything
 - Invalid certificate warning before a page opens, with an explicit "open anyway"
 
+**Passwords**
+- Offers to save the password when you log in, and a small bar on login pages
+  fills the saved username and password with one tap
+- The bar appears only where the page really has a password box, so a news page
+  on the same site does not get one; incognito tabs save and fill nothing
+- The saved list lives in Settings, not in the menu, and opens only after the
+  phone lock (PIN, pattern, password or fingerprint); it asks again after a
+  minute away
+- Entries are encrypted on the device with AES-256-GCM and a key kept in the
+  Android Keystore, so a copy of the file is useless on another phone
+- Import the CSV that Chrome exports, and take an encrypted backup protected by
+  your own passphrase (PBKDF2 and AES-GCM), restorable on a new phone
+- Nothing is uploaded, and no password ever leaves the phone
+
+**Display**
+- A Settings switch that asks the screen for its highest refresh rate, up to
+  120 Hz
+- Menu, tab switch and screen changes animate on the UI thread; the menu runs in
+  its own window so scrolling stays smooth over a heavy page
+
 **Reading**
 - Four themes: follow system, always light, always dark, force every page dark
 - On Android 12+, the palette follows your phone's Material You wallpaper colors
@@ -124,7 +145,7 @@ WebView so the engine stays current with the phone.
 
 ## Install
 
-1. Download `SkybleBrowser-<version>.apk` from the [latest release](https://github.com/Mamun015/skyble-browser/releases/latest).
+1. Download `SkybleBrowser-<version>.apk` from the [latest release](https://github.com/skyble-software/skyble-browser/releases/latest).
 2. Open the file and allow installation from your browser or file manager when asked.
 
 Android 5.0 or newer. Updates install over the previous build, no uninstall needed.

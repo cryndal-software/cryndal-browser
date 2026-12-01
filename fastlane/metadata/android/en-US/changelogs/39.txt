@@ -1,0 +1,3 @@
+Publisher is now Skyble Software. About screen links to skyble.pages.dev,
+skyblesoftware@gmail.com and github.com/skyble-software. Update check and the
+Skyble Tube download link point at the new repositories. Nothing else changed.

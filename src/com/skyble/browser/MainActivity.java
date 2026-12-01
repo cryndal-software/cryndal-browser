@@ -2,6 +2,7 @@ package com.skyble.browser;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -19,7 +20,12 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextUtils;
+import android.text.method.LinkMovementMethod;
+import android.text.style.ClickableSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -109,6 +115,16 @@ public class MainActivity extends Activity {
     private FrameLayout screen, holder;
     private SharedPreferences prefs;
     private View overlay;
+    /** মেনু এখন নিজের উইন্ডোতে (Dialog) — WebView-এর সাথে এক উইন্ডোতে থাকলে স্ক্রল আটকে যায় */
+    private Dialog menuDialog;
+    /** পেজের নিচে "সেভ করা পাসওয়ার্ড বসান" ছোট বার */
+    private View credBar;
+    /** কোন ঠিকানার জন্য বারটা দেখানো হচ্ছে, একই পেজে বারবার আঁকা এড়াতে */
+    private String credBarUrl;
+    /** ব্যবহারকারী যেখানে বারটা বন্ধ করেছেন, সেখানে আর দেখানো হয় না */
+    private String credBarClosedUrl;
+    /** একই সাইটে বারবার সেভের প্রম্পট আসবে না */
+    private final java.util.HashSet<String> credAsked = new java.util.HashSet<String>();
 
     private final List<Tab> tabs = new ArrayList<>();
 
@@ -268,6 +284,7 @@ public class MainActivity extends Activity {
         }
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(cBg));
+        RefreshRate.apply(this);
 
         buildShell();
         restoreSession();
@@ -439,6 +456,10 @@ public class MainActivity extends Activity {
         }
         if (fullView != null) {
             exitFullscreen();
+            return;
+        }
+        if (menuDialog != null) {
+            closeOverlay();
             return;
         }
         if (overlay != null) {
@@ -1009,7 +1030,8 @@ public class MainActivity extends Activity {
 
     private void selectTab(int index) {
         if (index < 0 || index >= tabs.size()) return;
-        if (index != activeIndex) {
+        boolean switching = index != activeIndex;
+        if (switching) {
             // পুরনো ট্যাবের ছবি তুলে রাখি, সুইচারে পরে দেখাবে
             Tab old = active();
             if (old != null && old.web != null && old.web.getVisibility() == View.VISIBLE) {
@@ -1017,6 +1039,7 @@ public class MainActivity extends Activity {
             }
         }
         activeIndex = index;
+        hideCredBar();
         for (int i = 0; i < tabs.size(); i++) {
             if (tabs.get(i).web != null) {
                 tabs.get(i).web.setVisibility(i == index ? View.VISIBLE : View.GONE);
@@ -1031,6 +1054,12 @@ public class MainActivity extends Activity {
             if (t.url != null && t.url.length() > 0) t.web.loadUrl(t.url);
         }
         current = t.web;
+        if (switching && t.web != null) {
+            t.web.setAlpha(0f);
+            t.web.animate().alpha(1f).setDuration(130).start();
+        }
+        // আগের ট্যাবে লগইন পেজ খোলা থাকলে ফিরে এসেও বারটা আসবে
+        if (t.web != null && !t.incognito) watchLogin(t.web, t.web.getUrl());
         if (t.web.getUrl() == null && t.url != null && t.url.length() > 0) {
             t.web.loadUrl(t.url);
         }
@@ -1421,7 +1450,7 @@ public class MainActivity extends Activity {
         float r = dp(26);
         bg.setCornerRadii(new float[]{r, r, r, r, r, r, r, r});
         sheet.setBackground(bg);
-        if (Build.VERSION.SDK_INT >= 21) sheet.setElevation(dp(20));
+        // ছায়া নেই: স্ক্রলে GPU-র কাজ কমে
         sheet.setPadding(dp(10), dp(6), dp(10), dp(16));
         sheet.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { }
@@ -1439,35 +1468,21 @@ public class MainActivity extends Activity {
         sheet.addView(quickActions(current != null && isBookmarked(current.getUrl())));
 
         ScrollView scroll = new ScrollView(this);
+        // মেনু স্ক্রল যাতে আটকে না লাগে: গ্লো/ওভারস্ক্রল আর স্ক্রলবার আঁকা বন্ধ
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        scroll.setSmoothScrollingEnabled(true);
+        scroll.setClipToPadding(false);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
 
         boolean marked = current != null && isBookmarked(current.getUrl());
+
+        // এই পেজে সবচেয়ে বেশি যা চাপা হয়
         list.addView(menuRow("star",
                 marked ? Lang.t("বুকমার্ক সরান") : Lang.t("এই পেজ বুকমার্ক করুন"),
                 null, null, new Runnable() {
                     public void run() { toggleBookmark(); }
-                }));
-        list.addView(menuRow("bookmarks", Lang.t("বুকমার্ক"),
-                String.valueOf(loadList("bookmarks").size()), new Runnable() {
-                    public void run() { showList(Lang.t("বুকমার্ক"), "bookmarks", true); }
-                }));
-        list.addView(menuRow("history", Lang.t("ইতিহাস"),
-                String.valueOf(loadList("history").size()), new Runnable() {
-                    public void run() { showHistory(); }
-                }));
-        list.addView(menuRow("apps", Lang.t("প্রিয় সাইট"),
-                String.valueOf(loadSites().size()), new Runnable() {
-                    public void run() { showSiteEditor(); }
-                }));
-        list.addView(menuRow("home", Lang.t("হোমে যোগ করুন"), null, new Runnable() {
-            public void run() { addToHome(); }
-        }));
-        int running = Downloader.activeCount();
-        list.addView(menuRow("download", Lang.t("ডাউনলোড"),
-                running > 0 ? running + Lang.t(" চলছে")
-                        : String.valueOf(downloadRecords().length()), new Runnable() {
-                    public void run() { showDownloads(); }
                 }));
         list.addView(menuRow("share", Lang.t("শেয়ার"), null, new Runnable() {
             public void run() {
@@ -1484,24 +1499,12 @@ public class MainActivity extends Activity {
 
         list.addView(sectionLabel(Lang.t("পেজ")));
 
-        list.addView(menuRow("search", Lang.t("পেজে খুঁজুন"), null, new Runnable() {
-            public void run() { findInPage(); }
-        }));
-        list.addView(menuRow("download", Lang.t("মিডিয়া ডাউনলোড"), null, new Runnable() {
-            public void run() { downloadMedia(); }
-        }));
-        list.addView(menuRow("play", Lang.t("প্লেয়ারে চালান"), null, new Runnable() {
-            public void run() { playInPlayer(); }
-        }));
         list.addView(menuRow("public", Lang.t("অনুবাদ"),
                 Langs.name(transLang, Lang.isEn()), new Runnable() {
                     public void run() { showTranslateDialog(); }
                 }));
-        list.addView(menuRow("refresh", Lang.t("রিলোড"), null, new Runnable() {
-            public void run() { if (current != null) current.reload(); }
-        }));
-        list.addView(menuRow("print", Lang.t("প্রিন্ট"), null, new Runnable() {
-            public void run() { printPage(); }
+        list.addView(menuRow("search", Lang.t("পেজে খুঁজুন"), null, new Runnable() {
+            public void run() { findInPage(); }
         }));
         list.addView(toggleRow("desktop", Lang.t("ডেস্কটপ সাইট"),
                 Lang.t("কম্পিউটারের মতো পেজ দেখায়"), desktopMode, new OnToggle() {
@@ -1512,7 +1515,43 @@ public class MainActivity extends Activity {
                         if (current != null) current.reload();
                     }
                 }));
+        list.addView(menuRow("refresh", Lang.t("রিলোড"), null, new Runnable() {
+            public void run() { if (current != null) current.reload(); }
+        }));
+        list.addView(menuRow("download", Lang.t("মিডিয়া ডাউনলোড"), null, new Runnable() {
+            public void run() { downloadMedia(); }
+        }));
+        list.addView(menuRow("play", Lang.t("প্লেয়ারে চালান"), null, new Runnable() {
+            public void run() { playInPlayer(); }
+        }));
         list.addView(themePicker());
+        list.addView(menuRow("print", Lang.t("প্রিন্ট"), null, new Runnable() {
+            public void run() { printPage(); }
+        }));
+
+        list.addView(sectionLabel(Lang.t("সংরক্ষিত")));
+
+        list.addView(menuRow("bookmarks", Lang.t("বুকমার্ক"),
+                String.valueOf(loadList("bookmarks").size()), new Runnable() {
+                    public void run() { showList(Lang.t("বুকমার্ক"), "bookmarks", true); }
+                }));
+        list.addView(menuRow("history", Lang.t("ইতিহাস"),
+                String.valueOf(loadList("history").size()), new Runnable() {
+                    public void run() { showHistory(); }
+                }));
+        int running = Downloader.activeCount();
+        list.addView(menuRow("download", Lang.t("ডাউনলোড"),
+                running > 0 ? running + Lang.t(" চলছে")
+                        : String.valueOf(downloadRecords().length()), new Runnable() {
+                    public void run() { showDownloads(); }
+                }));
+        list.addView(menuRow("apps", Lang.t("প্রিয় সাইট"),
+                String.valueOf(loadSites().size()), new Runnable() {
+                    public void run() { showSiteEditor(); }
+                }));
+        list.addView(menuRow("home", Lang.t("হোমে যোগ করুন"), null, new Runnable() {
+            public void run() { addToHome(); }
+        }));
 
         list.addView(sectionLabel(Lang.t("ট্যাব")));
 
@@ -1531,9 +1570,6 @@ public class MainActivity extends Activity {
                 isDefaultBrowser() ? Lang.t("সেট আছে") : Lang.t("সেট করুন"), new Runnable() {
                     public void run() { askDefaultBrowser(); }
                 }));
-        list.addView(menuRow("public", Lang.t("নেটওয়ার্ক পরীক্ষা"), null, new Runnable() {
-            public void run() { networkCheck(); }
-        }));
         list.addView(menuRow("settings", Lang.t("সেটিংস"), null, new Runnable() {
             public void run() {
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
@@ -1541,6 +1577,9 @@ public class MainActivity extends Activity {
         }));
         list.addView(menuRow("refresh", Lang.t("আপডেট চেক"), null, new Runnable() {
             public void run() { checkUpdates(true); }
+        }));
+        list.addView(menuRow("public", Lang.t("নেটওয়ার্ক পরীক্ষা"), null, new Runnable() {
+            public void run() { networkCheck(); }
         }));
         list.addView(menuRow("info", Lang.t("অ্যাপ সম্পর্কে"), VERSION, new Runnable() {
             public void run() { about(); }
@@ -1570,7 +1609,31 @@ public class MainActivity extends Activity {
         slp.setMargins(dp(8), dp(8), dp(8), dp(8));
         box.addView(sheet, slp);
 
-        openOverlay(box);
+        // মেনু নিজের উইন্ডোতে দেখাই: নিচের WebView আর স্ক্রলের ফ্রেমে ভাগ বসায় না,
+        // তাই সেটিংসের মতোই মসৃণ চলে
+        closeOverlay();
+        // উইন্ডোটা পুরো পর্দা জুড়ে, তাই নেভিগেশন বারের জায়গাটা হাতে খালি রাখি
+        int navId = getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+        if (navId > 0) box.setPadding(0, 0, 0, getResources().getDimensionPixelSize(navId));
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setContentView(box);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            w.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+        }
+        d.setCanceledOnTouchOutside(true);
+        d.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            public void onDismiss(android.content.DialogInterface di) {
+                if (menuDialog == d) menuDialog = null;
+            }
+        });
+        menuDialog = d;
+        d.show();
+        if (w != null) w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         sheet.setTranslationY(dp(48));
         sheet.setAlpha(0f);
         sheet.animate().translationY(0).alpha(1f).setDuration(190).start();
@@ -1709,10 +1772,10 @@ public class MainActivity extends Activity {
         row.setPadding(dp(6), dp(7), dp(8), dp(7));
         rippleRound(row, 15);
 
-        LinearLayout tile = new LinearLayout(this);
-        tile.setGravity(Gravity.CENTER);
+        // এক স্তরের আইকন: ভেতরের LinearLayout বাদ, স্ক্রল হালকা রাখতে
+        ImageView tile = icon(icon, 22, cOnAccentSoft);
         tile.setBackground(rounded(cAccentSoft, 13));
-        tile.addView(icon(icon, 23, cOnAccentSoft));
+        tile.setPadding(dp(10), dp(10), dp(10), dp(10));
         row.addView(tile, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         LinearLayout texts = new LinearLayout(this);
@@ -1743,15 +1806,6 @@ public class MainActivity extends Activity {
             val.setTextSize(11.5f);
             val.setTextColor(cMuted);
             row.addView(val);
-        }
-
-        if (chevron) {
-            TextView chev = new TextView(this);
-            chev.setText("›");
-            chev.setTextSize(17);
-            chev.setTextColor(cMuted);
-            chev.setPadding(dp(6), 0, dp(2), 0);
-            row.addView(chev);
         }
 
         return row;
@@ -1845,35 +1899,93 @@ public class MainActivity extends Activity {
         return wrap;
     }
 
+    /** নাম না দিলে ভাষা অনুযায়ী "অতিথি" */
+    private String profileName() {
+        String n = prefs.getString("profile_name", "");
+        if (n == null || n.trim().length() == 0 || "অতিথি".equals(n.trim())) {
+            return Lang.t("অতিথি");
+        }
+        return n.trim();
+    }
+
+    private void openProfile() {
+        closeOverlay();
+        startActivity(new Intent(MainActivity.this, ProfileActivity.class));
+    }
+
+    /** মেনু হেডারের গোল অ্যাভাটার; ছবি না থাকলে নামের প্রথম অক্ষর */
+    private android.graphics.Bitmap profileAvatar(int px) {
+        android.graphics.Bitmap src = null;
+        try {
+            java.io.File f = new java.io.File(getFilesDir(), "avatar.png");
+            if (f.exists()) src = android.graphics.BitmapFactory.decodeFile(f.getAbsolutePath());
+        } catch (Throwable ignored) { }
+        android.graphics.Bitmap out = android.graphics.Bitmap.createBitmap(
+                px, px, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(out);
+        if (src != null) {
+            int side = Math.min(src.getWidth(), src.getHeight());
+            android.graphics.Rect from = new android.graphics.Rect(
+                    (src.getWidth() - side) / 2, (src.getHeight() - side) / 2,
+                    (src.getWidth() + side) / 2, (src.getHeight() + side) / 2);
+            android.graphics.Paint p = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG
+                            | android.graphics.Paint.FILTER_BITMAP_FLAG);
+            c.drawBitmap(src, from, new android.graphics.RectF(0, 0, px, px), p);
+            android.graphics.Paint mask = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            mask.setColor(0xFF000000);
+            mask.setXfermode(new android.graphics.PorterDuffXfermode(
+                    android.graphics.PorterDuff.Mode.DST_IN));
+            c.drawCircle(px / 2f, px / 2f, px / 2f, mask);
+        } else {
+            android.graphics.Paint bg = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            bg.setColor(cAccentSoft);
+            c.drawCircle(px / 2f, px / 2f, px / 2f, bg);
+            String name = profileName();
+            String letter = name.length() == 0 ? "?"
+                    : name.substring(0, 1).toUpperCase();
+            android.graphics.Paint tp = new android.graphics.Paint(
+                    android.graphics.Paint.ANTI_ALIAS_FLAG);
+            tp.setColor(cOnAccentSoft);
+            tp.setTypeface(Typeface.DEFAULT_BOLD);
+            tp.setTextSize(px * 0.42f);
+            tp.setTextAlign(android.graphics.Paint.Align.CENTER);
+            android.graphics.Paint.FontMetrics fm = tp.getFontMetrics();
+            c.drawText(letter, px / 2f, px / 2f - (fm.ascent + fm.descent) / 2f, tp);
+        }
+        return out;
+    }
+
+    /** মেনুর একদম উপরে প্রোফাইল: ছবি, নাম, ট্যাপে প্রোফাইল স্ক্রিন */
     private View sheetHeader() {
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
-        head.setPadding(dp(6), dp(2), dp(4), dp(10));
+        head.setPadding(dp(8), dp(6), dp(4), dp(10));
+        rippleRound(head, 18);
 
-        LinearLayout tile = new LinearLayout(this);
-        tile.setGravity(Gravity.CENTER);
-        tile.setBackground(rounded(cAccentSoft, 14));
-        ImageView logo = new ImageView(this);
-        try {
-            logo.setImageDrawable(getPackageManager().getApplicationIcon(getApplicationInfo()));
-        } catch (Exception ignored) { }
-        tile.addView(logo, new LinearLayout.LayoutParams(dp(30), dp(30)));
-        head.addView(tile, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        ImageView pic = new ImageView(this);
+        pic.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        pic.setImageBitmap(profileAvatar(dp(40)));
+        head.addView(pic, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
         texts.setPadding(dp(12), 0, 0, 0);
 
         TextView name = new TextView(this);
-        name.setText(Lang.t("Skyble Browser"));
+        name.setText(profileName());
         name.setTextSize(15);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         name.setTextColor(cText);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(name);
 
         TextView sub = new TextView(this);
-        sub.setText(Lang.t("সংস্করণ") + " " + VERSION);
+        sub.setText(Lang.t("প্রোফাইল"));
         sub.setTextSize(11);
         sub.setTextColor(cMuted);
         texts.addView(sub);
@@ -1881,13 +1993,13 @@ public class MainActivity extends Activity {
         head.addView(texts, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView close = glyphButton("✕", 15, cMuted);
-        close.setPadding(dp(10), dp(8), dp(10), dp(8));
-        rippleRound(close, 16);
-        close.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { closeOverlay(); }
+        TextView chevron = glyphButton("›", 20, cMuted);
+        chevron.setPadding(dp(6), 0, dp(10), 0);
+        head.addView(chevron);
+
+        head.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { openProfile(); }
         });
-        head.addView(close);
         return head;
     }
 
@@ -2732,7 +2844,7 @@ public class MainActivity extends Activity {
             "com.skyble.tube.DOWNLOAD", "com.skyble.tube.plugin.DOWNLOAD"};
     /** Tube এখন আলাদা অ্যাপ, নিজের রিপো থেকেই নামে */
     private static final String PLUGIN_APK_URL =
-            "https://github.com/Mamun015/skyble-tube/releases/latest/download/SkybleTube.apk";
+            "https://github.com/skyble-software/skyble-tube/releases/latest/download/SkybleTube.apk";
 
     /** ইনস্টল থাকা Tube অ্যাপের ইনডেক্স, কিছু না থাকলে -1 */
     private int tubeApp() {
@@ -3485,9 +3597,214 @@ public class MainActivity extends Activity {
     private void closeOverlay() {
         dlHandler.removeCallbacksAndMessages(null);
         dlHost = null;
+        if (menuDialog != null) {
+            Dialog d = menuDialog;
+            menuDialog = null;
+            try { d.dismiss(); } catch (Exception ignored) { }
+        }
         if (overlay != null) {
-            screen.removeView(overlay);
+            final View gone = overlay;
             overlay = null;
+            gone.animate().alpha(0f).translationY(dp(36)).setDuration(150)
+                    .withEndAction(new Runnable() {
+                        public void run() {
+                            try { screen.removeView(gone); } catch (Exception ignored) { }
+                        }
+                    }).start();
+        }
+    }
+
+    // ---------------------------------------------------------------- পাসওয়ার্ড
+
+    /** পেজের স্ক্রিপ্ট থেকে আসে; ঠিকানা নিজে দেখে হোস্ট ঠিক করা হয় */
+    private class CredsBridge {
+        private final WebView web;
+
+        CredsBridge(WebView w) { web = w; }
+
+        @android.webkit.JavascriptInterface
+        public void offer(final String user, final String pass) {
+            final String url = web == null ? null : web.getUrl();
+            runOnUiThread(new Runnable() {
+                public void run() { maybeOfferSave(url, user, pass); }
+            });
+        }
+
+        /** পেজে দৃশ্যমান পাসওয়ার্ড ঘর পাওয়া গেলে স্ক্রিপ্ট থেকে ডাকা হয় */
+        @android.webkit.JavascriptInterface
+        public void login() {
+            final String url = web == null ? null : web.getUrl();
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (web == null || web != current) return;
+                    showCredBar(web, url);
+                }
+            });
+        }
+    }
+
+    private void maybeOfferSave(String url, String user, String pass) {
+        if (isFinishing() || isDestroyed()) return;
+        if (!prefs.getBoolean("credsave", true)) return;
+        if (url == null || !url.startsWith("http")) return;
+        if (pass == null || pass.length() < 1 || pass.length() > 200) return;
+        final String host = Creds.hostOf(url);
+        if (host == null) return;
+        final String u = user == null ? "" : user.trim();
+        if (u.length() > 200) return;
+        Creds.Entry old = Creds.find(this, host);
+        if (old != null && pass.equals(old.pass) && u.equals(old.user)) return;
+        String key = host + "|" + u;
+        if (credAsked.contains(key)) return;
+        credAsked.add(key);
+        String msg = host + (u.length() == 0 ? "" : "\n" + u);
+        final String p = pass;
+        dialog()
+                .setTitle(Lang.t("পাসওয়ার্ড সেভ করবেন?"))
+                .setMessage(msg)
+                .setPositiveButton(Lang.t("সেভ করুন"), (d, w) -> {
+                    Creds.save(MainActivity.this, host, u, p);
+                    toast(Lang.t("পাসওয়ার্ড সেভ হয়েছে"));
+                })
+                .setNegativeButton(Lang.t("এখন না"), null)
+                .show();
+    }
+
+    /** সেভ করা পাসওয়ার্ড থাকলে পেজের নিচে ছোট বার — চাপলে তবেই বসে */
+    private void showCredBar(final WebView web, String url) {
+        if (isFinishing() || isDestroyed()) return;
+        if (!prefs.getBoolean("credsave", true)) return;
+        if (url == null || !url.startsWith("http")) return;
+        if (credBarClosedUrl != null && credBarClosedUrl.equals(url)) return;
+        final String host = Creds.hostOf(url);
+        if (host == null) return;
+        final Creds.Entry e = Creds.find(this, host);
+        if (e == null) return;
+        if (credBar != null && url.equals(credBarUrl)) return;
+        hideCredBar();
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackground(rounded(cAccentSoft, 22));
+        if (Build.VERSION.SDK_INT >= 21) bar.setElevation(dp(6));
+        bar.setPadding(dp(14), dp(7), dp(8), dp(7));
+
+        TextView label = new TextView(this);
+        label.setText("🔑 " + (e.user.length() == 0 ? host : e.user));
+        label.setTextSize(12);
+        label.setSingleLine(true);
+        label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        label.setTextColor(cOnAccentSoft);
+        bar.addView(label, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView use = new TextView(this);
+        use.setText(Lang.t("বসান"));
+        use.setTextSize(12);
+        use.setTypeface(Typeface.DEFAULT_BOLD);
+        use.setTextColor(cOnAccentSoft);
+        use.setPadding(dp(10), dp(4), dp(10), dp(4));
+        bar.addView(use);
+
+        TextView close = new TextView(this);
+        close.setText("✕");
+        close.setTextSize(13);
+        close.setTextColor(cMuted);
+        close.setPadding(dp(6), dp(2), dp(6), dp(2));
+        bar.addView(close);
+
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.bottomMargin = dp(78);
+        lp.leftMargin = dp(12);
+        lp.rightMargin = dp(12);
+        screen.addView(bar, lp);
+        credBar = bar;
+        credBarUrl = url;
+        close.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                credBarClosedUrl = credBarUrl;
+                hideCredBar();
+            }
+        });
+        bar.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { fillSaved(web, e); }
+        });
+
+        bar.setTranslationY(dp(20));
+        bar.setAlpha(0f);
+        bar.animate().translationY(0).alpha(1f).setDuration(170).start();
+        final View b = bar;
+        screen.postDelayed(new Runnable() {
+            public void run() {
+                if (credBar == b) hideCredBar();
+            }
+        }, 15000);
+    }
+
+    private void hideCredBar() {
+        credBarUrl = null;
+        if (credBar == null) return;
+        View b = credBar;
+        credBar = null;
+        b.animate().alpha(0f).translationY(dp(16)).setDuration(120)
+                .withEndAction(new Runnable() {
+                    public void run() {
+                        try { screen.removeView(b); } catch (Exception ignored) { }
+                    }
+                }).start();
+    }
+
+    private void fillSaved(final WebView web, Creds.Entry e) {
+        if (web == null || e == null) return;
+        try {
+            web.evaluateJavascript(Autofill.fillScript(e.user, e.pass), new ValueCallback<String>() {
+                public void onReceiveValue(String v) {
+                    String r = v == null ? "" : v.replace("\"", "");
+                    boolean pass = r.contains("ok");
+                    boolean userOnly = !pass && r.contains("user");
+                    toast(Lang.t(pass ? "পাসওয়ার্ড বসানো হয়েছে"
+                            : userOnly ? "ইউজারনেম বসানো হয়েছে"
+                            : "এই পেজে লগইন ফর্ম পাওয়া যায়নি"));
+                    if (pass || userOnly) {
+                        try { credBarClosedUrl = web.getUrl(); } catch (Exception ignored) { }
+                        hideCredBar();
+                    }
+                }
+            });
+        } catch (Exception ignored) { }
+    }
+
+    /**
+     * লগইন ফর্ম আছে কি না কয়েক ধাপে নিজে দেখে, থাকলে সেভ করা পাসওয়ার্ডের বার দেখায়।
+     * পেজ JS থেকে ডাকার উপর নির্ভর করে না, তাই বারটা মিস হওয়ার কথা নয়।
+     */
+    private void watchLogin(final WebView web, final String url) {
+        if (web == null || url == null) return;
+        if (isFinishing() || isDestroyed()) return;
+        if (!prefs.getBoolean("credsave", true)) return;
+        final String host = Creds.hostOf(url);
+        if (host == null) return;
+        if (Creds.find(this, host) == null) return;
+        if (credBarClosedUrl != null && credBarClosedUrl.equals(url)) return;
+        final long[] wait = {350, 1200, 2600, 5000, 9000};
+        for (int i = 0; i < wait.length; i++) {
+            web.postDelayed(new Runnable() {
+                public void run() {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (web != current || credBar != null) return;
+                    try {
+                        web.evaluateJavascript(Autofill.loginQuery(), new ValueCallback<String>() {
+                            public void onReceiveValue(String v) {
+                                if (v != null && v.contains("1")) showCredBar(web, url);
+                            }
+                        });
+                    } catch (Exception ignored) { }
+                }
+            }, wait[i]);
         }
     }
 
@@ -3508,6 +3825,8 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new TranslateBridge(), "BBTranslate");
         web.addJavascriptInterface(new HomeBridge(web), "BBHome");
         web.addJavascriptInterface(new PlayerBridge(), "BBPlayer");
+        // প্রাইভেট ট্যাবে পাসওয়ার্ড সেভ বা বসানো কিছুই হয় না
+        if (!incognito) web.addJavascriptInterface(new CredsBridge(web), "BBCreds");
         s.setDomStorageEnabled(!incognito);
         s.setDatabaseEnabled(!incognito);
         // প্রাইভেট ট্যাব: কিছুই ফোনে জমা হয় না
@@ -3578,6 +3897,7 @@ public class MainActivity extends Activity {
                     progress.setVisibility(View.VISIBLE);
                     setReloadState(true);
                 }
+                hideCredBar();
                 if (url != null && url.startsWith(HOME_URL)) {
                     urlBar.setText("");
                     pageTitle.setText("");
@@ -3615,6 +3935,11 @@ public class MainActivity extends Activity {
                     injectTranslate(view, autoTranslate && (t == null || !t.incognito));
                     injectPlayer(view);
                     if (darkMode) injectDark(view);
+                    // পাসওয়ার্ড: সেভ করার শোনা, আর লগইন ফর্ম পেলে নিজেই জানাবে
+                    if ((t == null || !t.incognito) && url != null && url.startsWith("http")) {
+                        Autofill.injectSave(view);
+                        if (view == current) watchLogin(view, url);
+                    }
                 }
                 // লোড শেষে ট্যাব-কার্ডের ছবিটা নতুন করে তুলি, যাতে ঝাপসা/খালি না থাকে
                 if (t != null && view == current) {
@@ -4953,11 +5278,16 @@ public class MainActivity extends Activity {
                 + "Ad blocking\n"
                 + "Known ad and tracker hosts are stopped before the request\n"
                 + "leaves the phone. No analytics, no ad SDK.\n\n"
-                + "Mamun (@Mamun015)  ·  github.com/Mamun015\n"
-                + "Source: github.com/Mamun015/skyble-browser\n"
+                + "Passwords\n"
+                + "Save a password once, then fill it with one tap. Stored\n"
+                + "encrypted on the phone and opened only after the phone\n"
+                + "lock. Nothing is uploaded.\n\n"
+                + "Skyble Software  ·  skyble.pages.dev\n"
+                + "skyblesoftware@gmail.com\n"
+                + "Source: github.com/skyble-software/skyble-browser\n"
                 + "License: MPL-2.0\n\n"
-                + "Skyble and the Skyble logo are trademarks of the author.\n"
-                + "© 2026 Mamun. All rights reserved.\n\n"
+                + "Skyble and the Skyble logo are trademarks of Skyble Software.\n"
+                + "© 2026 Skyble Software. All rights reserved.\n\n"
                 + "Made in Bangladesh"
                 : "সংস্করণ " + VERSION + "\n\n"
                 + "স্কাইবল ব্রাউজার অ্যান্ড্রয়েডের জন্য হালকা ব্রাউজার। পেজ আঁকে\n"
@@ -4975,16 +5305,60 @@ public class MainActivity extends Activity {
                 + "বিজ্ঞাপন ব্লক\n"
                 + "জানা বিজ্ঞাপন ও ট্র্যাকার সার্ভার ফোন থেকে বেরোনোর আগেই\n"
                 + "আটকে যায়। কোনো অ্যানালিটিক্স নেই, অ্যাড SDK নেই।\n\n"
-                + "মামুন (@Mamun015)  ·  github.com/Mamun015\n"
-                + "সোর্স: github.com/Mamun015/skyble-browser\n"
+                + "পাসওয়ার্ড\n"
+                + "একবার সেভ করলে পরে এক ট্যাপে বসে যায়। ফোনে এনক্রিপ্ট\n"
+                + "করা থাকে, খুলতে ফোনের লক লাগে। কোথাও পাঠানো হয় না।\n\n"
+                + "Skyble Software  ·  skyble.pages.dev\n"
+                + "skyblesoftware@gmail.com\n"
+                + "সোর্স: github.com/skyble-software/skyble-browser\n"
                 + "লাইসেন্স: MPL-2.0\n\n"
-                + "Skyble ও Skyble লোগো নির্মাতার ট্রেডমার্ক।\n"
-                + "© ২০২৬ মামুন। সর্বস্বত্ব সংরক্ষিত।\n\n"
+                + "Skyble ও Skyble লোগো Skyble Software-এর ট্রেডমার্ক।\n"
+                + "© ২০২৬ Skyble Software। সর্বস্বত্ব সংরক্ষিত।\n\n"
                 + "Made in Bangladesh";
-        dialog().setTitle(Lang.t("অ্যাপ সম্পর্কে"))
-                .setMessage(msg)
+        AlertDialog dlg = dialog().setTitle(Lang.t("অ্যাপ সম্পর্কে"))
+                .setMessage(linkifyAbout(msg))
                 .setPositiveButton(Lang.t("ঠিক আছে"), null)
-                .show();
+                .create();
+        dlg.show();
+        // লিংকগুলো যাতে সত্যিই চাপা যায়
+        TextView body = dlg.findViewById(android.R.id.message);
+        if (body != null) {
+            body.setMovementMethod(LinkMovementMethod.getInstance());
+            body.setLinkTextColor(cAccent);
+        }
+    }
+
+    /** About-এর লেখায় থাকা ঠিকানা/ইমেইল চাপার মতো লিংক বানায় */
+    private CharSequence linkifyAbout(String msg) {
+        SpannableString s = new SpannableString(msg);
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile(
+                "skyble\\.pages\\.dev|github\\.com/[A-Za-z0-9._/-]+"
+                        + "|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}");
+        java.util.regex.Matcher m = p.matcher(s);
+        while (m.find()) {
+            final String hit = m.group();
+            final boolean mail = hit.indexOf('@') >= 0;
+            s.setSpan(new ClickableSpan() {
+                @Override
+                public void onClick(View w) {
+                    if (mail) {
+                        try {
+                            startActivity(new Intent(Intent.ACTION_SENDTO,
+                                    Uri.parse("mailto:" + hit)));
+                        } catch (Exception ignored) { }
+                    } else {
+                        newTab("https://" + hit, true);
+                    }
+                }
+
+                @Override
+                public void updateDrawState(TextPaint ds) {
+                    ds.setColor(cAccent);
+                    ds.setUnderlineText(true);
+                }
+            }, m.start(), m.end(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return s;
     }
 
     // ---------------------------------------------------------------- ডাউনলোড শেষ

@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://mamun015.github.io/skyble-browser/sitemap.xml
+Sitemap: https://skyble-software.github.io/skyble-browser/sitemap.xml

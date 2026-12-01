@@ -3,5 +3,6 @@
     <style name="SkybleTheme" parent="@android:style/Theme.Material.NoActionBar">
         <item name="android:colorAccent">#34D399</item>
         <item name="android:colorPrimary">#34D399</item>
+        <item name="android:windowAnimationStyle">@style/SkybleWindowAnim</item>
     </style>
 </resources>

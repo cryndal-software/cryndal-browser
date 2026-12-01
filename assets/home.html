@@ -57,6 +57,10 @@
     overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
   }
   .tile:active{transform:scale(.96)}
+  .tile{transition:transform .16s cubic-bezier(.2,.7,.3,1)}
+  @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:translateY(0)}}
+  .head,form,.tiles{animation:rise .3s cubic-bezier(.2,.7,.3,1) both}
+  .tiles{animation-delay:.05s}
   .tile .ico{font-size:21px;line-height:1;height:22px}
   .tile .fav{width:26px;height:26px;border-radius:8px;display:block;object-fit:contain}
   .tile .nm{

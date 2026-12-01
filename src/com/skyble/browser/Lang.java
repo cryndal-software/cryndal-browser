@@ -315,6 +315,48 @@ public class Lang {
         EN.put("লিংকের লেখা", "Link text");
         EN.put("লিংকের লেখা কপি", "Copy link text");
         EN.put("লিংকের লেখা কপি হয়েছে", "Link text copied");
+
+        // পাসওয়ার্ড, প্রোফাইল, ব্যাকআপ
+        EN.put("প্রোফাইল", "Profile");
+        EN.put("অতিথি", "Guest");
+        EN.put("আপনার নাম", "Your name");
+        EN.put("শুধু এই ফোনে সংরক্ষিত", "Stored only on this phone");
+        EN.put("পাসওয়ার্ড", "Passwords");
+        EN.put("সংরক্ষিত পাসওয়ার্ড", "Saved passwords");
+        EN.put("ইউজারনেম", "Username");
+        EN.put("সাইট", "Site");
+        EN.put("কপি", "Copy");
+        EN.put("কপি হয়েছে", "Copied");
+        EN.put("এখন না", "Not now");
+        EN.put("সেভ করুন", "Save");
+        EN.put("পাসওয়ার্ড সেভ করবেন?", "Save this password?");
+        EN.put("পাসওয়ার্ড সেভ হয়েছে", "Password saved");
+        EN.put("পাসওয়ার্ড সেভ", "Save passwords");
+        EN.put("লগইন করলে সেভ করার কথা জিজ্ঞাসা করে", "Asks to save a password after you sign in");
+        EN.put("বসান", "Use");
+        EN.put("পাসওয়ার্ড বসানো হয়েছে", "Password filled");
+        EN.put("ইউজারনেম বসানো হয়েছে", "Username filled");
+        EN.put("সংরক্ষিত", "Saved");
+        EN.put("এই পেজে লগইন ফর্ম পাওয়া যায়নি", "No login form found on this page");
+        EN.put("এই ফোনে সংরক্ষিত। কোনো সার্ভারে যায় না।", "Stored on this phone only. Nothing is sent to a server.");
+        EN.put("এখনো কোনো পাসওয়ার্ড নেই।\nকোনো সাইটে লগইন করলে ব্রাউজার জিজ্ঞাসা করবে।", "No passwords yet.\nThe browser asks after you sign in to a site.");
+        EN.put("সব ঘর পূরণ করুন", "Fill in every field");
+        EN.put("সব পাসওয়ার্ড মুছুন", "Delete all passwords");
+        EN.put("Chrome থেকে পাসওয়ার্ড আনুন", "Import passwords from Chrome");
+        EN.put("পাসওয়ার্ড আনা হয়েছে", "Passwords imported");
+        EN.put("পাসওয়ার্ড ফিরে এসেছে", "Passwords restored");
+        EN.put("ফাইলটি পড়া যায়নি", "Could not read the file");
+        EN.put("ব্যাকআপ নিন", "Back up");
+        EN.put("ব্যাকআপ ফিরিয়ে আনুন", "Restore backup");
+        EN.put("ব্যাকআপ সেভ হয়েছে", "Backup saved");
+        EN.put("ব্যাকআপ করা যায়নি", "Could not save the backup");
+        EN.put("পাসফ্রেজ", "Passphrase");
+        EN.put("পাসফ্রেজ (কমপক্ষে ৪ অক্ষর)", "Passphrase (at least 4 characters)");
+        EN.put("কমপক্ষে ৪ অক্ষর লিখুন", "Use at least 4 characters");
+        EN.put("পাসফ্রেজ ভুল বা ফাইলটি পড়া যায়নি", "Wrong passphrase or the file could not be read");
+        EN.put("পাসওয়ার্ড শুধু এই ফোনে থাকে। ব্যাকআপ ফাইল পাসফ্রেজ দিয়ে এনক্রিপ্ট থাকে।", "Passwords stay on this phone. Backup files are encrypted with your passphrase.");
+        EN.put("সর্বোচ্চ রিফ্রেশ রেট", "Highest refresh rate");
+        EN.put("১২০Hz স্ক্রিনে ১২০Hz-এ চলে", "Runs at 120Hz on a 120Hz screen");
     }
 
     public static void init(SharedPreferences p) {

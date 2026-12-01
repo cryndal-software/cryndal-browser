@@ -1,0 +1,7 @@
+Fixed in this test build:
+- Saved password now fills the username as well as the password, including on
+  sites where the login form is split or the fields sit outside a form.
+- The save prompt now appears on sites that log in with JavaScript or a page
+  reload, not only classic form submits.
+- Menu order cleaned up, profile moved to the top of the menu with avatar and
+  name.

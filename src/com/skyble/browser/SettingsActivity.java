@@ -60,6 +60,7 @@ public class SettingsActivity extends Activity {
             w.getDecorView().setSystemUiVisibility(flags);
         }
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(cBg));
+        RefreshRate.apply(this);
 
         build();
     }
@@ -200,6 +201,9 @@ public class SettingsActivity extends Activity {
                     Theme.enabled(this), "materialyou"));
         }
         list.addView(switchRow("desktop", Lang.t("ডেস্কটপ সাইট"), prefs.getBoolean("desktop", false), "desktop"));
+        list.addView(switchRow("refresh", Lang.t("সর্বোচ্চ রিফ্রেশ রেট"),
+                Lang.t("১২০Hz স্ক্রিনে ১২০Hz-এ চলে"),
+                prefs.getBoolean("maxrefresh", true), "maxrefresh"));
         list.addView(switchRow("theme", Lang.t("ওয়েবপেজও কালো"),
                 Lang.t("সাইট নিজে ডার্ক থিম দিলে সেটাই ব্যবহার হয়"),
                 prefs.getBoolean("darkpages", true), "darkpages"));
@@ -214,6 +218,9 @@ public class SettingsActivity extends Activity {
         list.addView(switchRow("history", Lang.t("শেষ ট্যাব ফিরিয়ে আনুন"),
                 Lang.t("ব্রাউজার চালু হলে আগের ট্যাব ফিরে আসে"),
                 prefs.getBoolean("restore", true), "restore"));
+        list.addView(switchRow("key", Lang.t("পাসওয়ার্ড সেভ"),
+                Lang.t("লগইন করলে সেভ করার কথা জিজ্ঞাসা করে"),
+                prefs.getBoolean("credsave", true), "credsave"));
 
         list.addView(section(Lang.t("অনুবাদ")));
         list.addView(switchRow("translate", Lang.t("অটো অনুবাদ"),
@@ -239,6 +246,20 @@ public class SettingsActivity extends Activity {
         }));
 
         list.addView(section(Lang.t("অ্যাপ")));
+        list.addView(row("person", Lang.t("প্রোফাইল"),
+                prefs.getString("profile_name", Lang.t("অতিথি")), new Runnable() {
+                    public void run() {
+                        startActivity(new android.content.Intent(SettingsActivity.this,
+                                ProfileActivity.class));
+                    }
+                }));
+        list.addView(row("key", Lang.t("পাসওয়ার্ড"),
+                String.valueOf(Creds.count(SettingsActivity.this)), new Runnable() {
+                    public void run() {
+                        startActivity(new android.content.Intent(SettingsActivity.this,
+                                PasswordsActivity.class));
+                    }
+                }));
         list.addView(row("public", Lang.t("ডিফল্ট ব্রাউজার"),
                 BrowserRole.isDefault(this) ? Lang.t("সেট আছে") : Lang.t("সেট করুন"), new Runnable() {
                     public void run() {
@@ -273,7 +294,7 @@ public class SettingsActivity extends Activity {
             public void run() {
                 try {
                     startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://github.com/Mamun015/skyble-browser")));
+                            android.net.Uri.parse("https://github.com/skyble-software/skyble-browser")));
                 } catch (Exception ignored) { }
             }
         }));
@@ -406,7 +427,7 @@ public class SettingsActivity extends Activity {
                 state.setTextColor(checked ? cAccent : cMuted);
                 prefs.edit().putBoolean(key, checked).apply();
                 if ((key.equals("dark") && checked != darkMode)
-                        || key.equals("materialyou")) {
+                        || key.equals("materialyou") || key.equals("maxrefresh")) {
                     recreate();
                 }
             }
