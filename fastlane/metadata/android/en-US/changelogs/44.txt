@@ -1,0 +1,5 @@
+Fixed in this test build:
+- Saved passwords are no longer in the browser menu. Open Settings > Passwords.
+- Passwords require your phone lock (PIN, pattern, password or fingerprint).
+- The password vault is encrypted on the device with an Android Keystore key.
+- The menu now runs in its own window, so scrolling it no longer fights with the page.

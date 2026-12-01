@@ -1,0 +1,4 @@
+Fixed in this test build:
+- The saved-password bar comes back on login pages, and the browser checks the
+  page itself several times so the bar is not missed.
+- Lighter menu rows (no shadow, flatter icons) so the menu scrolls smoother.

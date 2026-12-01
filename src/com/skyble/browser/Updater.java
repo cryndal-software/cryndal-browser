@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
 final class Updater {
 
     private static final String REPO =
-            "https://github.com/Mamun015/skyble-browser";
+            "https://github.com/skyble-software/skyble-browser";
     static final String RELEASES = REPO + "/releases/latest";
     /** সীমা ছাড়া, লগইন ছাড়া — রিডাইরেক্ট ব্যর্থ হলে এটা */
     private static final String ATOM = REPO + "/releases.atom";

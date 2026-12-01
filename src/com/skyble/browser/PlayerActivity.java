@@ -139,6 +139,7 @@ public class PlayerActivity extends Activity implements View.OnTouchListener {
         Lang.init(getSharedPreferences("skyble_browser", 0));
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        RefreshRate.apply(this);
         immersive();
 
         mediaUrl = getIntent().getStringExtra("url");

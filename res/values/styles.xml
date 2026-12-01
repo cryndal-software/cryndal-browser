@@ -14,4 +14,11 @@
     <style name="SkybleDialogDynamicDark" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#34D399</item>
     </style>
+    <!-- অ্যাপের ভেতরে পাল্টাপাল্টি স্ক্রিন: হালকা স্লাইড + ফেড, যাতে ঝাঁপ না লাগে -->
+    <style name="SkybleWindowAnim" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/win_in</item>
+        <item name="android:activityOpenExitAnimation">@anim/win_out</item>
+        <item name="android:activityCloseEnterAnimation">@anim/win_back_in</item>
+        <item name="android:activityCloseExitAnimation">@anim/win_back_out</item>
+    </style>
 </resources>

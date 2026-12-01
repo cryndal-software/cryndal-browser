@@ -4,12 +4,12 @@ Architecture, build, and maintenance notes. Last reviewed 2026-11-20.
 
 ## Snapshot
 
-- Repo: `Mamun015/skyble-browser` (public, MPL-2.0; brand assets reserved)
+- Repo: `skyble-software/skyble-browser` (public, MPL-2.0; brand assets reserved)
 - Current version: **1.2.6** (`versionCode` 28), tag `v1.2.6`
 - Releases: v1.0.1, v1.2, v1.2.1, v1.2.2, v1.2.4, v1.2.5, v1.2.6 (APK assets)
-- Website: <https://mamun015.github.io/skyble-browser/> (GitHub Pages from `docs/`)
+- Website: <https://skyble-software.github.io/skyble-browser/> (GitHub Pages from `docs/`)
 - Source size: ~8.7k lines of Java, 21 MB working tree
-- Companion: `Mamun015/skyble-tube` (standalone YouTube downloader)
+- Companion: `skyble-software/skyble-tube` (standalone YouTube downloader)
 
 ## Product
 
@@ -74,7 +74,7 @@ current: C=BD, O=Mobile, CN=Skyble
 | `MediaFinder.java` | — | Detects media/PDF/ZIP/APK links on the current page. |
 | `DownloadInbox.java` | — | Signature-protected receiver for helper-app download results. |
 | `AdBlock.java` | — | Host matching against `assets/adblock.txt`. |
-| `Updater.java` | 161 | Polls `api.github.com/repos/Mamun015/skyble-browser/releases/latest`, compares versions, downloads APK. Checks on open and hourly while running. |
+| `Updater.java` | 161 | Polls `api.github.com/repos/skyble-software/skyble-browser/releases/latest`, compares versions, downloads APK. Checks on open and hourly while running. |
 | `Theme.java` | 134 | Palette, dark/light handling, Material You colors. |
 | `Langs.java` | — | Google Translate target-language list for the picker. |
 | `BrowserRole.java` | — | Default-browser role request. |
@@ -121,7 +121,7 @@ downloads the APK, and hands it to the installer through `ApkProvider`.
 
 ## Related projects
 
-- `Mamun015/skyble-tube` — standalone YouTube downloader, companion app.
+- `skyble-software/skyble-tube` — standalone YouTube downloader, companion app.
 - `Mamun015/bangla-browser` — earlier Bengali browser (~175 KB), shares the
   translation/UI approach.
 - `Mamun015/mamun015-cloudstream-bdix`, `Mamun015/Mamun015-Zangetsu`,
