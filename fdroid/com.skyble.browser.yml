@@ -5,13 +5,13 @@ Categories:
   - Internet
 License: MPL-2.0
 AuthorName: Mamun
-AuthorEmail: mail.mamun.09@gmail.com
-WebSite: https://github.com/Mamun015/skyble-browser
-SourceCode: https://github.com/Mamun015/skyble-browser
-IssueTracker: https://github.com/Mamun015/skyble-browser/issues
-Changelog: https://github.com/Mamun015/skyble-browser/releases
+AuthorEmail: contact.cryndal@gmail.com
+WebSite: https://github.com/cryndal-software/skyble-browser
+SourceCode: https://github.com/cryndal-software/skyble-browser
+IssueTracker: https://github.com/cryndal-software/skyble-browser/issues
+Changelog: https://github.com/cryndal-software/skyble-browser/releases
 
-AutoName: Skyble Browser
+AutoName: Cryndal Browser
 Summary: Fast, light browser with tabs, ad blocking and downloads
 Description: |-
   A small web browser with no ads, no tracking and no account.
@@ -26,7 +26,7 @@ AntiFeatures:
   - NonFreeNet
 
 RepoType: git
-Repo: https://github.com/Mamun015/skyble-browser.git
+Repo: https://github.com/cryndal-software/skyble-browser.git
 
 Builds:
   - versionName: 1.0.1
