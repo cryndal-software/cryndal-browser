@@ -117,9 +117,9 @@
 <body>
 
   <div class="head">
-    <img class="logo" src="icon.png" alt="Skyble Browser" id="logo">
+    <img class="logo" src="icon.png" alt="Cryndal Browser" id="logo">
     <div>
-      <h1 data-i18n="brand">Skyble Browser</h1>
+      <h1 data-i18n="brand">Cryndal Browser</h1>
       <p data-i18n="subtitle">Fast and simple</p>
     </div>
   </div>
@@ -142,13 +142,13 @@
     <p class="empty" id="empty" data-i18n="empty">Nothing here yet. Type above to start.</p>
   </div>
 
-  <footer data-i18n-html="footer">Skyble Browser <b data-ver>1.3.1</b> · Made in Bangladesh</footer>
+  <footer data-i18n-html="footer">Cryndal Browser <b data-ver>1.3.1</b> · Made in Bangladesh</footer>
 
 <script>
   var I18N = {
     bn: {
       title: "হোম",
-      brand: "Skyble Browser",
+      brand: "Cryndal Browser",
       subtitle: "দ্রুত, সহজ, বাংলায়",
       placeholder: "গুগলে সার্চ করুন",
       button: "খুঁজুন",
@@ -159,13 +159,13 @@
       removeSite: "এই সাইটটা হোম থেকে সরাবেন?",
       addSite: "সাইট যোগ", edit: "এডিট", remove: "মুছুন", cancel: "বাতিল",
       moveHint: "চেপে ধরে টেনে সরান, আর ট্যাপে এডিট/মুছুন",
-      footer: "Skyble Browser <b data-ver></b> · Made in Bangladesh",
+      footer: "Cryndal Browser <b data-ver></b> · Made in Bangladesh",
       t1: "প্রথম আলো", t2: "কালের কণ্ঠ", t3: "বিডিনিউজ", t4: "উইকিপিডিয়া",
       t5: "ইউটিউব", t6: "ফেসবুক", t7: "জিমেইল", t8: "বাংলানিউজ"
     },
     en: {
       title: "Home",
-      brand: "Skyble Browser",
+      brand: "Cryndal Browser",
       subtitle: "Fast and simple",
       placeholder: "Search on Google",
       button: "Search",
@@ -176,7 +176,7 @@
       removeSite: "Remove this site from the home grid?",
       addSite: "Add site", edit: "Edit", remove: "Delete", cancel: "Cancel",
       moveHint: "Press and hold, then drag to move. Tap for edit or delete.",
-      footer: "Skyble Browser <b data-ver></b> · Made in Bangladesh",
+      footer: "Cryndal Browser <b data-ver></b> · Made in Bangladesh",
       t1: "Prothom Alo", t2: "Kaler Kantho", t3: "BDNews24", t4: "Wikipedia",
       t5: "YouTube", t6: "Facebook", t7: "Gmail", t8: "Banglanews"
     }
@@ -275,7 +275,7 @@
   function search() {
     var q = document.getElementById("q").value.trim();
     if (!q) return;
-    location.href = "skyble://search?q=" + encodeURIComponent(q);
+    location.href = "cryndal://search?q=" + encodeURIComponent(q);
   }
 
   /* --- tiles ------------------------------------------------------- */

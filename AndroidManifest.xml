@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.skyble.browser"
-    android:versionCode="45"
-    android:versionName="1.3.2">
+    package="com.cryndal.browser"
+    android:versionCode="100"
+    android:versionName="2.0.0">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
@@ -14,7 +14,7 @@
 
     <!-- হেল্পার অ্যাপ ডাউনলোড শেষের খবর পাঠাতে পারে, অন্য কেউ নয় -->
     <permission
-        android:name="com.skyble.browser.permission.POST_DOWNLOAD"
+        android:name="com.cryndal.browser.permission.POST_DOWNLOAD"
         android:protectionLevel="signature" />
 
     <!-- Android 11+: হেল্পার অ্যাপ ইনস্টল আছে কি না দেখা যায় -->
@@ -33,10 +33,10 @@
     </queries>
 
     <application
-        android:label="Skyble Browser"
+        android:label="Cryndal Browser"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:theme="@style/SkybleTheme"
+        android:theme="@style/CryndalTheme"
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="true"
         android:networkSecurityConfig="@xml/network_security_config"
@@ -67,39 +67,39 @@
         <!-- নিজের আপডেট APK-টা ইনস্টলারকে পড়তে দেয় -->
         <provider
             android:name=".ApkProvider"
-            android:authorities="com.skyble.browser.apk"
+            android:authorities="com.cryndal.browser.apk"
             android:exported="false"
             android:grantUriPermissions="true" />
 
         <receiver
             android:name=".DownloadInbox"
             android:exported="true"
-            android:permission="com.skyble.browser.permission.POST_DOWNLOAD">
+            android:permission="com.cryndal.browser.permission.POST_DOWNLOAD">
             <intent-filter>
-                <action android:name="com.skyble.browser.DOWNLOAD_DONE" />
+                <action android:name="com.cryndal.browser.DOWNLOAD_DONE" />
             </intent-filter>
         </receiver>
 
         <activity
             android:name=".SettingsActivity"
             android:exported="false"
-            android:theme="@style/SkybleTheme" />
+            android:theme="@style/CryndalTheme" />
 
         <activity
             android:name=".ProfileActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize"
-            android:theme="@style/SkybleTheme" />
+            android:theme="@style/CryndalTheme" />
 
         <activity
             android:name=".PasswordsActivity"
             android:exported="false"
-            android:theme="@style/SkybleTheme" />
+            android:theme="@style/CryndalTheme" />
 
         <activity
             android:name=".PlayerActivity"
             android:exported="false"
-            android:theme="@style/SkybleTheme"
+            android:theme="@style/CryndalTheme"
             android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout" />
     </application>
 </manifest>

@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ডায়ালগের বোতাম/চেকবক্স অ্যাপের ব্র্যান্ড অ্যাকসেন্টেই (Theme.java-র লাইট রং) -->
-    <style name="SkybleDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+    <style name="CryndalDialog" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">#007A5A</item>
     </style>
-    <style name="SkybleDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
+    <style name="CryndalDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#34D399</item>
     </style>
     <!-- values-v31-এ এদেরই ওয়ালপেপার-রঙের সংস্করণ আছে; নিচে না থাকলে API 30-এ id খুঁজে পাওয়া যেত না -->
-    <style name="SkybleDialogDynamic" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+    <style name="CryndalDialogDynamic" parent="@android:style/Theme.Material.Light.Dialog.Alert">
         <item name="android:colorAccent">#007A5A</item>
     </style>
-    <style name="SkybleDialogDynamicDark" parent="@android:style/Theme.Material.Dialog.Alert">
+    <style name="CryndalDialogDynamicDark" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:colorAccent">#34D399</item>
     </style>
     <!-- অ্যাপের ভেতরে পাল্টাপাল্টি স্ক্রিন: হালকা স্লাইড + ফেড, যাতে ঝাঁপ না লাগে -->
-    <style name="SkybleWindowAnim" parent="@android:style/Animation.Activity">
+    <style name="CryndalWindowAnim" parent="@android:style/Animation.Activity">
         <item name="android:activityOpenEnterAnimation">@anim/win_in</item>
         <item name="android:activityOpenExitAnimation">@anim/win_out</item>
         <item name="android:activityCloseEnterAnimation">@anim/win_back_in</item>

@@ -1,19 +1,19 @@
-# Skyble Browser brand policy
+# Cryndal Browser brand policy
 
 Last updated: 15 November 2026
 
-This file explains how the Skyble name and artwork may be used. It applies to
+This file explains how the Cryndal name and artwork may be used. It applies to
 everyone who downloads the app, reads the source, forks the project or publishes
 a build.
 
 ## What the brand is
 
-The following are brand assets of the Skyble Browser project, owned by its
+The following are brand assets of the Cryndal Browser project, owned by its
 author:
 
-- The name **Skyble**
-- The names **Skyble Browser** and **Skyble Browser for Android**
-- The Skyble logo and the launcher icon (`res/mipmap-*`, `assets/icon.png`)
+- The name **Cryndal**
+- The names **Cryndal Browser** and **Cryndal Browser for Android**
+- The Cryndal logo and the launcher icon (`res/mipmap-*`, `assets/icon.png`)
 - The home screen logo and the README banner (`docs/banner.png`)
 - The Android package name `com.skyble.browser`
 
@@ -32,15 +32,15 @@ are not part of that license.** They are all rights reserved.
 
 ## What you may not do
 
-- Publish a modified build under the name Skyble or Skyble Browser, or under a
+- Publish a modified build under the name Cryndal or Cryndal Browser, or under a
   name that is confusingly similar.
-- Use the Skyble logo, icon or banner as the icon of your own app, browser,
+- Use the Cryndal logo, icon or banner as the icon of your own app, browser,
   website, extension, package, repository or app store listing.
 - Remove or hide the trademark notice, then redistribute the app as if it were
   official.
 - Register a domain, social account, package name or app store listing that
-  suggests you are the Skyble project or its author.
-- Claim endorsement, partnership or authorship of Skyble Browser.
+  suggests you are the Cryndal project or its author.
+- Claim endorsement, partnership or authorship of Cryndal Browser.
 
 ## Forks
 
@@ -50,13 +50,13 @@ A fork is welcome. A fork that ships to users must:
    with its own.
 2. Change the package name, so the two apps can be installed side by side.
 3. Keep the MPL-2.0 license and the copyright notice in `NOTICE`.
-4. State plainly, for example "based on Skyble Browser", if it wants to mention
+4. State plainly, for example "based on Cryndal Browser", if it wants to mention
    where the code came from. Mentioning the origin in a sentence is fine; using
    the brand as the product identity is not.
 
 ## Registration
 
-The Skyble marks are **not registered trademarks yet**. The author intends to
+The Cryndal marks are **not registered trademarks yet**. The author intends to
 register them. Registration is what turns these rules into an enforceable
 statutory right in most countries; until then, protection rests on copyright in
 the artwork, the MPL, and rules against passing off or unfair competition.
@@ -66,7 +66,7 @@ your market, register your own brand rather than using this one.
 
 ## Reporting misuse
 
-If you find a build, listing or account that uses the Skyble name or artwork
+If you find a build, listing or account that uses the Cryndal name or artwork
 without permission, open an issue on this repository with a link. The project
 will ask the platform to remove the copy and, once the marks are registered, will
 use the registration.

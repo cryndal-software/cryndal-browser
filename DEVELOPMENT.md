@@ -1,4 +1,4 @@
-# Skyble Browser — Development Guide
+# Cryndal Browser — Development Guide
 
 Android WebView browser (Android 5.0+), plain Java, **no Gradle, no AndroidX**.
 Deep architecture notes: [`docs/PROJECT_CONTEXT.md`](docs/PROJECT_CONTEXT.md).
@@ -15,25 +15,23 @@ JAVA_HOME=/path/to/jdk-17 PATH=$JAVA_HOME/bin:$PATH bash build.sh
   `platforms/android-*/android.jar` and `build-tools/*/lib/d8.jar`.
 - Unsigned build (F-Droid): `ANDROID_HOME=/path/to/sdk UNSIGNED=1 bash build.sh`
   → `build/aligned.apk`.
-- Release builds are signed by `sign.sh` from key material kept outside the
-  repository. Point `SKYBLE_SIGNING_DIR` at that directory (default
-  `$HOME/Keystores/skyble`); it holds the current key, the previous key and the
-  rotation lineage. Both keys are required: Android 5–8 verifies the v1/v2
-  signature (previous key), Android 9+ verifies the v3 signature and its
-  lineage (current key).
-- Signing settings come from `SKYBLE_LEGACY_KS`, `SKYBLE_LEGACY_PASS`,
-  `SKYBLE_LEGACY_ALIAS`, `SKYBLE_CURRENT_KS`, `SKYBLE_CURRENT_PASS`,
-  `SKYBLE_CURRENT_ALIAS` and `SKYBLE_LINEAGE`, or from `keystore.properties` /
-  `skyble-release.properties` in that directory.
-- Never commit key material, and never publish an APK signed outside the chain:
-  existing installs reject a different signature.
+- Release builds are signed by `sign.sh` with the single Cryndal key kept
+  outside the repository. Point `CRYNDAL_SIGNING_DIR` at that directory
+  (default `$HOME/Keystores/cryndal`); it holds `cryndal-release.jks` (alias
+  `cryndal`) and `KEY-PASSWORD.txt`. Every Cryndal app uses this same key from
+  2.0.0 onward.
+- Signing settings come from `CRYNDAL_KEYSTORE`, `CRYNDAL_ALIAS` and
+  `CRYNDAL_PASSWORD` (or the `.pw` file next to the keystore) when the defaults
+  do not fit.
+- Never commit key material, and never publish an APK signed with a different
+  key: existing installs reject the update.
 
 ## Layout
 
 | path | purpose |
 | --- | --- |
-| `src/com/skyble/browser/MainActivity.java` | entire browser UI: shell, tabs, menus, sheets (≈4.5k lines) |
-| `src/com/skyble/browser/SettingsActivity.java` | settings screen |
+| `src/com/cryndal/browser/MainActivity.java` | entire browser UI: shell, tabs, menus, sheets (≈4.5k lines) |
+| `src/com/cryndal/browser/SettingsActivity.java` | settings screen |
 | `Downloader.java`, `DownloadInbox.java`, `MediaFinder.java`, `Muxer.java`, `Tube.java` | download pipeline (HTTP, media sniffing, YouTube, MP4 muxing) |
 | `AdBlock.java` | host blocklist from `assets/adblock.txt` |
 | `Updater.java` | GitHub release check + APK update flow |
@@ -61,7 +59,7 @@ JAVA_HOME=/path/to/jdk-17 PATH=$JAVA_HOME/bin:$PATH bash build.sh
 ## Version bump (all must match)
 
 1. `AndroidManifest.xml` → `android:versionCode` (+1) and `android:versionName`
-2. `build.sh` → `NAME="SkybleBrowser-<version>.apk"`
+2. `build.sh` → `NAME="CryndalBrowser-<version>.apk"`
 3. `MainActivity.java` → `VERSION`
 4. `SettingsActivity.java` → `VERSION`
 5. `docs/index.html` → version text (2 places)
@@ -71,14 +69,14 @@ JAVA_HOME=/path/to/jdk-17 PATH=$JAVA_HOME/bin:$PATH bash build.sh
 
 1. Bump version everywhere above; build and run `apksigner verify --print-certs`.
 2. Commit, tag `v<version>`, push `main` + tag.
-3. GitHub release: title `Skyble Browser <version>`, attach
-   `SkybleBrowser-<version>.apk`. `Updater` reads `releases/latest` and picks the
+3. GitHub release: title `Cryndal Browser <version>`, attach
+   `CryndalBrowser-<version>.apk`. `Updater` reads `releases/latest` and picks the
    first `.apk` asset, so the tag/versionName must match.
 4. Website (`docs/`) is deployed by GitHub Pages from `main`.
 
 ## Gotchas
 
-- `Updater` hardcodes `skyble-software/skyble-browser`; renaming the repo breaks updates.
+- `Updater` hardcodes `cryndal-software/skyble-browser`; renaming the repo breaks updates.
 - The update check compares the release `tag_name` with the installed
   `versionName`; test builds must follow the `1.2.5 test 1` pattern handled by
   `Updater.baseVersion`.

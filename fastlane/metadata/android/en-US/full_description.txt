@@ -1,4 +1,4 @@
-Skyble Browser is a small, fast web browser for Android. It has no ads, no
+Cryndal Browser is a small, fast web browser for Android. It has no ads, no
 tracking, no account, and no advertising SDK. About 2.9 MB of the 3 MB download
 is the video player engine; pages are drawn by the Android System WebView that
 is already on your phone instead of a second copy of Chromium.
@@ -28,16 +28,16 @@ and remember that choice.
 
 Privacy
 
-Skyble blocks known advertising and tracking hosts, including doubleclick,
+Cryndal blocks known advertising and tracking hosts, including doubleclick,
 googleadservices, taboola, outbrain, adsterra and several others. There is no
 analytics or telemetry of any kind. History, bookmarks, cookies, cache and
 everything else live on the phone and can be cleared from the settings screen
-in one tap. If a site presents a broken security certificate, Skyble warns you
+in one tap. If a site presents a broken security certificate, Cryndal warns you
 before the page opens and lets you decide.
 
 Passwords
 
-When you log in, Skyble offers to save the password. Next time the login page
+When you log in, Cryndal offers to save the password. Next time the login page
 opens, a small bar fills the username and password with one tap. The bar only
 appears on pages that really have a password box. The saved list is in Settings
 and asks for your phone lock before it opens, and it locks again after a minute
@@ -60,7 +60,7 @@ Bengali from the AI section, off by default.
 
 Updates
 
-Skyble can check GitHub releases for a newer version and open the download for
+Cryndal can check GitHub releases for a newer version and open the download for
 you.
 
 Open source, licensed under the Mozilla Public License 2.0.

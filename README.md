@@ -1,17 +1,17 @@
-# Skyble Browser
+# Cryndal Browser
 
-![Skyble Browser banner](docs/banner.png)
+![Cryndal Browser banner](docs/banner.png)
 
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%205.0%2B-3DDC84.svg)](https://developer.android.com)
-[![Latest release](https://img.shields.io/github/v/release/skyble-software/skyble-browser)](https://github.com/skyble-software/skyble-browser/releases)
-[![APK size](https://img.shields.io/badge/APK-2.9%20MB-blueviolet.svg)](https://github.com/skyble-software/skyble-browser/releases)
+[![Latest release](https://img.shields.io/github/v/release/cryndal-software/skyble-browser)](https://github.com/cryndal-software/skyble-browser/releases)
+[![APK size](https://img.shields.io/badge/APK-3.1%20MB-blueviolet.svg)](https://github.com/cryndal-software/skyble-browser/releases)
 
-**Website: [skyble-software.github.io/skyble-browser](https://skyble-software.github.io/skyble-browser/)**
+**Website: [cryndal-software.github.io/skyble-browser](https://cryndal-software.github.io/skyble-browser/)**
 
-**Download page with checksum and install steps: [download](https://skyble-software.github.io/skyble-browser/download.html)** · [বাংলা](https://skyble-software.github.io/skyble-browser/bn.html)
+**Download page with checksum and install steps: [download](https://cryndal-software.github.io/skyble-browser/download.html)** · [বাংলা](https://cryndal-software.github.io/skyble-browser/bn.html)
 
-**Download the latest APK: [SkybleBrowser-1.3.2.apk](https://github.com/skyble-software/skyble-browser/releases/latest)** (version 1.3.2, Android 5.0+, about 3 MB, published by Skyble Software)
+**Download the latest APK: [CryndalBrowser-2.0.0.apk](https://github.com/cryndal-software/skyble-browser/releases/latest)** (version 2.0.0, package `com.cryndal.browser`, Android 5.0+, about 3.1 MB, published by Cryndal Software)
 
 A fast, light web browser for Android with a downloader and a video player built
 in. No ads, no tracking, no account. Pages translate themselves as they open,
@@ -78,7 +78,8 @@ WebView so the engine stays current with the phone.
   language is one tap away
 
 **Browsing**
-- Up to 50 tabs, with a session that comes back after a restart
+- No tab limit, and a Close all button in the tab switcher header that asks once
+  before it clears every tab, with a session that comes back after a restart
 - The tab screen is a grid of square cards, each with a picture of the page; a
   thin border on every card, a thicker accent border on the active tab, and the
   grid stays open when you close a tab
@@ -96,7 +97,7 @@ WebView so the engine stays current with the phone.
 - Links open in a new tab by default, so ads and popups cannot take over the tab
   you are reading
 - Desktop site mode
-- Set Skyble as the default browser with one tap
+- Set Cryndal as the default browser with one tap
 
 **Privacy**
 - Blocks known ad and tracker hosts (doubleclick, adsterra, taboola and more)
@@ -117,6 +118,13 @@ WebView so the engine stays current with the phone.
 - Import the CSV that Chrome exports, and take an encrypted backup protected by
   your own passphrase (PBKDF2 and AES-GCM), restorable on a new phone
 - Nothing is uploaded, and no password ever leaves the phone
+
+**Backup and restore**
+- Profile → Back up everything writes settings, bookmarks, history, favourite
+  sites, the profile name and avatar, and the password vault into one file
+  encrypted with your passphrase
+- Restoring puts it all back and restarts the app; a passwords-only backup and
+  restore is still there for a small file
 
 **Display**
 - A Settings switch that asks the screen for its highest refresh rate, up to
@@ -145,7 +153,7 @@ WebView so the engine stays current with the phone.
 
 ## Install
 
-1. Download `SkybleBrowser-<version>.apk` from the [latest release](https://github.com/skyble-software/skyble-browser/releases/latest).
+1. Download `CryndalBrowser-<version>.apk` from the [latest release](https://github.com/cryndal-software/skyble-browser/releases/latest).
 2. Open the file and allow installation from your browser or file manager when asked.
 
 Android 5.0 or newer. Updates install over the previous build, no uninstall needed.
@@ -170,7 +178,7 @@ and verifies the APK.
 
 ## Why the APK is small
 
-Skyble does not ship a browser engine. Pages are rendered by the Android System
+Cryndal does not ship a browser engine. Pages are rendered by the Android System
 WebView installed on the phone, which is maintained through Play Store updates.
 The result is a small app that inherits engine security fixes without shipping a
 second copy of Chromium.
@@ -204,7 +212,7 @@ build.sh                  build script
 
 Source code: [MPL-2.0](LICENSE). Modify it, ship it, keep the modified files open.
 
-The name **Skyble**, the names **Skyble Browser** and **Skyble Browser for
+The name **Cryndal**, the names **Cryndal Browser** and **Cryndal Browser for
 Android**, the app icon, the home screen logo and the banner are brand assets.
 They are **not** covered by the MPL and are all rights reserved. Read
 [TRADEMARK.md](TRADEMARK.md) before you fork, publish a build, or upload
