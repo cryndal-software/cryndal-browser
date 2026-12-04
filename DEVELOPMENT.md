@@ -63,7 +63,7 @@ JAVA_HOME=/path/to/jdk-17 PATH=$JAVA_HOME/bin:$PATH bash build.sh
 3. `MainActivity.java` → `VERSION`
 4. `SettingsActivity.java` → `VERSION`
 5. `docs/index.html` → version text (2 places)
-6. `fdroid/com.skyble.browser.yml` → only when updating F-Droid
+6. `fdroid/com.cryndal.browser.yml` → only when updating F-Droid
 
 ## Release checklist
 
@@ -76,7 +76,7 @@ JAVA_HOME=/path/to/jdk-17 PATH=$JAVA_HOME/bin:$PATH bash build.sh
 
 ## Gotchas
 
-- `Updater` hardcodes `cryndal-software/skyble-browser`; renaming the repo breaks updates.
+- `Updater` hardcodes `cryndal-software/cryndal-browser`; renaming the repo breaks updates.
 - The update check compares the release `tag_name` with the installed
   `versionName`; test builds must follow the `1.2.5 test 1` pattern handled by
   `Updater.baseVersion`.

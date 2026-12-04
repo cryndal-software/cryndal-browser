@@ -330,7 +330,7 @@ final class Downloader {
     private static boolean isAppUpdate(String url, String name) {
         String u = url == null ? "" : url.toLowerCase(java.util.Locale.US);
         String n = name == null ? "" : name.toLowerCase(java.util.Locale.US);
-        boolean ourRepo = u.contains("/skyble-browser/") && u.endsWith(".apk");
+        boolean ourRepo = u.contains("/cryndal-browser/") && u.endsWith(".apk");
         boolean ourFile = (n.startsWith("cryndalbrowser-") || n.startsWith("skyblebrowser-"))
                 && n.endsWith(".apk");
         return ourRepo || ourFile;

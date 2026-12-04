@@ -4,14 +4,14 @@
 
 [![License: MPL-2.0](https://img.shields.io/badge/license-MPL--2.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Android%205.0%2B-3DDC84.svg)](https://developer.android.com)
-[![Latest release](https://img.shields.io/github/v/release/cryndal-software/skyble-browser)](https://github.com/cryndal-software/skyble-browser/releases)
-[![APK size](https://img.shields.io/badge/APK-3.1%20MB-blueviolet.svg)](https://github.com/cryndal-software/skyble-browser/releases)
+[![Latest release](https://img.shields.io/github/v/release/cryndal-software/cryndal-browser)](https://github.com/cryndal-software/cryndal-browser/releases)
+[![APK size](https://img.shields.io/badge/APK-3.1%20MB-blueviolet.svg)](https://github.com/cryndal-software/cryndal-browser/releases)
 
-**Website: [cryndal-software.github.io/skyble-browser](https://cryndal-software.github.io/skyble-browser/)**
+**Website: [cryndal-software.github.io/cryndal-browser](https://cryndal-software.github.io/cryndal-browser/)**
 
-**Download page with checksum and install steps: [download](https://cryndal-software.github.io/skyble-browser/download.html)** · [বাংলা](https://cryndal-software.github.io/skyble-browser/bn.html)
+**Download page with checksum and install steps: [download](https://cryndal-software.github.io/cryndal-browser/download.html)** · [বাংলা](https://cryndal-software.github.io/cryndal-browser/bn.html)
 
-**Download the latest APK: [CryndalBrowser-2.0.0.apk](https://github.com/cryndal-software/skyble-browser/releases/latest)** (version 2.0.0, package `com.cryndal.browser`, Android 5.0+, about 3.1 MB, published by Cryndal Software)
+**Download the latest APK: [CryndalBrowser-2.0.0.apk](https://github.com/cryndal-software/cryndal-browser/releases/latest)** (version 2.0.0, package `com.cryndal.browser`, Android 5.0+, about 3.1 MB, published by Cryndal Software)
 
 A fast, light web browser for Android with a downloader and a video player built
 in. No ads, no tracking, no account. Pages translate themselves as they open,
@@ -153,7 +153,7 @@ WebView so the engine stays current with the phone.
 
 ## Install
 
-1. Download `CryndalBrowser-<version>.apk` from the [latest release](https://github.com/cryndal-software/skyble-browser/releases/latest).
+1. Download `CryndalBrowser-<version>.apk` from the [latest release](https://github.com/cryndal-software/cryndal-browser/releases/latest).
 2. Open the file and allow installation from your browser or file manager when asked.
 
 Android 5.0 or newer. Updates install over the previous build, no uninstall needed.
@@ -189,7 +189,7 @@ of code and nothing else in the app got heavier.
 ## Project layout
 
 ```
-src/com/skyble/browser/   Java sources (browser, settings, player, updater)
+src/com/cryndal/browser/   Java sources (browser, settings, player, updater)
 assets/home.html          start page
 assets/dark.js            dark mode for web pages
 assets/translate.js       page translation

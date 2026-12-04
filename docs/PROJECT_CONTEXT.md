@@ -4,10 +4,10 @@ Architecture, build, and maintenance notes. Last reviewed 2026-12-04.
 
 ## Snapshot
 
-- Repo: `cryndal-software/skyble-browser` (public, MPL-2.0; brand assets reserved)
+- Repo: `cryndal-software/cryndal-browser` (public, MPL-2.0; brand assets reserved)
 - Current version: **2.0.0** (`versionCode` 100), tag `v2.0.0`, package `com.cryndal.browser`
 - Releases: v1.0.1, v1.2, v1.2.1, v1.2.2, v1.2.4, v1.2.5, v1.2.6, v1.3.0, v1.3.1, v1.3.2, v2.0.0 (APK assets)
-- Website: <https://cryndal-software.github.io/skyble-browser/> (GitHub Pages from `docs/`)
+- Website: <https://cryndal-software.github.io/cryndal-browser/> (GitHub Pages from `docs/`)
 - Source size: ~8.7k lines of Java, 21 MB working tree
 - Companion: `cryndal-software/skyble-tube` (standalone YouTube downloader)
 
@@ -71,7 +71,7 @@ current: C=BD, L=Dhaka, O=Cryndal Software, OU=Mobile, CN=Cryndal
 | `MediaFinder.java` | — | Detects media/PDF/ZIP/APK links on the current page. |
 | `DownloadInbox.java` | — | Signature-protected receiver for helper-app download results. |
 | `AdBlock.java` | — | Host matching against `assets/adblock.txt`. |
-| `Updater.java` | 161 | Polls `api.github.com/repos/cryndal-software/skyble-browser/releases/latest`, compares versions, downloads APK. Checks on open and hourly while running. |
+| `Updater.java` | 161 | Polls `api.github.com/repos/cryndal-software/cryndal-browser/releases/latest`, compares versions, downloads APK. Checks on open and hourly while running. |
 | `Backup.java` | 140 | Full backup: all `cryndal_browser` prefs plus the password vault and avatar, encrypted with a passphrase through `Creds.writeWrapped`. |
 | `Theme.java` | 134 | Palette, dark/light handling, Material You colors. |
 | `Langs.java` | — | Google Translate target-language list for the picker. |
@@ -101,7 +101,7 @@ downloads the APK, and hands it to the installer through `ApkProvider`.
 - The updater picks the first `.apk` asset of `releases/latest`.
 - `docs/` is the static site (banner, screenshots, sitemap, OG image). The
   version shown on the site must be bumped with every release.
-- `fdroid/com.skyble.browser.yml` is a draft for fdroiddata and still says 1.0.1.
+- `fdroid/com.cryndal.browser.yml` is a draft for fdroiddata and still says 1.0.1.
 
 ## Roadmap (from README)
 

@@ -294,7 +294,7 @@ public class SettingsActivity extends Activity {
             public void run() {
                 try {
                     startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://github.com/cryndal-software/skyble-browser")));
+                            android.net.Uri.parse("https://github.com/cryndal-software/cryndal-browser")));
                 } catch (Exception ignored) { }
             }
         }));

@@ -1,6 +1,6 @@
 # Cryndal Browser brand policy
 
-Last updated: 15 November 2026
+Last updated: 4 December 2026
 
 This file explains how the Cryndal name and artwork may be used. It applies to
 everyone who downloads the app, reads the source, forks the project or publishes
@@ -15,7 +15,7 @@ author:
 - The names **Cryndal Browser** and **Cryndal Browser for Android**
 - The Cryndal logo and the launcher icon (`res/mipmap-*`, `assets/icon.png`)
 - The home screen logo and the README banner (`docs/banner.png`)
-- The Android package name `com.skyble.browser`
+- The Android package name `com.cryndal.browser`
 
 The code is open source under the Mozilla Public License 2.0. **The brand assets
 are not part of that license.** They are all rights reserved.

@@ -1,4 +1,4 @@
-# Draft metadata for fdroiddata: copy to metadata/com.skyble.browser.yml
+# Draft metadata for fdroiddata: copy to metadata/com.cryndal.browser.yml
 # in a fork of https://gitlab.com/fdroid/fdroiddata before opening the merge request.
 
 Categories:
@@ -6,10 +6,10 @@ Categories:
 License: MPL-2.0
 AuthorName: Mamun
 AuthorEmail: contact.cryndal@gmail.com
-WebSite: https://github.com/cryndal-software/skyble-browser
-SourceCode: https://github.com/cryndal-software/skyble-browser
-IssueTracker: https://github.com/cryndal-software/skyble-browser/issues
-Changelog: https://github.com/cryndal-software/skyble-browser/releases
+WebSite: https://github.com/cryndal-software/cryndal-browser
+SourceCode: https://github.com/cryndal-software/cryndal-browser
+IssueTracker: https://github.com/cryndal-software/cryndal-browser/issues
+Changelog: https://github.com/cryndal-software/cryndal-browser/releases
 
 AutoName: Cryndal Browser
 Summary: Fast, light browser with tabs, ad blocking and downloads
@@ -26,12 +26,12 @@ AntiFeatures:
   - NonFreeNet
 
 RepoType: git
-Repo: https://github.com/cryndal-software/skyble-browser.git
+Repo: https://github.com/cryndal-software/cryndal-browser.git
 
 Builds:
-  - versionName: 1.0.1
-    versionCode: 6
-    commit: v1.0.1
+  - versionName: 2.0.0
+    versionCode: 100
+    commit: v2.0.0
     subdir: .
     build:
       - ANDROID_HOME=$$SDK$$ UNSIGNED=1 bash build.sh
@@ -39,5 +39,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 1.0.1
-CurrentVersionCode: 6
+CurrentVersion: 2.0.0
+CurrentVersionCode: 100

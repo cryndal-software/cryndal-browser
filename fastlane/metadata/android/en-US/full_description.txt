@@ -1,11 +1,11 @@
 Cryndal Browser is a small, fast web browser for Android. It has no ads, no
-tracking, no account, and no advertising SDK. About 2.9 MB of the 3 MB download
+tracking, no account, and no advertising SDK. About 3.1 MB of the download
 is the video player engine; pages are drawn by the Android System WebView that
 is already on your phone instead of a second copy of Chromium.
 
 Tabs
 
-Open up to 50 tabs. The tab screen shows them as a grid of square cards with a
+Open as many tabs as you like. The tab screen shows them as a grid of square cards with a
 picture of each page, so you can tell them apart at a glance, and your open tabs
 come back when you start the app again.
 
