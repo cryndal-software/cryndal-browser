@@ -1,0 +1,15 @@
+3.0
+
+- New codebase in Kotlin and Jetpack Compose. Same package, installs over 2.0.0
+  and keeps your data.
+- AI assistant: 72 providers, your own API key, model and thinking level, page
+  context, attachments, prompt chips and AI search on the start page.
+- Media detector: every video, audio file and photo on a page in one list with
+  play and download.
+- New tab grid with live previews, tab filter, close all and reopen closed tab.
+- Browser tools: auto-scroll, eye-care filter, reader mode, play in player, page
+  screenshot, print/PDF, extract links.
+- Site panel with ad counter and per-site switches, read aloud, QR scan, network
+  log, resource sniffer, orientation lock, user agent, customisable menu.
+- Keeps YouTube download up to 1080p, the built-in player, password vault,
+  encrypted backup, Material You and the Bengali interface.

@@ -23,15 +23,25 @@ IssueTracker: https://github.com/cryndal-software/cryndal-browser/issues
 Changelog: https://github.com/cryndal-software/cryndal-browser/releases
 
 AutoName: Cryndal Browser
-Summary: Fast, light browser with tabs, ad blocking and downloads
+Summary: AI browser with an assistant, media detector and video player
 Description: |-
   A small web browser with no ads, no tracking and no account.
 
-  Tabs, bookmarks, history, ad and tracker host blocking, in-app downloads,
-  four themes including forced dark pages, English and Bengali interface, and
-  a built-in update check. The app ships no browser engine: pages are drawn by
-  the Android System WebView already installed on the device, which keeps the
-  APK under one megabyte.
+  The 3.0 build is written in Kotlin and Jetpack Compose. It carries a built-in
+  AI assistant that works with any of 72 providers once you paste your own API
+  key, and can read the page you have open to summarise, explain or translate
+  it. A media detector lists every video, audio file and photo on the page with
+  play and download buttons. Tabs are shown as a grid of live previews with a
+  filter and a close-all button. There are browser tools (auto-scroll, eye-care
+  filter, reader mode, page screenshot, print to PDF), a site panel with an ad
+  counter and per-site switches, read aloud, QR scan, a network log and a
+  resource sniffer.
+
+  It also downloads YouTube video up to 1080p as MP4, plays media in its own
+  player, keeps passwords in an encrypted vault behind the phone lock, and
+  takes a full encrypted backup. English and Bengali interface, Material You
+  theming. The app ships no browser engine: pages are drawn by the Android
+  System WebView already installed on the device.
 
 AntiFeatures:
   - NonFreeNet
@@ -40,15 +50,15 @@ RepoType: git
 Repo: https://github.com/cryndal-software/cryndal-browser.git
 
 Builds:
-  - versionName: 2.0.0
-    versionCode: 100
-    commit: v2.0.0
+  - versionName: 3.0
+    versionCode: 301
+    commit: v3.0
     subdir: .
-    build:
-      - ANDROID_HOME=$$SDK$$ UNSIGNED=1 bash build.sh
-    output: build/aligned.apk
+    gradle:
+      - assembleRelease
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 2.0.0
-CurrentVersionCode: 100
+CurrentVersion: 3.0
+CurrentVersionCode: 301

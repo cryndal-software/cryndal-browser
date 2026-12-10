@@ -1,66 +1,69 @@
-Cryndal Browser is a small, fast web browser for Android. It has no ads, no
-tracking, no account, and no advertising SDK. About 3.1 MB of the download
-is the video player engine; pages are drawn by the Android System WebView that
-is already on your phone instead of a second copy of Chromium.
+Cryndal Browser is a small, fast web browser for Android with an AI assistant
+inside it. It has no ads, no tracking, no account, and no advertising SDK.
+The download is about 2.9 MB because pages are drawn by the Android System
+WebView that is already on your phone instead of a second copy of Chromium.
+
+AI assistant
+
+The assistant sits in the browser and works with 72 providers: OpenAI,
+Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek and their compatible
+gateways. You paste your own API key, choose a model and a thinking level, and
+the key stays on your phone. Turn on page context and the assistant can read
+the page you have open, so summarise, key points, explain simply and translate
+are one tap away. You can attach photos and files, keep several chats, and ask
+a question straight from the AI search box on the start page.
 
 Tabs
 
-Open as many tabs as you like. The tab screen shows them as a grid of square cards with a
-picture of each page, so you can tell them apart at a glance, and your open tabs
-come back when you start the app again.
+Open as many tabs as you like. The tab screen shows them as a grid of cards
+with a live picture of each page, a filter box to find a tab by title, a button
+to close all of them, and one to bring back the last closed tab. Private tabs
+keep no history and no cookies.
+
+Media detector and downloads
+
+Open a page and the media panel lists every video, audio file and photo it
+found, with play and download buttons for each one. YouTube video downloads up
+to 1080p as MP4: pick 1080p, 720p, 480p or 360p and see the file size before
+you start. High qualities arrive as separate picture and sound tracks and are
+joined on the phone into one file. MP4, WebM, MKV, MP3, M4A, AAC, OGG and WAV
+from other sites land in the same list, together with PDF, ZIP and APK links.
+Downloads keep running in a notification while you browse, and you can send
+them to another download manager if you prefer.
 
 Video player
 
-Videos from websites and videos you downloaded play in the app's own player:
-MP4, WebM, MKV, MOV, MP3, M4A, HLS and DASH. Swipe up or down on the left half
-for brightness, on the right half for volume, and sideways to seek. Fit, Fill
-and Stretch ratios, 0.5x to 2x speed, audio track choice, mute, and hardware or
-software decoding that can be switched while a video plays.
+Videos play in the app's own player: MP4, WebM, MKV, MOV, HLS and DASH. Swipe
+up or down on the left half for brightness, on the right half for volume, and
+sideways to seek. Fit, fill and stretch ratios, 0.5x to 2x speed, audio track
+choice, mute, and hardware or software decoding you can switch while a video
+plays.
 
-Downloads
+Reading and tools
 
-YouTube videos save at up to 1080p as ordinary MP4 files; high qualities arrive
-as separate picture and sound tracks and are joined on the phone. Media from
-other sites, plus PDF, ZIP and APK links, lands in the same built-in list with
-progress, speed and a cancel button. When a download starts you can choose the
-built-in downloader or a download manager already on the phone, such as ADM,
-and remember that choice.
+Reader mode with dark, light and sepia themes and sans or serif text. Read
+aloud, page screenshot, print or export as PDF, extract every link on a page,
+view the page source, save a page for offline reading, scan a QR code, check
+the network log, sniff the videos, audio and scripts a page loads, change the
+user agent, lock the orientation, change text size, and arrange the menu and
+bottom bar how you like. Pages in another language can translate themselves.
 
 Privacy
 
-Cryndal blocks known advertising and tracking hosts, including doubleclick,
-googleadservices, taboola, outbrain, adsterra and several others. There is no
-analytics or telemetry of any kind. History, bookmarks, cookies, cache and
-everything else live on the phone and can be cleared from the settings screen
-in one tap. If a site presents a broken security certificate, Cryndal warns you
-before the page opens and lets you decide.
+More than 4,200 host rules block ads and trackers before a request leaves the
+phone, with a counter that shows what was blocked on the page and in the
+session. Per-site switches for JavaScript, images, ad blocking and desktop
+site. Clear cookies or site data in one tap. Saved passwords sit in an
+encrypted vault behind your phone lock and fill in with one tap, and the app
+never fills a form in a private tab. A full backup with your own passphrase
+keeps settings, bookmarks, history, quick links, profile and passwords in one
+file.
 
-Passwords
+Look and language
 
-When you log in, Cryndal offers to save the password. Next time the login page
-opens, a small bar fills the username and password with one tap. The bar only
-appears on pages that really have a password box. The saved list is in Settings
-and asks for your phone lock before it opens, and it locks again after a minute
-away. Passwords are encrypted on the device with a key held in the Android
-Keystore, Chrome's exported CSV can be imported, and an encrypted backup can be
-kept with your own passphrase. Nothing is uploaded.
+Material You theming on Android 12 and up, four theme modes including forced
+dark pages, the phone's highest refresh rate, and an English or Bengali
+interface.
 
-Reading
-
-Choose a light theme, a dark theme, follow the system setting, or force every
-web page dark. Pages that ship their own dark theme keep it. Text size can be
-set from 85% to 130%, and images or JavaScript can be switched off to save
-data.
-
-Language
-
-The interface is English by default, with a complete Bengali translation
-available in the settings. Pages written in English can be translated to
-Bengali from the AI section, off by default.
-
-Updates
-
-Cryndal can check GitHub releases for a newer version and open the download for
-you.
-
-Open source, licensed under the Mozilla Public License 2.0.
+Cryndal Browser is free and open source under the MPL-2.0. It works on Android
+5.0 and up and does not need a Google account.
