@@ -24,10 +24,28 @@ SHA-256  1318aa304f0da6b6a07983d54ae64acd7647a4fb2abb14ac349d3295633ef112
 
 ## Screenshots
 
-| | | | | |
-|---|---|---|---|---|
-| <img src="docs/shots/1.jpg" width="150" alt="Start page with AI search, search engines, quick links and recent visits"><br>Start page | <img src="docs/shots/2.jpg" width="150" alt="Tab grid with live preview cards, a filter box and close all"><br>Tab grid | <img src="docs/shots/3.jpg" width="150" alt="Menu with AI, night mode, bookmarks, history, downloads and settings"><br>Menu | <img src="docs/shots/4.jpg" width="150" alt="Browser tools: auto-scroll, eye-care, reader mode, screenshot, print"><br>Browser tools | <img src="docs/shots/5.jpg" width="150" alt="Site panel with ad blocking counter and per-site switches"><br>Site panel |
-| <img src="docs/shots/6.jpg" width="150" alt="AI assistant answering about the page being read"><br>AI assistant | <img src="docs/shots/7.jpg" width="150" alt="AI setup: 72 providers, your own API key, model and thinking level"><br>AI setup | <img src="docs/shots/8.jpg" width="150" alt="Media detector listing videos, audio and photos on a page"><br>Website media | <img src="docs/shots/9.jpg" width="150" alt="Video download dialog with 1080p, 720p, 480p and 360p"><br>Video download | <img src="docs/shots/10.jpg" width="150" alt="About screen with version, update check and source code"><br>About |
+<table>
+  <tr>
+    <td align="center"><a href="docs/shots/1.jpg"><img src="docs/shots/1.jpg" width="200" height="444" alt="Start page with AI search, search engines, quick links and recent visits"></a><br><sub>Start page</sub></td>
+    <td align="center"><a href="docs/shots/2.jpg"><img src="docs/shots/2.jpg" width="200" height="444" alt="Tab grid with live preview cards, a filter box and close all"></a><br><sub>Tab grid</sub></td>
+    <td align="center"><a href="docs/shots/3.jpg"><img src="docs/shots/3.jpg" width="200" height="444" alt="Menu with AI, night mode, bookmarks, history, downloads and settings"></a><br><sub>Menu</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/shots/4.jpg"><img src="docs/shots/4.jpg" width="200" height="444" alt="Browser tools: auto-scroll, eye-care, reader mode, screenshot, print"></a><br><sub>Browser tools</sub></td>
+    <td align="center"><a href="docs/shots/5.jpg"><img src="docs/shots/5.jpg" width="200" height="444" alt="Site panel with ad blocking counter and per-site switches"></a><br><sub>Site panel</sub></td>
+    <td align="center"><a href="docs/shots/6.jpg"><img src="docs/shots/6.jpg" width="200" height="444" alt="AI assistant answering about the page being read"></a><br><sub>AI assistant</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/shots/7.jpg"><img src="docs/shots/7.jpg" width="200" height="444" alt="AI setup: 72 providers, your own API key, model and thinking level"></a><br><sub>AI setup</sub></td>
+    <td align="center"><a href="docs/shots/8.jpg"><img src="docs/shots/8.jpg" width="200" height="444" alt="Media detector listing videos, audio and photos on a page"></a><br><sub>Website media</sub></td>
+    <td align="center"><a href="docs/shots/9.jpg"><img src="docs/shots/9.jpg" width="200" height="444" alt="Video download dialog with 1080p, 720p, 480p and 360p"></a><br><sub>Video download</sub></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="docs/shots/10.jpg"><img src="docs/shots/10.jpg" width="200" height="444" alt="About screen with version, update check and source code"></a><br><sub>About</sub></td>
+    <td></td>
+    <td></td>
+  </tr>
+</table>
 
 ## What is in it
 
