@@ -1,5 +1,5 @@
 <!--
-  Copyright © 2026 Cryndal Software
+  Copyright (c) 2026 Cryndal Software
 
   This Source Code Form is subject to the terms of the Mozilla Public
   License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -13,127 +13,38 @@
 
 # Cryndal Browser — Project Context
 
-Architecture, build, and maintenance notes. Last reviewed 2026-12-04.
+Architecture, build, and maintenance notes for **Cryndal Browser v3.0**.
 
 ## Snapshot
 
-- Repo: `cryndal-software/cryndal-browser` (public, MPL-2.0; brand assets reserved)
-- Current version: **2.0.0** (`versionCode` 100), tag `v2.0.0`, package `com.cryndal.browser`
-- Releases: v1.0.1, v1.2, v1.2.1, v1.2.2, v1.2.4, v1.2.5, v1.2.6, v1.3.0, v1.3.1, v1.3.2, v2.0.0 (APK assets)
-- Website: <https://cryndal-software.github.io/cryndal-browser/> (GitHub Pages from `docs/`)
-- Source size: ~8.7k lines of Java, 21 MB working tree
-- Companion: `cryndal-software/skyble-tube` (standalone YouTube downloader)
+- **Repository**: `cryndal-software/cryndal-browser` (public, MPL-2.0; brand assets reserved in `TRADEMARK.md`)
+- **Current Version**: **3.0** (`versionCode = 300`), package/applicationId `com.cryndal.browser`
+- **Previous Releases**: `v1.0.1` through `v2.0.0` (legacy Java/plain-SDK era)
+- **Website**: <https://cryndal-software.github.io/cryndal-browser/> (GitHub Pages from `docs/`)
+- **Toolchain**: Gradle `9.9.3`, AGP `9.1.1`, Kotlin `2.2.21`, Compose BOM `2025.05.00`, `minSdk = 21`, `targetSdk = 36`, `compileSdk = 36`
 
-## Product
+## Product Overview
 
-A sub-1 MB Android browser that renders through the system WebView instead of
-shipping Chromium. Core features:
+An open-source Android browser powered by the system WebView instead of bundling Chromium, rebuilt in v3.0 with Kotlin, Jetpack Compose, and Material Design 3:
 
-- No tab limit, session restore, speed dial, history/bookmark suggestions
-- Ad/tracker host blocking, no analytics or ad SDKs
-- Downloads: direct files plus YouTube 1080p/720p/480p/360p, with parallel
-  connections, resume, and on-device MP4 muxing
-- Page translation via Google Translate (auto for non-English pages)
-- Four themes, Material You palette on Android 12+, page dark mode
-- English + Bengali UI, in-app GitHub release updater
-- Optional GPL helper app (`plugin/`) using NewPipeExtractor
+- **Browsing**: Unlimited tabs with thumbnail previews, incognito tabs, persistent session restore, start page (`home.html`), history/bookmark search suggestions, custom User-Agent presets, desktop mode, and hideable Chrome-style top/bottom bars.
+- **Privacy & Inspector**: Ad/tracker host blocking (`adblock.txt`), custom element ad-marking, live Network Log, Resource Sniffer, SSL error prompts, and zero telemetry/analytics SDKs.
+- **Security**: Android Keystore-encrypted password vault (`Creds`), biometric/device-lock gate (`Lock`), autofill bar, Chrome CSV import, and passphrase-encrypted backups (`Backup`).
+- **Media & Downloads**: Built-in Media3 ExoPlayer (`PlayerActivity` supporting MP4/WebM/MKV/MOV/MP3/M4A/HLS/DASH with gesture controls), categorized webpage media scanner (`MediaFinder` for Videos, Photos, Audio, and Files), multi-connection HTTP downloader (`Downloader` / `DownloadService`), YouTube resolution + on-device MP4 muxing (`Tube` / `Muxer`), plus optional GPL-3.0 `plugin/` helper support.
+- **AI & Reading**: Multi-provider BYOK AI assistant (`AiAssistant`), Reader Mode, Read Aloud (TTS), page translation (`translate.js`), View Source, Find in Page, Offline Saved Pages, Page Stats, Eye-Care Filter, Auto-Scroll, and ZXing QR Scanner.
+- **Appearance & Updates**: Light, Dark, System, Material You (Android 12+), forced page dark mode (`dark.js`), English + Bengali UI (`Lang`), and GitHub Releases in-app updater (`Updater`).
 
-## Build
+## Build & Signing
 
-No Gradle. `build.sh` runs the plain SDK toolchain:
+- Debug build: `./gradlew assembleDebug`
+- Release build: `./gradlew assembleRelease` (R8 minification + resource shrinking enabled)
+- CI pipeline: `.github/workflows/build.yml` builds on `ubuntu-latest` with JDK 21, Gradle 9.9.3, Android SDK 36, injects signing secrets (`CRYNDAL_KEYSTORE_BASE64`, `CRYNDAL_KEYSTORE_PASSWORD`, `CRYNDAL_KEY_ALIAS`, `CRYNDAL_KEY_PASSWORD`), verifies `aapt2` & `apksigner`, and uploads `CryndalBrowser-<version>.apk` + `SHA256SUMS.txt`.
 
-1. `aapt package` resources + manifest + assets → base APK
-2. `javac` all sources (Java 11, `-source 11 -target 11`)
-3. D8/R8 dexing (`sdk/r8.jar`, min API 21)
-4. `zipalign`
-5. `sign.sh` with the release key chain (unless `UNSIGNED=1`)
-6. `apksigner verify`
+## Source Map (`app/src/main/java/com/cryndal/browser/`)
 
-Inputs that are **not in git**: `sdk/android.jar`, `sdk/r8.jar` and the signing
-material (all gitignored). Build machine needs JDK 17 + Android build-tools.
-
-Signing uses the single Cryndal key kept outside the repository, pointed at by
-`CRYNDAL_SIGNING_DIR` (default `$HOME/Keystores/cryndal`):
-
-| file | role |
-| --- | --- |
-| `cryndal-release.jks` | the one key for every Cryndal app, alias `cryndal`, RSA 4096, 30 years |
-| `KEY-PASSWORD.txt` | store and key password, read by `sign.sh` |
-
-The old Skyble chain (`keystore.jks`, `skyble-release.jks`, `lineage.bin`) is
-kept only so old tags can be rebuilt; 2.0.0 onward is signed with Cryndal alone.
-
-Certificate in the chain:
-
-```
-current: C=BD, L=Dhaka, O=Cryndal Software, OU=Mobile, CN=Cryndal
-         SHA-256 25:91:3C:D0:37:4F:A8:FA:44:22:E3:66:63:98:3C:30:5A:11:BE:FD:E4:C6:39:61:AE:56:14:E1:1C:BD:83:31
-```
-
-## Source map
-
-| File | Lines | Role |
-| --- | ---: | --- |
-| `MainActivity.java` | 4459 | Single activity. Builds the whole shell in code: toolbar, nav bar, tab strip, menus, sheets, dialogs. Owns `WebView` tabs, session save/restore, search suggestions, downloads UI, theme application, update prompts. |
-| `Tube.java` | 861 | YouTube resolver: page/player parsing, signature handling, stream selection. |
-| `SettingsActivity.java` | 656 | Settings screen (theme, text size, language, images/JS toggles, clearing data, about, update check). |
-| `Muxer.java` | 546 | Joins separate video/audio tracks into one MP4 with `MediaMuxer`. |
-| `Downloader.java` | 406 | HTTP downloads: 4 connections per file, resume, progress, notification, cancel. |
-| `Lang.java` | 321 | Bengali → English string map applied at runtime. |
-| `Pot.java` | 272 | Container/format probing for downloadable media. |
-| `MediaFinder.java` | — | Detects media/PDF/ZIP/APK links on the current page. |
-| `DownloadInbox.java` | — | Signature-protected receiver for helper-app download results. |
-| `AdBlock.java` | — | Host matching against `assets/adblock.txt`. |
-| `Updater.java` | 161 | Polls `api.github.com/repos/cryndal-software/cryndal-browser/releases/latest`, compares versions, downloads APK. Checks on open and hourly while running. |
-| `Backup.java` | 140 | Full backup: all `cryndal_browser` prefs plus the password vault and avatar, encrypted with a passphrase through `Creds.writeWrapped`. |
-| `Theme.java` | 134 | Palette, dark/light handling, Material You colors. |
-| `Langs.java` | — | Google Translate target-language list for the picker. |
-| `BrowserRole.java` | — | Default-browser role request. |
-| `ApkProvider.java` | — | FileProvider-style content URI for installing the downloaded update. |
-| `Notify.java`, `Favicon.java`, `SwitchStyle.java`, `Trace.java` | — | Notifications, favicons, widget styling, logging. |
-
-Assets: `home.html` (start page), `translate.js` (page translation), `dark.js`
-(forced dark pages), `adblock.txt` (host blocklist), `icon.png`.
-
-## Runtime flows
-
-**Startup** — `onCreate` reads prefs (`cryndal_browser`), builds the shell,
-restores tabs, applies theme/palette, starts the hourly update check.
-**Tabs** — `Tab` objects wrap a `WebView`; session serialized on pause/destroy.
-**Translation** — `translate.js` is injected; text goes to
-`translate.googleapis.com` without a key; original text is kept for restore.
-**YouTube download** — `Tube` resolves streams → `Downloader` fetches video and
-audio → `Muxer` joins → file lands in the public Downloads folder; `DownloadInbox`
-also accepts results from the standalone `skyble-tube` app and `plugin/`.
-**Update** — `Updater` compares tag to installed `versionName`, shows a prompt,
-downloads the APK, and hands it to the installer through `ApkProvider`.
-
-## Releases and website
-
-- Tags are `v<version>`; each release carries `CryndalBrowser-<version>.apk`.
-- The updater picks the first `.apk` asset of `releases/latest`.
-- `docs/` is the static site (banner, screenshots, sitemap, OG image). The
-  version shown on the site must be bumped with every release.
-- `fdroid/com.cryndal.browser.yml` is a draft for fdroiddata and still says 1.0.1.
-
-## Roadmap (from README)
-
-- Built-in video player
-- Stronger ad filtering with a maintained filter list
-
-## State / open items
-
-- [x] Recover the original `keystore.jks` (update compatibility).
-- [x] Move release builds to a two-key chain with a rotation lineage.
-- [ ] Keep `sdk/android.jar` + `sdk/r8.jar` available on the new machine.
-- [ ] F-Droid metadata is stale (1.0.1/versionCode 6).
-- [ ] `Updater` User-Agent string still says `BanglaBrowser/`.
-- [ ] Decide the next feature from the roadmap (video player vs. filter list).
-
-## Related projects
-
-- `cryndal-software/skyble-tube` — standalone YouTube downloader, companion app.
-- `Mamun015/bangla-browser` — earlier Bengali browser (~175 KB), shares the
-  translation/UI approach.
-- `Mamun015/mamun015-cloudstream-bdix`, `Mamun015/Mamun015-Zangetsu`,
-  `Mamun015/cs-repos`, `Mamun015/Zangetsu-Site` — Cloudstream/BDIX work.
+- `MainActivity.kt` / `CryndalApp.kt` — Activity host, Navigation Compose router, permission/intent wiring, application setup.
+- `ai/AiAssistant.kt` — BYOK multi-provider LLM client & page-context/attachment integration.
+- `core/` — `AdBlock.kt`, `ApkProvider.kt`, `BrowserRole.kt`, `Favicon.kt`, `Lang.kt`, `Langs.kt`, `PrefsStore.kt`, `QrHelper.kt`, `RefreshRate.kt`, `Trace.kt`.
+- `media/` — `Downloader.kt`, `DownloadService.kt`, `DownloadApps.kt`, `DownloadInbox.kt`, `MediaFinder.kt`, `Muxer.kt`, `Notify.kt`, `Pot.kt`, `Tube.kt`, `Updater.kt`.
+- `security/` — `Autofill.kt`, `Backup.kt`, `Creds.kt`, `Lock.kt`.
+- `ui/` — `NavRoutes.kt`, `browser/` (`BrowserViewModel.kt`, `BrowserScreen.kt`, `BrowserDialogs.kt`, `BrowserOverlays.kt`, `BrowserModels.kt`), `settings/` (`SettingsScreen.kt`), `profile/` (`ProfileScreen.kt`), `passwords/` (`PasswordsScreen.kt`), `player/` (`PlayerActivity.kt`), `theme/` (`Theme.kt`).

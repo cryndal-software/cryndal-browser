@@ -1,5 +1,5 @@
 <!--
-  Copyright © 2026 Cryndal Software
+  Copyright (c) 2026 Cryndal Software
 
   This Source Code Form is subject to the terms of the Mozilla Public
   License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -11,132 +11,210 @@
   the Cryndal logo are trademarks of Cryndal Software.
 -->
 
-# Cryndal Browser · AI Browser
+<div align="center">
+  <a href="https://cryndal-software.github.io/cryndal-browser/">
+    <img src="docs/banner.png" alt="Cryndal Browser — A fast, light web browser for Android" width="100%" />
+  </a>
 
-An Android browser with an AI assistant built into the tab bar, a media detector that finds every video and photo on a page, ad and tracker blocking, a YouTube downloader and its own video player. Free, no ads, no account, no tracking. 2.9 MB, Android 5.0 and up, MPL-2.0.
+  <br />
+  <br />
 
-Version 3.0 (build 301) · [download](https://github.com/cryndal-software/cryndal-browser/releases/tag/v3.0) · [website](https://cryndal.xyz/browser)
+  <h1>Cryndal Browser</h1>
+  <p>
+    <strong>A fast, privacy-first, open-source Android browser rebuilt in Kotlin &amp; Jetpack Compose.</strong>
+    <br />
+    Zero ads · Zero telemetry · Built-in Media3 player · Smart media downloader · Encrypted password vault · BYOK AI assistant
+  </p>
 
+  <p>
+    <a href="https://github.com/cryndal-software/cryndal-browser/releases">
+      <img src="https://img.shields.io/badge/Version-3.0%20(Testing)-0B57D0?style=flat-square" alt="Version 3.0 Testing" />
+    </a>
+    <a href="https://github.com/cryndal-software/cryndal-browser/actions/workflows/build.yml">
+      <img src="https://img.shields.io/github/actions/workflow/status/cryndal-software/cryndal-browser/build.yml?branch=main&style=flat-square&label=Build" alt="Build Status" />
+    </a>
+    <a href="LICENSE">
+      <img src="https://img.shields.io/badge/License-MPL--2.0-orange?style=flat-square" alt="License: MPL-2.0" />
+    </a>
+    <a href="TRADEMARK.md">
+      <img src="https://img.shields.io/badge/Brand%20Policy-TRADEMARK.md-5f6368?style=flat-square" alt="Trademark Policy" />
+    </a>
+    <img src="https://img.shields.io/badge/Android-5.0%2B%20(API%2021--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 5.0+ (API 21-36)" />
+    <img src="https://img.shields.io/badge/Kotlin-2.2%20%7C%20Compose%20M3-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin and Jetpack Compose" />
+  </p>
+
+  <p>
+    <a href="https://cryndal-software.github.io/cryndal-browser/">Website</a>
+    ·
+    <a href="https://github.com/cryndal-software/cryndal-browser/releases/latest">Latest Releases</a>
+    ·
+    <a href="DEVELOPMENT.md">Developer Guide</a>
+    ·
+    <a href="CONTRIBUTING.md">Contributing</a>
+    ·
+    <a href="SECURITY.md">Security</a>
+  </p>
+</div>
+
+---
+
+> [!NOTE]
+> **Cryndal Browser v3.0 (Testing Period):** Version 3.0 is a complete architectural rebuild from Java to **Kotlin**, **Jetpack Compose (Material Design 3)**, and a modern **Gradle** toolchain with a redesigned UI, Media3 player, upgraded media sniffer, and expanded productivity tools. Expect rapid improvements while v3 stabilizes.
+
+---
+
+## Overview
+
+**Cryndal Browser** is a lightweight, open-source web browser for Android built around the device's **Android System WebView** rather than bundling a second copy of Chromium. This keeps the app compact, responsive, and memory-efficient while delivering desktop-class browsing tools, privacy protections, media playback, and downloads in one clean Material 3 interface.
+
+There are **no ads, no analytics SDKs, no account requirements, and no hidden tracking**.
+
+---
+
+## Key Features
+
+### Browsing & Interface
+- **Modern Material 3 UI**: Built with Jetpack Compose, supporting Light, Dark, System, and **Material You** dynamic theming (Android 12+), plus forced dark mode for web pages.
+- **Chrome-Style Adaptive Navigation**: Sleek 56dp omnibox top bar and configurable auto-hiding top/bottom bars, orientation lock, text zoom (`85%`–`130%`), and full-screen browsing.
+- **Unlimited Tabs & Session Restore**: Visual tab switcher with page thumbnails, incognito/private tabs, automatic session persistence, and instant reopen for closed tabs.
+- **Custom User-Agent & Data Saver**: Switch between Android Mobile, Desktop Chrome, Tablet, iPhone Safari, or custom User-Agent strings, plus quick toggles for JavaScript and image loading.
+- **Bilingual Experience**: Complete **English** and **Bengali (বাংলা)** interface with one-tap page translation.
+- **Customizable 3-Page Menu**: Reorder or toggle menu actions to fit your daily workflow.
+
+### Media Player & Smart Downloads
+- **Built-in Media3 ExoPlayer**: Plays `MP4`, `WebM`, `MKV`, `MOV`, `MP3`, `M4A`, `HLS (.m3u8)`, and `DASH (.mpd)` streams with gesture controls (brightness, volume, seek), aspect ratio modes (`Fit`, `Fill`, `Stretch`), `0.5x`–`2.0x` playback speed, audio track switching, and hardware/software decoder fallback.
+- **Categorized Website Media Sniffer**: Scans webpages (including DOM elements, lazy attributes, posters, iframes, and cross-origin network/resource streams) and organizes detected media into **Videos**, **Photos** (with live grid previews), **Audio**, and **Files** tabs.
+- **Multi-Connection Downloader**: Built-in parallel HTTP downloader with pause/resume, progress notifications, and optional handoff to external download managers (such as ADM or 1DM).
+- **YouTube Support & On-Device Muxing**: Resolves streams up to 1080p and merges separate video/audio tracks directly on the device into standard MP4 files via `MediaMuxer` (with optional `plugin/` helper support).
+
+### Privacy, Security & Developer Tools
+- **Built-in Ad & Tracker Blocker**: Blocks known advertising and tracking domains (`adblock.txt`), plus an interactive **Mark as Ad** selector to hide unwanted page elements.
+- **Inspector Tools**: Live **Network Log** (showing allowed vs. blocked requests) and **Resource Sniffer** for inspecting page assets.
+- **SSL Certificate Warnings**: Alerts you before loading sites with untrusted or invalid certificates.
+- **Encrypted Password Vault & Autofill**: Credentials are encrypted locally using the **Android Keystore**, protected behind **Biometric / Device Lock** authentication, with one-tap login autofill, Chrome CSV import, and passphrase-encrypted full backups.
+- **One-Tap Data Clear**: Wipe history, cookies, cache, and site data directly from Settings.
+
+### Productivity & BYOK AI Assistant
+- **Bring-Your-Own-Key (BYOK) AI Assistant**: Connect your own API keys (stored locally on your device) across 30+ providers — including **OpenAI, Anthropic Claude, OpenRouter, DeepSeek, Groq, Mistral, xAI Grok, Perplexity, GitHub Models, Hugging Face, Cloudflare AI**, and custom OpenAI-compatible or local endpoints — with configurable thinking levels, page-context Q&A, and file/image attachments.
+- **Reading & Utility Toolkit**: Distraction-free **Reader Mode**, **Read Aloud** (Text-to-Speech), **Save Offline Pages**, **View Source**, **Find in Page**, **Page Stats**, **Eye-Care Filter**, **Auto-Scroll**, **Print / Save as PDF**, and **ZXing QR Scanner & Page QR Generator**.
+- **In-App Update Checker**: Checks official GitHub Releases for newer APKs with verification before installation.
+
+---
+
+## Tech Stack & Architecture
+
+| Layer | Technology |
+| --- | --- |
+| **Language** | Kotlin `2.2.21` |
+| **UI Framework** | Jetpack Compose + Material Design 3 (`Compose BOM 2025.05.00`) |
+| **Navigation** | Navigation Compose (`2.9.0`) with type-safe `@Serializable` routes |
+| **Web Engine** | Android System WebView (hardware-accelerated, custom inset & client handling) |
+| **Media Playback** | AndroidX Media3 (`ExoPlayer`, `HLS`, `DASH`, `1.6.1`) |
+| **Security** | Android Keystore AES encryption + AndroidX Biometric (`1.1.0`) |
+| **QR & Utilities** | ZXing Core (`3.5.3`), Kotlin Serialization (`1.8.1`), Coroutines / `StateFlow` |
+| **Build System** | Gradle `9.9.3` (Kotlin DSL) · AGP `9.1.1` · Min SDK `21` · Target/Compile SDK `36` |
+
+### Package Layout (`app/src/main/java/com/cryndal/browser/`)
+
+- `ai/` — Multi-provider BYOK AI client, prompt context, and attachment handling (`AiAssistant.kt`)
+- `core/` — Ad blocker, localization (`Lang.kt`, `Langs.kt`), preferences, favicon & QR helpers, APK `FileProvider`, display refresh rate
+- `media/` — Media scanner (`MediaFinder.kt`), multi-threaded `Downloader.kt`, `DownloadService.kt`, YouTube resolver (`Tube.kt`), MP4 `Muxer.kt`, external downloaders, and GitHub `Updater.kt`
+- `security/` — Keystore credential vault (`Creds.kt`), `Autofill.kt`, biometric `Lock.kt`, and encrypted `Backup.kt`
+- `ui/` — Compose screens & ViewModel (`browser/`, `settings/`, `profile/`, `passwords/`, `player/`, `theme/`)
+
+---
+
+## Download & Installation
+
+1. Visit the [**Releases**](https://github.com/cryndal-software/cryndal-browser/releases) page or [**cryndal-software.github.io/cryndal-browser**](https://cryndal-software.github.io/cryndal-browser/).
+2. Download the latest `CryndalBrowser-*.apk` asset.
+3. Open the APK on your Android 5.0+ device and allow installation from your file manager or browser when prompted.
+
+> [!IMPORTANT]
+> Official releases are signed exclusively with the Cryndal Software release key. Never install modified APKs claiming to be Cryndal Browser from unverified third-party sources.
+
+---
+
+## Building from Source
+
+### Prerequisites
+- **JDK 17 or JDK 21** (CI runs on Temurin JDK 21)
+- **Android SDK** with `platforms;android-36` and `build-tools;36.0.0`
+- **Gradle 9.9.3** (or use the included Gradle wrapper `./gradlew`)
+
+### Debug Build
+
+```bash
+git clone https://github.com/cryndal-software/cryndal-browser.git
+cd cryndal-browser
+./gradlew assembleDebug
 ```
-CryndalBrowser-3.0.apk   3,035,964 bytes   2.9 MB
-SHA-256  1318aa304f0da6b6a07983d54ae64acd7647a4fb2abb14ac349d3295633ef112
+
+The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+
+### Release Build & CI
+
+Release APKs enable R8 minification and resource shrinking (`isMinifyEnabled = true`, `isShrinkResources = true`). Signing configuration is read from environment variables or a gitignored `keystore.properties` file:
+
+| Variable | Property Key | Description |
+| --- | --- | --- |
+| `CRYNDAL_STORE_FILE` | `storeFile` | Path to your `.jks` / keystore file |
+| `CRYNDAL_STORE_PASSWORD` | `storePassword` | Keystore password |
+| `CRYNDAL_KEY_ALIAS` | `keyAlias` | Signing key alias |
+| `CRYNDAL_KEY_PASSWORD` | `keyPassword` | Key password |
+
+```bash
+./gradlew assembleRelease
 ```
 
-## Screenshots
+Automated release builds also run on every push to `main` via [`.github/workflows/build.yml`](.github/workflows/build.yml), verifying `aapt2` metadata, `apksigner` certificates, and `SHA256SUMS.txt`. See [`DEVELOPMENT.md`](DEVELOPMENT.md) for detailed architecture and release notes.
 
-<table>
-  <tr>
-    <td align="center"><a href="docs/shots/1.jpg"><img src="docs/shots/1.jpg" width="200" height="444" alt="Start page with AI search, search engines, quick links and recent visits"></a><br><sub>Start page</sub></td>
-    <td align="center"><a href="docs/shots/2.jpg"><img src="docs/shots/2.jpg" width="200" height="444" alt="Tab grid with live preview cards, a filter box and close all"></a><br><sub>Tab grid</sub></td>
-    <td align="center"><a href="docs/shots/3.jpg"><img src="docs/shots/3.jpg" width="200" height="444" alt="Menu with AI, night mode, bookmarks, history, downloads and settings"></a><br><sub>Menu</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="docs/shots/4.jpg"><img src="docs/shots/4.jpg" width="200" height="444" alt="Browser tools: auto-scroll, eye-care, reader mode, screenshot, print"></a><br><sub>Browser tools</sub></td>
-    <td align="center"><a href="docs/shots/5.jpg"><img src="docs/shots/5.jpg" width="200" height="444" alt="Site panel with ad blocking counter and per-site switches"></a><br><sub>Site panel</sub></td>
-    <td align="center"><a href="docs/shots/6.jpg"><img src="docs/shots/6.jpg" width="200" height="444" alt="AI assistant answering about the page being read"></a><br><sub>AI assistant</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="docs/shots/7.jpg"><img src="docs/shots/7.jpg" width="200" height="444" alt="AI setup: 72 providers, your own API key, model and thinking level"></a><br><sub>AI setup</sub></td>
-    <td align="center"><a href="docs/shots/8.jpg"><img src="docs/shots/8.jpg" width="200" height="444" alt="Media detector listing videos, audio and photos on a page"></a><br><sub>Website media</sub></td>
-    <td align="center"><a href="docs/shots/9.jpg"><img src="docs/shots/9.jpg" width="200" height="444" alt="Video download dialog with 1080p, 720p, 480p and 360p"></a><br><sub>Video download</sub></td>
-  </tr>
-  <tr>
-    <td align="center"><a href="docs/shots/10.jpg"><img src="docs/shots/10.jpg" width="200" height="444" alt="About screen with version, update check and source code"></a><br><sub>About</sub></td>
-    <td></td>
-    <td></td>
-  </tr>
-</table>
+---
 
-## What is in it
+## Repository Structure
 
-### AI assistant
-
-- Sits in the browser, one tap away from any page.
-- 72 providers, including OpenAI, Anthropic, Google Gemini, OpenRouter, Groq, DeepSeek and their compatible gateways. You paste your own API key, the app never ships one for you.
-- Model picker and a thinking level for providers that support it.
-- Send the page you are reading as context, then ask for a summary, the key points, a simpler explanation or a translation.
-- Attach photos and files to a message.
-- Prompt chips for the usual jobs, plus chat history and multiple chats.
-- AI search box on the start page, so a question can go straight to the assistant instead of a search engine.
-
-### Browsing
-
-- Unlimited tabs, no cap. The tab grid shows a live preview of every tab, filters by title, closes all in one go and reopens the last closed tab.
-- Private tabs that keep no history and no cookies.
-- Bookmarks, history, saved pages for offline reading, and quick links on the start page (add, remove and rearrange).
-- Search suggestions while typing, and search engines to pick from: Google AI, Google, DuckDuckGo, Startpage and more.
-- Desktop site mode, find in page, page source, copy link, share, add to home screen.
-- Reader mode with dark, light and sepia themes and sans or serif text.
-- Automatic page translation with a target language, plus a manual translate action.
-- Forced dark pages, eye-care filter, text size, full screen, orientation lock, auto-scroll.
-
-### Media and downloads
-
-- Media detector for the open page: every video, audio file and photo it finds, with play and download buttons. M3U8 and DASH manifests included.
-- YouTube up to 1080p as a single MP4. Pick 1080p, 720p, 480p or 360p and the dialog shows the size before anything starts.
-- Separate video and audio streams are muxed into one file on the phone.
-- Files from other sites: MP4, WebM, MKV, MP3, M4A, AAC, OGG, WAV, plus PDF, ZIP and APK links in the same list.
-- Background downloads through a foreground service, so a download keeps going after you leave the app.
-- Choose the downloader: the built-in one or another manager on the phone (ADM and similar).
-- Built-in player (Media3 ExoPlayer) for MP4, WebM, MKV, MOV, HLS and DASH, with swipe gestures for brightness, volume and seeking, fit, fill and stretch, 0.5x to 2x speed, audio track choice, mute and hardware or software decoding.
-- Play in player straight from a page, or hand a video link to Cryndal Tube.
-
-### Privacy and security
-
-- 4,200 host rules block ads and trackers before the request leaves the phone, with a counter that shows how many were blocked on the page and in the session.
-- Per-site switches for JavaScript, images, ad blocking and desktop site. Clear cookies, clear site data, or mark an element as an ad.
-- HTTPS lock and site panel explain what the connection is.
-- Password vault behind the phone lock (PIN, pattern, password or fingerprint), stored encrypted with a key in the Android Keystore.
-- Password saving and one-tap autofill on real login forms only, never in private tabs.
-- Full encrypted backup with your own passphrase: settings, bookmarks, history, quick links, profile name and photo, and passwords in one file. Restore brings it all back and reopens the app.
-- Profile with a name and photo, so more than one person can keep their own bookmarks and passwords.
-
-### Tools and look
-
-- Read aloud, QR scanner, network log, resource sniffer, user-agent switch.
-- Page screenshot, print or export as PDF, extract all links from a page.
-- Customisable menu and bottom bar.
-- Material You theming on Android 12 and up, four theme modes, the phone's highest refresh rate, English and Bengali interface.
-- In-app update check against GitHub releases, and a network check screen.
-
-## Requirements
-
-- Android 5.0 (API 21) or newer.
-- About 2.9 MB of free space plus room for downloads.
-- No Google account, no sign-up, no tracking. The AI assistant only works if you add your own API key.
-
-## Build from source
-
-The app is a Gradle project, built with JDK 21 and Android SDK 36.
-
-```sh
-./gradlew assembleDebug      # debug APK, signs with debug.keystore
-./gradlew assembleRelease    # release APK, needs a signing key
+```text
+cryndal-browser/
+├── app/                     # Main Android application (Kotlin, Compose, Material 3)
+├── plugin/                  # Optional GPL-3.0-or-later YouTube helper plugin (NewPipeExtractor)
+├── docs/                    # GitHub Pages site, banner, and architectural context
+├── fastlane/                # Store metadata, changelogs, and descriptions
+├── fdroid/                  # F-Droid build recipe metadata
+├── tools/                   # Source maintenance utilities (license header helper)
+├── .github/                 # CI workflows, issue templates, and PR template
+├── CONTRIBUTING.md          # Contribution & fork guidelines
+├── DEVELOPMENT.md           # Build, architecture, and release guide
+├── SECURITY.md              # Security & vulnerability disclosure policy
+├── CODE_OF_CONDUCT.md       # Community code of conduct
+├── LICENSE                  # Mozilla Public License 2.0 (MPL-2.0)
+├── NOTICE                   # Copyright, license attribution, and third-party notices
+└── TRADEMARK.md             # Cryndal Software brand & artwork policy
 ```
 
-The release build reads the signing key from the environment, or from a `keystore.properties` file at the project root when you build locally:
+---
 
-```
-CRYNDAL_STORE_FILE, CRYNDAL_STORE_PASSWORD, CRYNDAL_KEY_ALIAS, CRYNDAL_KEY_PASSWORD
-```
+## Contributing & Community
 
-`.github/workflows/build.yml` builds, signs and verifies the release APK on every push to `main` and uploads it with its SHA-256. The key itself is a repository secret and is not in this repo.
+Contributions, bug reports, and translations are welcome! Before opening a pull request:
 
-## Layout
+1. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+2. Ensure every new or modified file includes the MPL-2.0 copyright header (`Copyright (c) 2026 Cryndal Software`).
+3. Verify the project compiles cleanly with `./gradlew assembleDebug`.
+4. Never commit keystores, `keystore.properties`, or personal API keys.
 
-```
-app/src/main/java/com/cryndal/browser/   Kotlin sources
-  ai/       assistant providers and chat
-  core/     prefs, ad blocking, favicons, language, QR
-  media/    downloads, muxer, media finder, player glue
-  security/ password vault, autofill, backup, lock
-  ui/       Compose screens, browser view model, player activity
-app/src/main/assets/                     start page, scripts, ad block list
-plugin/                                  Cryndal Tube helper app (separate, GPL)
-docs/                                    old Pages redirect and screenshots
-fastlane/                                store metadata
-```
+For security vulnerabilities, please follow [`SECURITY.md`](SECURITY.md) instead of opening a public issue.
 
-## License
+---
 
-MPL-2.0. Every source file carries the copyright line and the licence notice. Cryndal Software, the Cryndal name and the Cryndal logo are trademarks of Cryndal Software.
+## License, Copyright & Brand Policy
+
+- **Main Application (`app/`)**: Licensed under the [**Mozilla Public License 2.0 (MPL-2.0)**](LICENSE). Under Section 3.3, the code is also compatible with Secondary Licenses (GPL, LGPL, AGPL).
+- **Optional Helper Plugin (`plugin/`)**: Licensed separately under [**GPL-3.0-or-later**](plugin/LICENSE) because it bundles NewPipeExtractor; see [`plugin/README.md`](plugin/README.md) and [`plugin/NOTICE`](plugin/NOTICE).
+- **Copyright & Attribution**: See [`NOTICE`](NOTICE) for copyright ownership and third-party open-source notices.
+- **Trademarks & Brand Assets**: The **Cryndal** and **Cryndal Browser** names, logos, icons, banners, and the `com.cryndal.browser` application ID are **not** licensed under MPL-2.0 — all rights are reserved by **Cryndal Software**. Redistribution of modified forks must follow [`TRADEMARK.md`](TRADEMARK.md).
+
+---
+
+<div align="center">
+  <sub>Copyright © 2026 <strong>Cryndal Software</strong> · Built for a fast, open, and private mobile web.</sub>
+</div>

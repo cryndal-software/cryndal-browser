@@ -21,17 +21,17 @@ a build.
 
 ## What the brand is
 
-The following are brand assets of the Cryndal Browser project, owned by its
-author:
+The following are brand assets of the Cryndal Browser project, owned by
+**Cryndal Software**:
 
 - The name **Cryndal**
 - The names **Cryndal Browser** and **Cryndal Browser for Android**
-- The Cryndal logo and the launcher icon (`res/mipmap-*`, `assets/icon.png`)
-- The home screen logo and the README banner (`docs/banner.png`)
-- The Android package name `com.cryndal.browser`
+- The Cryndal logo and launcher icons (`app/src/main/res/mipmap-*`, `app/src/main/assets/icon.png`)
+- The home screen logo and the README banner (`docs/banner.png`, `docs/og.png`)
+- The Android package / application ID `com.cryndal.browser`
 
-The code is open source under the Mozilla Public License 2.0. **The brand assets
-are not part of that license.** They are all rights reserved.
+The source code is open source under the Mozilla Public License 2.0. **The brand
+assets are not part of that license.** All rights are reserved by Cryndal Software.
 
 ## What you may do without asking
 

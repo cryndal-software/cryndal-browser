@@ -1,13 +1,43 @@
 Cryndal Browser
-Copyright (c) 2026 Mamun
+Copyright (c) 2026 Cryndal Software
 https://github.com/cryndal-software/cryndal-browser
 
 This Source Code Form is subject to the terms of the Mozilla Public
 License, v. 2.0. If a copy of the MPL was not distributed with this
 file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-Brand assets are not covered by the MPL. The name "Cryndal", the names
-"Cryndal Browser" and "Cryndal Browser for Android", the launcher icon,
-the home screen logo and the README banner are all rights reserved.
-A fork that ships to users must use its own name, icon and package
-name. The full policy is in TRADEMARK.md.
+The MPL-2.0 also grants the rights of the GNU GPL, LGPL and AGPL
+licences under its Secondary Licences terms. Distributed as is,
+without warranty of any kind.
+
+------------------------------------------------------------------------
+TRADEMARK & BRAND NOTICE
+------------------------------------------------------------------------
+Brand assets are NOT covered by the Mozilla Public License 2.0.
+The names "Cryndal", "Cryndal Browser", and "Cryndal Browser for Android",
+the Cryndal Software wordmark, launcher icons, home screen artwork,
+banners, and the Android application ID "com.cryndal.browser" are
+trademarks and reserved assets of Cryndal Software.
+
+Any redistributed fork or modified build MUST use its own distinct
+application name, icon, artwork, and package/application ID in
+accordance with TRADEMARK.md.
+
+------------------------------------------------------------------------
+SUBPROJECT LICENSING
+------------------------------------------------------------------------
+- Main Application (app/): Mozilla Public License 2.0 (LICENSE)
+- Optional Helper Plugin (plugin/): GNU General Public License v3.0 or
+  later (plugin/LICENSE), bundling NewPipeExtractor (Copyright (C) 2015
+  Christian Schabesberger and the NewPipe e.V. contributors). See
+  plugin/NOTICE for full attribution.
+
+------------------------------------------------------------------------
+THIRD-PARTY OPEN SOURCE SOFTWARE
+------------------------------------------------------------------------
+Cryndal Browser incorporates the following open-source components:
+- AndroidX (Core KTX, Lifecycle, Activity Compose, Navigation Compose,
+  Biometric) & Jetpack Compose / Material 3 — Apache License 2.0
+- AndroidX Media3 (ExoPlayer, HLS, DASH) — Apache License 2.0
+- Kotlin Standard Library & kotlinx.serialization — Apache License 2.0
+- ZXing ("Zebra Crossing") Core — Apache License 2.0
