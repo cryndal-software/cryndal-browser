@@ -3849,27 +3849,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             startYouTubeDownload(liveUrl.ifEmpty { holderUrl })
             return
         }
-        _toastEvents.tryEmit(Lang.t("ভিডিও বা অডিও খোঁজা হচ্ছে…"))
+        val netItems = synchronized(tabNetworkLogs) {
+            tabNetworkLogs[_activeTabId.value]?.toList().orEmpty()
+        }
+        _toastEvents.tryEmit(Lang.t("ছবি, ভিডিও ও অডিও খোঁজা হচ্ছে…"))
         wv.evaluateJavascript(MediaFinder.JS) { value ->
             val seen = LinkedHashSet<String>()
             val list = mutableListOf<MediaCandidate>()
             for (u in sniffedList(wv)) {
+                val k = MediaFinder.classifyUrl(u) ?: "video"
                 if (seen.add(u)) {
-                    list.add(MediaCandidate(u, "video", prettyUrl(u), ""))
+                    list.add(MediaCandidate(u, k, prettyUrl(u), ""))
                 }
             }
             for (m in MediaFinder.parse(value)) {
                 if (seen.add(m.url)) list.add(m)
             }
-            if (list.isEmpty()) {
-                _toastEvents.tryEmit(Lang.t("এই পেজে ডাউনলোডের মতো কিছু পাওয়া যায়নি"))
-            } else if (list.size == 1) {
-                val item = list[0]
-                askDownload(item.url, uaMobile, null, mediaMime(item.url, item.kind), 0L)
-            } else {
-                _mediaPicker.value = list
+            for (n in netItems) {
+                if (n.blocked) continue
+                val k = MediaFinder.classifyUrl(n.url) ?: continue
+                if (seen.add(n.url)) {
+                    list.add(MediaCandidate(n.url, k, prettyUrl(n.url), ""))
+                }
             }
+            _mediaPicker.value = list
         }
+    }
+
+    fun downloadMediaCandidate(item: MediaCandidate) {
+        askDownload(item.url, uaMobile, null, mediaMime(item.url, item.kind), 0L)
     }
 
     fun playInPlayer() {
@@ -3878,7 +3886,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val seen = LinkedHashSet<String>()
             val vids = mutableListOf<MediaCandidate>()
             for (u in sniffedList(wv)) {
-                if (seen.add(u)) vids.add(MediaCandidate(u, "video", prettyUrl(u), ""))
+                val k = MediaFinder.classifyUrl(u) ?: "video"
+                if ((k == "video" || k == "stream") && seen.add(u)) {
+                    vids.add(MediaCandidate(u, k, prettyUrl(u), ""))
+                }
             }
             for (m in MediaFinder.parse(value)) {
                 if ((m.kind == "video" || m.kind == "stream") && seen.add(m.url)) {
@@ -4124,18 +4135,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun mediaMime(url: String?, kind: String?): String {
-        val u = url?.lowercase(Locale.US).orEmpty().substringBefore('?')
+        val u = url?.lowercase(Locale.US).orEmpty().substringBefore('?').substringBefore('#')
         return when {
             u.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
             u.endsWith(".mpd") -> "application/dash+xml"
             u.endsWith(".mp4") || u.endsWith(".m4v") -> "video/mp4"
             u.endsWith(".webm") -> "video/webm"
             u.endsWith(".mkv") -> "video/x-matroska"
+            u.endsWith(".mov") -> "video/quicktime"
+            u.endsWith(".3gp") -> "video/3gpp"
             u.endsWith(".mp3") -> "audio/mpeg"
             u.endsWith(".m4a") -> "audio/mp4"
+            u.endsWith(".aac") -> "audio/aac"
+            u.endsWith(".ogg") || u.endsWith(".opus") -> "audio/ogg"
+            u.endsWith(".wav") -> "audio/wav"
+            u.endsWith(".flac") -> "audio/flac"
+            u.endsWith(".jpg") || u.endsWith(".jpeg") -> "image/jpeg"
+            u.endsWith(".png") -> "image/png"
+            u.endsWith(".webp") -> "image/webp"
+            u.endsWith(".gif") -> "image/gif"
+            u.endsWith(".avif") -> "image/avif"
+            u.endsWith(".bmp") -> "image/bmp"
             u.endsWith(".pdf") -> "application/pdf"
+            u.endsWith(".zip") -> "application/zip"
             u.endsWith(".apk") -> "application/vnd.android.package-archive"
             kind == "audio" -> "audio/*"
+            kind == "photo" || kind == "image" -> "image/*"
+            kind == "file" -> "application/octet-stream"
             else -> "video/*"
         }
     }
@@ -4150,8 +4176,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun noteMedia(view: WebView?, url: String?) {
         if (view == null || url == null) return
         val u = url.substringBefore('#')
-        val path = u.lowercase(Locale.US).substringBefore('?')
-        if (MEDIA_EXT.none { path.endsWith(it) }) return
+        val kind = MediaFinder.classifyUrl(u)
+        val isPlayableMedia = kind == "video" || kind == "stream" || kind == "audio"
+        if (!isPlayableMedia) {
+            val path = u.lowercase(Locale.US).substringBefore('?')
+            if (MEDIA_EXT.none { path.endsWith(it) }) return
+        }
         synchronized(sniffed) {
             val map = sniffed.getOrPut(view) { LinkedHashMap() }
             map.remove(u)

@@ -13,7 +13,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
+import android.util.LruCache
+import android.webkit.CookieManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -31,6 +34,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -39,6 +43,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -69,6 +76,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -96,6 +104,10 @@ import com.cryndal.browser.media.MediaCandidate
 import com.cryndal.browser.media.MediaFinder
 import com.cryndal.browser.media.Updater
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -195,6 +207,648 @@ private fun SheetAction(label: String, onClick: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
         )
+    }
+}
+
+private enum class MediaPickerSection { VIDEO, PHOTO, AUDIO, FILE }
+
+private object MediaThumbCache {
+    val cache = LruCache<String, Bitmap>(28)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MediaPickerSheet(
+    pageUrl: String,
+    items: List<MediaCandidate>,
+    onDownload: (MediaCandidate) -> Unit,
+    onPlay: (MediaCandidate) -> Unit,
+    onRescan: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val pageHost = remember(pageUrl) {
+        try { Uri.parse(pageUrl).host.orEmpty() } catch (_: Exception) { "" }
+    }
+
+    val videos = remember(items) {
+        items.filter {
+            val k = MediaFinder.normalizeKind(it.kind, it.url)
+            k == "video" || k == "stream"
+        }
+    }
+    val photos = remember(items) {
+        items.filter { MediaFinder.normalizeKind(it.kind, it.url) == "photo" }
+    }
+    val audios = remember(items) {
+        items.filter { MediaFinder.normalizeKind(it.kind, it.url) == "audio" }
+    }
+    val files = remember(items) {
+        items.filter { MediaFinder.normalizeKind(it.kind, it.url) == "file" }
+    }
+
+    var selectedSection by remember(items) {
+        mutableStateOf(
+            when {
+                videos.isNotEmpty() -> MediaPickerSection.VIDEO
+                photos.isNotEmpty() -> MediaPickerSection.PHOTO
+                audios.isNotEmpty() -> MediaPickerSection.AUDIO
+                files.isNotEmpty() -> MediaPickerSection.FILE
+                else -> MediaPickerSection.VIDEO
+            }
+        )
+    }
+    var queuedUrls by remember(pageUrl) { mutableStateOf(setOf<String>()) }
+
+    fun triggerDownload(item: MediaCandidate) {
+        queuedUrls = queuedUrls + item.url
+        onDownload(item)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 600.dp)
+                .align(Alignment.CenterHorizontally)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.primaryContainer,
+                    modifier = Modifier.size(40.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = null,
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = Lang.t("ওয়েবসাইট মিডিয়া"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (pageHost.isNotEmpty()) {
+                        Text(
+                            text = pageHost,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = onRescan,
+                    modifier = Modifier.testTag("media_rescan_button")
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_refresh),
+                        contentDescription = Lang.t("পুনরায় খুঁজুন"),
+                        tint = cs.primary
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.testTag("media_close_button")
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = Lang.t("বন্ধ করুন")
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            // Dedicated Video / Photo / Audio section switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MediaSectionTabPill(
+                    selected = selectedSection == MediaPickerSection.VIDEO,
+                    iconRes = R.drawable.ic_play_circle,
+                    label = Lang.t("ভিডিও"),
+                    count = videos.size,
+                    tag = "media_tab_video",
+                    onClick = { selectedSection = MediaPickerSection.VIDEO }
+                )
+                MediaSectionTabPill(
+                    selected = selectedSection == MediaPickerSection.PHOTO,
+                    iconRes = R.drawable.ic_image,
+                    label = Lang.t("ছবি"),
+                    count = photos.size,
+                    tag = "media_tab_photo",
+                    onClick = { selectedSection = MediaPickerSection.PHOTO }
+                )
+                MediaSectionTabPill(
+                    selected = selectedSection == MediaPickerSection.AUDIO,
+                    iconRes = R.drawable.ic_audiotrack,
+                    label = Lang.t("অডিও"),
+                    count = audios.size,
+                    tag = "media_tab_audio",
+                    onClick = { selectedSection = MediaPickerSection.AUDIO }
+                )
+                if (files.isNotEmpty()) {
+                    MediaSectionTabPill(
+                        selected = selectedSection == MediaPickerSection.FILE,
+                        iconRes = R.drawable.ic_attach_file,
+                        label = Lang.t("ফাইল"),
+                        count = files.size,
+                        tag = "media_tab_file",
+                        onClick = { selectedSection = MediaPickerSection.FILE }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(12.dp))
+
+            when (selectedSection) {
+                MediaPickerSection.VIDEO -> {
+                    if (videos.isEmpty()) {
+                        MediaSectionEmptyState(
+                            iconRes = R.drawable.ic_play_circle,
+                            title = Lang.t("কোনো ভিডিও পাওয়া যায়নি"),
+                            subtitle = Lang.t("পেজ স্ক্রল করুন বা মিডিয়া চালু করে রিফ্রেশ চাপুন।"),
+                            onRescan = onRescan
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(videos, key = { it.url }) { m ->
+                                MediaAudioVideoCard(
+                                    item = m,
+                                    kind = MediaFinder.normalizeKind(m.kind, m.url),
+                                    isQueued = m.url in queuedUrls,
+                                    canPlay = true,
+                                    onPlay = { onPlay(m) },
+                                    onDownload = { triggerDownload(m) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                MediaPickerSection.PHOTO -> {
+                    if (photos.isEmpty()) {
+                        MediaSectionEmptyState(
+                            iconRes = R.drawable.ic_image,
+                            title = Lang.t("কোনো ছবি পাওয়া যায়নি"),
+                            subtitle = Lang.t("পেজ স্ক্রল করুন বা মিডিয়া চালু করে রিফ্রেশ চাপুন।"),
+                            onRescan = onRescan
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 200.dp, max = 400.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            gridItems(photos, key = { it.url }) { m ->
+                                MediaPhotoCard(
+                                    item = m,
+                                    referer = pageUrl,
+                                    isQueued = m.url in queuedUrls,
+                                    onDownload = { triggerDownload(m) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                MediaPickerSection.AUDIO -> {
+                    if (audios.isEmpty()) {
+                        MediaSectionEmptyState(
+                            iconRes = R.drawable.ic_audiotrack,
+                            title = Lang.t("কোনো অডিও পাওয়া যায়নি"),
+                            subtitle = Lang.t("পেজ স্ক্রল করুন বা মিডিয়া চালু করে রিফ্রেশ চাপুন।"),
+                            onRescan = onRescan
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 180.dp, max = 380.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            items(audios, key = { it.url }) { m ->
+                                MediaAudioVideoCard(
+                                    item = m,
+                                    kind = "audio",
+                                    isQueued = m.url in queuedUrls,
+                                    canPlay = true,
+                                    onPlay = { onPlay(m) },
+                                    onDownload = { triggerDownload(m) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                MediaPickerSection.FILE -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 160.dp, max = 380.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(files, key = { it.url }) { m ->
+                            MediaAudioVideoCard(
+                                item = m,
+                                kind = "file",
+                                isQueued = m.url in queuedUrls,
+                                canPlay = false,
+                                onPlay = {},
+                                onDownload = { triggerDownload(m) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaSectionTabPill(
+    selected: Boolean,
+    @DrawableRes iconRes: Int,
+    label: String,
+    count: Int,
+    tag: String,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) cs.primaryContainer else cs.surfaceContainer,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) cs.primary.copy(alpha = 0.55f) else cs.outlineVariant.copy(alpha = 0.55f)
+        ),
+        modifier = Modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .testTag(tag)
+            .clickable(onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = if (selected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                modifier = Modifier.size(17.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = if (selected) cs.onPrimaryContainer else cs.onSurface
+            )
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = if (selected) cs.primary else cs.surfaceContainerHigh
+            ) {
+                Text(
+                    text = count.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaAudioVideoCard(
+    item: MediaCandidate,
+    kind: String,
+    isQueued: Boolean,
+    canPlay: Boolean,
+    onPlay: () -> Unit,
+    onDownload: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val label = MediaFinder.titleFor(kind, item.label)
+    val host = remember(item.url) {
+        try { Uri.parse(item.url).host.orEmpty() } catch (_: Exception) { "" }
+    }
+    val badge = remember(item.url, kind) { MediaFinder.badgeFor(item.url, kind) }
+    val sub = remember(host, item.sizeText) {
+        buildString {
+            if (host.isNotEmpty()) append(host)
+            if (item.sizeText.isNotEmpty()) {
+                if (isNotEmpty()) append(" · ")
+                append(item.sizeText)
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cs.surfaceContainer,
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onDownload)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = when (kind) {
+                    "audio" -> cs.tertiaryContainer
+                    "file" -> cs.secondaryContainer
+                    else -> cs.primaryContainer
+                },
+                modifier = Modifier.size(width = 48.dp, height = 40.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = when (kind) {
+                            "audio" -> cs.onTertiaryContainer
+                            "file" -> cs.onSecondaryContainer
+                            else -> cs.onPrimaryContainer
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (sub.isNotEmpty()) {
+                    Text(
+                        text = sub,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            if (canPlay) {
+                IconButton(onClick = onPlay) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_play_arrow),
+                        contentDescription = Lang.t("প্লে"),
+                        tint = cs.primary
+                    )
+                }
+            }
+            Surface(
+                shape = CircleShape,
+                color = if (isQueued) cs.secondaryContainer else cs.primaryContainer,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDownload)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(if (isQueued) R.drawable.ic_check else R.drawable.ic_download),
+                        contentDescription = Lang.t("ডাউনলোড"),
+                        tint = if (isQueued) cs.onSecondaryContainer else cs.onPrimaryContainer,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaPhotoCard(
+    item: MediaCandidate,
+    referer: String,
+    isQueued: Boolean,
+    onDownload: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val label = MediaFinder.titleFor("photo", item.label)
+    val badge = remember(item.url) { MediaFinder.badgeFor(item.url, "photo") }
+    val thumb by produceState<Bitmap?>(initialValue = MediaThumbCache.cache.get(item.url), key1 = item.url) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                loadThumbnailBitmap(item.url, referer)?.also { bmp ->
+                    MediaThumbCache.cache.put(item.url, bmp)
+                }
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = cs.surfaceContainer,
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onDownload)
+    ) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(122.dp)
+                    .background(cs.surfaceContainerHigh),
+                contentAlignment = Alignment.Center
+            ) {
+                val bmp = thumb
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_image),
+                        contentDescription = null,
+                        tint = cs.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.size(30.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.Black.copy(alpha = 0.62f),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                ) {
+                    Text(
+                        text = badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = onDownload,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        painter = painterResource(if (isQueued) R.drawable.ic_check else R.drawable.ic_download),
+                        contentDescription = Lang.t("ডাউনলোড"),
+                        tint = if (isQueued) cs.secondary else cs.primary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun loadThumbnailBitmap(url: String, referer: String): Bitmap? {
+    var cn: HttpURLConnection? = null
+    return try {
+        cn = (URL(url).openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 6000
+            readTimeout = 8000
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
+            )
+            val cookie = try { CookieManager.getInstance().getCookie(url) } catch (_: Exception) { null }
+            if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
+            if (referer.isNotEmpty()) setRequestProperty("Referer", referer)
+            setRequestProperty("Accept", "image/*,*/*;q=0.8")
+        }
+        if (cn.responseCode !in 200..399) return null
+        val bytes = cn.inputStream.use { it.readBytes() }
+        if (bytes.isEmpty() || bytes.size > 6 * 1024 * 1024) return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDim / sample > 360) sample *= 2
+        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    } catch (_: Exception) {
+        null
+    } finally {
+        try { cn?.disconnect() } catch (_: Exception) {}
+    }
+}
+
+@Composable
+private fun MediaSectionEmptyState(
+    @DrawableRes iconRes: Int,
+    title: String,
+    subtitle: String,
+    onRescan: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cs.surfaceContainer,
+        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = cs.primaryContainer.copy(alpha = 0.6f),
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = cs.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = cs.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(Modifier.height(4.dp))
+            FilledTonalButton(onClick = onRescan) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_refresh),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(Lang.t("পুনরায় খুঁজুন"))
+            }
+        }
     }
 }
 

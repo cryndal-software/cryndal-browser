@@ -1412,13 +1412,15 @@ fun BrowserScreen(
     }
 
     mediaPicker?.let { items ->
-        MediaPickerDialog(
-            title = Lang.t("মিডিয়া বাছুন"),
+        MediaPickerSheet(
+            pageUrl = activeTab?.url.orEmpty(),
             items = items,
-            onSelect = { m ->
+            onDownload = { m -> viewModel.downloadMediaCandidate(m) },
+            onPlay = { m ->
                 viewModel.dismissMediaPicker()
-                viewModel.askDownload(m.url, null, null, viewModel.mediaMime(m.url, m.kind), 0L)
+                viewModel.openPlayer(m.url, m.label)
             },
+            onRescan = { viewModel.requestDownloadMedia() },
             onDismiss = viewModel::dismissMediaPicker
         )
     }

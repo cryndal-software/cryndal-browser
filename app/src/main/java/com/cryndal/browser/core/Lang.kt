@@ -539,7 +539,17 @@ object Lang {
         "কোনো সংরক্ষিত চ্যাট নেই" to "No saved chats yet",
         "ফিরে যান" to "Back to chat",
         "বার্তা" to "msgs",
-        "কনফিগার API" to "Configure API"
+        "কনফিগার API" to "Configure API",
+        "ছবি, ভিডিও ও অডিও খোঁজা হচ্ছে…" to "Scanning page for photos, videos & audio…",
+        "ওয়েবসাইট মিডিয়া" to "Website Media",
+        "ছবি" to "Photos",
+        "পুনরায় খুঁজুন" to "Rescan page",
+        "কোনো ছবি পাওয়া যায়নি" to "No photos found on this page",
+        "কোনো ভিডিও পাওয়া যায়নি" to "No videos found on this page",
+        "কোনো অডিও পাওয়া যায়নি" to "No audio files found on this page",
+        "পেজ স্ক্রল করুন বা মিডিয়া চালু করে রিফ্রেশ চাপুন।" to "Scroll the page or start playback, then tap Rescan.",
+        "প্লে" to "Play",
+        "সব ছবি ডাউনলোড" to "Download all"
     )
 
     fun init(p: SharedPreferences?) {
