@@ -21,8 +21,8 @@
 
 | Version | Status |
 | --- | --- |
-| `3.x` (Testing / `main`) | Actively supported |
-| `2.x` and earlier | End of life — please upgrade to `3.x` |
+| `3.0` (Stable / `main`) | Actively supported |
+| `2.x` and earlier | End of life — please upgrade to `3.0` |
 
 ---
 

@@ -18,7 +18,7 @@ Architecture, build, and maintenance notes for **Cryndal Browser v3.0**.
 ## Snapshot
 
 - **Repository**: `cryndal-software/cryndal-browser` (public, MPL-2.0; brand assets reserved in `TRADEMARK.md`)
-- **Current Version**: **3.0** (`versionCode = 300`), package/applicationId `com.cryndal.browser`
+- **Current Version**: **3.0** (`versionCode = 301`, tag `v3.0`), package/applicationId `com.cryndal.browser`
 - **Previous Releases**: `v1.0.1` through `v2.0.0` (legacy Java/plain-SDK era)
 - **Website**: <https://cryndal-software.github.io/cryndal-browser/> (GitHub Pages from `docs/`)
 - **Toolchain**: Gradle `9.9.3`, AGP `9.1.1`, Kotlin `2.2.21`, Compose BOM `2025.05.00`, `minSdk = 21`, `targetSdk = 36`, `compileSdk = 36`

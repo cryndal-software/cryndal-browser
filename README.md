@@ -28,7 +28,7 @@
 
   <p>
     <a href="https://github.com/cryndal-software/cryndal-browser/releases">
-      <img src="https://img.shields.io/badge/Version-3.0%20(Testing)-0B57D0?style=flat-square" alt="Version 3.0 Testing" />
+      <img src="https://img.shields.io/badge/Version-3.0%20Stable-0B57D0?style=flat-square" alt="Version 3.0 Stable" />
     </a>
     <a href="https://github.com/cryndal-software/cryndal-browser/actions/workflows/build.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/cryndal-software/cryndal-browser/build.yml?branch=main&style=flat-square&label=Build" alt="Build Status" />
@@ -58,8 +58,8 @@
 
 ---
 
-> [!NOTE]
-> **Cryndal Browser v3.0 (Testing Period):** Version 3.0 is a complete architectural rebuild from Java to **Kotlin**, **Jetpack Compose (Material Design 3)**, and a modern **Gradle** toolchain with a redesigned UI, Media3 player, upgraded media sniffer, and expanded productivity tools. Expect rapid improvements while v3 stabilizes.
+> [!TIP]
+> **Cryndal Browser v3.0 Stable (`versionCode 301`) is here!** Rebuilt from the ground up in **Kotlin**, **Jetpack Compose (Material Design 3)**, and **Gradle**, v3.0 delivers a faster, cleaner experience with a built-in AI assistant, categorized media detector, live tab previews, and Media3 playback — and installs smoothly over `v2.0.0` while keeping your data.
 
 ---
 
@@ -76,7 +76,7 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 ### Browsing & Interface
 - **Modern Material 3 UI**: Built with Jetpack Compose, supporting Light, Dark, System, and **Material You** dynamic theming (Android 12+), plus forced dark mode for web pages.
 - **Chrome-Style Adaptive Navigation**: Sleek 56dp omnibox top bar and configurable auto-hiding top/bottom bars, orientation lock, text zoom (`85%`–`130%`), and full-screen browsing.
-- **Unlimited Tabs & Session Restore**: Visual tab switcher with page thumbnails, incognito/private tabs, automatic session persistence, and instant reopen for closed tabs.
+- **Unlimited Tabs & Session Restore**: Visual tab grid with live page previews, tab filter, close-all, incognito/private tabs, persistent session restore, and instant reopen for closed tabs.
 - **Custom User-Agent & Data Saver**: Switch between Android Mobile, Desktop Chrome, Tablet, iPhone Safari, or custom User-Agent strings, plus quick toggles for JavaScript and image loading.
 - **Bilingual Experience**: Complete **English** and **Bengali (বাংলা)** interface with one-tap page translation.
 - **Customizable 3-Page Menu**: Reorder or toggle menu actions to fit your daily workflow.
@@ -88,15 +88,15 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 - **YouTube Support & On-Device Muxing**: Resolves streams up to 1080p and merges separate video/audio tracks directly on the device into standard MP4 files via `MediaMuxer` (with optional `plugin/` helper support).
 
 ### Privacy, Security & Developer Tools
-- **Built-in Ad & Tracker Blocker**: Blocks known advertising and tracking domains (`adblock.txt`), plus an interactive **Mark as Ad** selector to hide unwanted page elements.
+- **Built-in Ad & Tracker Blocker**: Blocks known advertising and tracking domains (`adblock.txt`), includes a **Site Panel** with a live blocked-ad counter and per-site switches, plus an interactive **Mark as Ad** selector to hide unwanted page elements.
 - **Inspector Tools**: Live **Network Log** (showing allowed vs. blocked requests) and **Resource Sniffer** for inspecting page assets.
 - **SSL Certificate Warnings**: Alerts you before loading sites with untrusted or invalid certificates.
 - **Encrypted Password Vault & Autofill**: Credentials are encrypted locally using the **Android Keystore**, protected behind **Biometric / Device Lock** authentication, with one-tap login autofill, Chrome CSV import, and passphrase-encrypted full backups.
 - **One-Tap Data Clear**: Wipe history, cookies, cache, and site data directly from Settings.
 
 ### Productivity & BYOK AI Assistant
-- **Bring-Your-Own-Key (BYOK) AI Assistant**: Connect your own API keys (stored locally on your device) across 30+ providers — including **OpenAI, Anthropic Claude, OpenRouter, DeepSeek, Groq, Mistral, xAI Grok, Perplexity, GitHub Models, Hugging Face, Cloudflare AI**, and custom OpenAI-compatible or local endpoints — with configurable thinking levels, page-context Q&A, and file/image attachments.
-- **Reading & Utility Toolkit**: Distraction-free **Reader Mode**, **Read Aloud** (Text-to-Speech), **Save Offline Pages**, **View Source**, **Find in Page**, **Page Stats**, **Eye-Care Filter**, **Auto-Scroll**, **Print / Save as PDF**, and **ZXing QR Scanner & Page QR Generator**.
+- **Bring-Your-Own-Key (BYOK) AI Assistant**: Connect your own API keys (stored locally on your device) across **72 supported providers** — including **OpenAI, Anthropic Claude, OpenRouter, DeepSeek, Groq, Mistral, xAI Grok, Perplexity, GitHub Models, Hugging Face, Cloudflare AI**, and custom OpenAI-compatible or local endpoints — with configurable thinking levels, page-context Q&A, prompt chips, start-page AI search, and file/image attachments.
+- **Reading & Utility Toolkit**: Distraction-free **Reader Mode**, **Read Aloud** (Text-to-Speech), **Save Offline Pages**, **View Source**, **Find in Page**, **Page Stats**, **Page Screenshot**, **Extract Links**, **Eye-Care Filter**, **Auto-Scroll**, **Print / Save as PDF**, and **ZXing QR Scanner & Page QR Generator**.
 - **In-App Update Checker**: Checks official GitHub Releases for newer APKs with verification before installation.
 
 ---
@@ -185,7 +185,6 @@ cryndal-browser/
 ├── CONTRIBUTING.md          # Contribution & fork guidelines
 ├── DEVELOPMENT.md           # Build, architecture, and release guide
 ├── SECURITY.md              # Security & vulnerability disclosure policy
-├── CODE_OF_CONDUCT.md       # Community code of conduct
 ├── LICENSE                  # Mozilla Public License 2.0 (MPL-2.0)
 ├── NOTICE                   # Copyright, license attribution, and third-party notices
 └── TRADEMARK.md             # Cryndal Software brand & artwork policy
@@ -197,7 +196,7 @@ cryndal-browser/
 
 Contributions, bug reports, and translations are welcome! Before opening a pull request:
 
-1. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
+1. Read [`CONTRIBUTING.md`](CONTRIBUTING.md).
 2. Ensure every new or modified file includes the MPL-2.0 copyright header (`Copyright (c) 2026 Cryndal Software`).
 3. Verify the project compiles cleanly with `./gradlew assembleDebug`.
 4. Never commit keystores, `keystore.properties`, or personal API keys.

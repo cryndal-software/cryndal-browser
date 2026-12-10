@@ -19,9 +19,8 @@ Thank you for your interest in improving **Cryndal Browser**! Contributions of a
 
 ## Before You Start
 
-1. Read the [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md).
-2. Review [`DEVELOPMENT.md`](DEVELOPMENT.md) to set up the Android SDK and Gradle environment.
-3. Review [`TRADEMARK.md`](TRADEMARK.md) if you plan to redistribute forks or modified builds.
+1. Review [`DEVELOPMENT.md`](DEVELOPMENT.md) to set up the Android SDK and Gradle environment.
+2. Review [`TRADEMARK.md`](TRADEMARK.md) if you plan to redistribute forks or modified builds.
 
 ---
 
