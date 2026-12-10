@@ -1,5 +1,7 @@
 build/
 sdk/
+out/
+.gradle/
 *.apk
 keystore.jks
 *.jks
@@ -9,4 +11,7 @@ keystore.jks
 plugin/build/
 # Key material — never commit
 *.properties
+!gradle.properties
+!gradle/wrapper/gradle-wrapper.properties
+keystore.properties
 lineage.bin

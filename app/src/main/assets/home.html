@@ -1,0 +1,700 @@
+<!--
+  Copyright © 2026 Cryndal Software
+
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="color-scheme" content="light dark">
+<title data-i18n="title">Home</title>
+<style>
+  :root{
+    --bg:#FAFCFA; --surface:#FFFFFF; --text:#0E1513; --muted:#56645F;
+    --accent:#007A5A; --on-accent:#FFFFFF; --surface2:#EEF4F0;
+    --line:#DCE6E0; --danger:#B3261E; --shadow:0 4px 16px rgba(13,20,18,.06);
+  }
+  html.dark{
+    --bg:#0B0F13; --surface:#141A20; --text:#ECF2F6; --muted:#97A4B0;
+    --accent:#34D399; --on-accent:#04241B; --surface2:#1C232B;
+    --line:#2B343E; --danger:#FFB4AB; --shadow:0 4px 18px rgba(0,0,0,.35);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text)}
+  body{
+    padding:20px 16px 40px;
+    font-family:"Inter","Plus Jakarta Sans",system-ui,-apple-system,sans-serif;
+    transition:background .18s ease,color .18s ease;
+  }
+  .wrap{max-width:640px;margin:0 auto}
+  .hero{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    margin-bottom:20px;padding:14px 16px;border-radius:22px;
+    background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+  }
+  .head{display:flex;align-items:center;gap:12px;min-width:0}
+  .logo{
+    width:46px;height:46px;border-radius:14px;flex:none;display:block;
+    box-shadow:0 2px 8px rgba(0,0,0,.12);
+  }
+  .head h1{margin:0;font-size:17px;font-weight:700;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .head p{margin:3px 0 0;font-size:12px;color:var(--muted)}
+  .badge{
+    flex:none;font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;
+    background:var(--surface2);color:var(--accent);border:1px solid var(--line);
+  }
+  form{
+    display:flex;align-items:center;gap:8px;
+    background:var(--surface);border:1.5px solid var(--line);
+    border-radius:24px;padding:5px 6px 5px 15px;box-shadow:var(--shadow);
+  }
+  form:focus-within{border-color:var(--accent)}
+  form svg{flex:none;color:var(--muted)}
+  input{
+    flex:1;min-width:0;border:0;background:transparent;color:var(--text);
+    font-size:15px;font-family:inherit;outline:none;padding:11px 0;
+  }
+  input::placeholder{color:var(--muted)}
+  button{
+    border:0;background:var(--accent);color:var(--on-accent);font-family:inherit;
+    font-size:13.5px;font-weight:700;padding:11px 18px;border-radius:18px;
+    cursor:pointer;
+  }
+  button:active{transform:scale(.97)}
+  .engines{
+    display:flex;gap:8px;overflow-x:auto;padding:12px 2px 4px;scrollbar-width:none;
+  }
+  .engines::-webkit-scrollbar{display:none}
+  .eng{
+    flex:none;border:1px solid var(--line);background:var(--surface2);color:var(--text);
+    font-size:12px;font-weight:600;padding:7px 12px;border-radius:999px;
+    text-decoration:none;display:inline-flex;align-items:center;gap:6px;
+  }
+  .eng.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+  .eng:active{transform:scale(.96)}
+  h2{
+    font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;
+    margin:24px 0 12px;letter-spacing:.6px;
+  }
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+  .tile{
+    display:flex;flex-direction:column;align-items:center;gap:8px;
+    background:var(--surface);border:1px solid var(--line);
+    border-radius:18px;padding:14px 6px 12px;text-decoration:none;color:var(--text);
+    overflow:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+    box-shadow:0 1px 4px rgba(0,0,0,.04);transition:transform .14s ease,border-color .14s ease;
+  }
+  .tile:active{transform:scale(.96)}
+  .tile .ico{font-size:21px;line-height:1;height:26px;display:flex;align-items:center}
+  .tile .fav{width:28px;height:28px;border-radius:8px;display:block;object-fit:contain}
+  .tile .nm{
+    width:100%;min-height:26px;font-size:11px;font-weight:500;color:var(--text);
+    text-align:center;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;
+    -webkit-line-clamp:2;overflow:hidden;text-overflow:ellipsis;
+    word-wrap:break-word;overflow-wrap:anywhere;
+  }
+  .tile .nm.sm{font-size:9.5px;line-height:1.2}
+  .tile .nm.xs{font-size:8.5px;line-height:1.2}
+  .recent{
+    background:var(--surface);border:1px solid var(--line);border-radius:18px;
+    padding:4px 14px;box-shadow:0 1px 4px rgba(0,0,0,.04);
+  }
+  .recent a{
+    display:block;padding:12px 0;border-bottom:1px solid var(--line);
+    text-decoration:none;color:var(--text);font-size:14px;
+  }
+  .recent a:last-child{border-bottom:0}
+  .recent .u{display:block;font-size:11.5px;color:var(--muted);margin-top:3px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .recent .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;font-weight:500}
+  .empty{font-size:12.5px;color:var(--muted);line-height:1.7;padding:8px 0}
+  .tiles .empty{grid-column:1/-1;text-align:center;padding:8px 2px}
+  .tile.dragging{
+    opacity:.92;transform:scale(1.06);position:relative;z-index:5;
+    box-shadow:0 10px 22px rgba(0,0,0,.25);pointer-events:none;
+  }
+  .tile.add{
+    background:transparent;border:1.5px dashed var(--line);justify-content:center;box-shadow:none;
+  }
+  .tile.add .plus{font-size:24px;line-height:1;font-weight:700;color:var(--accent)}
+  .sheet-bg{
+    position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.45);
+    z-index:30;display:flex;align-items:flex-end;
+  }
+  .sheet{
+    width:100%;background:var(--surface);border-radius:24px 24px 0 0;
+    padding:16px 14px 26px;box-sizing:border-box;
+  }
+  .sheet h3{margin:0;font-size:15px;color:var(--text);font-weight:700;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .sheet p{margin:4px 0 14px;font-size:11.5px;color:var(--muted)}
+  .sheet button{
+    display:block;width:100%;text-align:left;border:0;background:var(--surface2);
+    color:var(--text);font-family:inherit;font-size:14.5px;font-weight:600;
+    padding:14px 16px;border-radius:16px;margin-bottom:8px;
+  }
+  .sheet button.danger{color:var(--danger)}
+  .sheet button.cancel{background:transparent;color:var(--muted);text-align:center}
+  footer{margin-top:28px;text-align:center;font-size:11.5px;color:var(--muted)}
+  footer b{color:var(--accent);font-weight:700}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="head">
+      <img class="logo" src="icon.png" alt="Cryndal Browser" id="logo">
+      <div>
+        <h1 data-i18n="brand">Cryndal Browser</h1>
+        <p data-i18n="subtitle">Fast, private &amp; lightweight</p>
+      </div>
+    </div>
+    <span class="badge">v<span data-ver>3.0</span></span>
+  </div>
+
+  <form onsubmit="event.preventDefault();search()">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+    </svg>
+    <input id="q" type="search" data-i18n-placeholder="aiPlaceholder" placeholder="Ask anything Google AI" autocomplete="off" enterkeyhint="search">
+    <button type="submit" id="searchBtn" data-i18n="aiButton">AI Search</button>
+  </form>
+
+  <div class="engines" id="engines">
+    <a href="#" class="eng active" data-eng="google_ai" data-i18n="engAi" onclick="return pickEngine(this,'google_ai')">✦ Google AI</a>
+    <a href="#" class="eng" data-eng="default" data-i18n="engDefault" onclick="return pickEngine(this,'default')">Default</a>
+    <a href="#" class="eng" data-eng="google" onclick="return pickEngine(this,'google')">Google</a>
+    <a href="#" class="eng" data-eng="duckduckgo" onclick="return pickEngine(this,'duckduckgo')">DuckDuckGo</a>
+    <a href="#" class="eng" data-eng="youtube" onclick="return pickEngine(this,'youtube')">YouTube</a>
+    <a href="#" class="eng" data-eng="wikipedia" onclick="return pickEngine(this,'wikipedia')">Wikipedia</a>
+    <a href="#" class="eng" data-eng="bing" onclick="return pickEngine(this,'bing')">Bing</a>
+  </div>
+
+  <h2 data-i18n="fav">Quick Links</h2>
+  <div class="tiles" id="tiles">
+    <p class="empty" id="noSites" data-i18n="emptySites">No sites yet. Tap + to add one.</p>
+  </div>
+
+  <h2 data-i18n="recent">Recent Visits</h2>
+  <div class="recent" id="recent">
+    <p class="empty" id="empty" data-i18n="empty">Nothing here yet. Type above to start browsing.</p>
+  </div>
+
+  <footer data-i18n-html="footer">Cryndal Browser <b data-ver>3.0</b> · Fast, light &amp; open source</footer>
+</div>
+
+<script>
+  var I18N = {
+    bn: {
+      title: "হোম",
+      brand: "Cryndal Browser",
+      subtitle: "দ্রুত, নিরাপদ ও হালকা",
+      placeholder: "সার্চ করুন বা ওয়েব ঠিকানা লিখুন",
+      aiPlaceholder: "Ask anything Google AI",
+      button: "খুঁজুন",
+      aiButton: "এআই সার্চ",
+      engAi: "✦ গুগল এআই",
+      engDefault: "ডিফল্ট",
+      fav: "দ্রুত লিংক",
+      recent: "সাম্প্রতিক",
+      empty: "এখনো কিছু দেখা হয়নি। উপরের বাক্সে লিখে শুরু করুন।",
+      emptySites: "এখনো সাইট নেই। নিচের + চেপে যোগ করুন।",
+      removeSite: "এই সাইটটা হোম থেকে সরাবেন?",
+      addSite: "সাইট যোগ", edit: "এডিট", remove: "মুছুন", cancel: "বাতিল",
+      moveHint: "চেপে ধরে টেনে সরান, আর ট্যাপে এডিট/মুছুন",
+      footer: "Cryndal Browser <b data-ver></b> · দ্রুত ও ওপেন সোর্স"
+    },
+    en: {
+      title: "Home",
+      brand: "Cryndal Browser",
+      subtitle: "Fast, private & lightweight",
+      placeholder: "Search or enter web address",
+      aiPlaceholder: "Ask anything Google AI",
+      button: "Search",
+      aiButton: "AI Search",
+      engAi: "✦ Google AI",
+      engDefault: "Default",
+      fav: "Quick Links",
+      recent: "Recent Visits",
+      empty: "Nothing here yet. Type above to start browsing.",
+      emptySites: "No sites yet. Tap + to add one.",
+      removeSite: "Remove this site from the home grid?",
+      addSite: "Add site", edit: "Edit", remove: "Delete", cancel: "Cancel",
+      moveHint: "Press and hold, then drag to move. Tap for edit or delete.",
+      footer: "Cryndal Browser <b data-ver></b> · Fast, light &amp; open source"
+    }
+  };
+
+  var SELECTED_ENGINE = "google_ai";
+
+  function applySurfaceVars(bg, surface, surface2, text, muted, accent, onAccent, line, dark) {
+    var root = document.documentElement;
+    var r = root.style;
+    r.setProperty('--bg', bg);
+    r.setProperty('--surface', surface);
+    r.setProperty('--surface2', surface2);
+    r.setProperty('--text', text);
+    r.setProperty('--muted', muted);
+    r.setProperty('--accent', accent);
+    r.setProperty('--on-accent', onAccent);
+    r.setProperty('--line', line);
+    r.setProperty('--shadow', dark ? '0 4px 18px rgba(0,0,0,.35)' : '0 4px 16px rgba(13,20,18,.06)');
+    r.colorScheme = dark ? 'dark' : 'light';
+    root.className = dark ? 'dark' : '';
+    if (document.body) {
+      document.body.style.backgroundColor = bg;
+      document.body.style.color = text;
+    }
+  }
+
+  window.BBTheme = function (bg, surface, surface2, text, muted, accent, onAccent, line, dark) {
+    applySurfaceVars(bg, surface, surface2, text, muted, accent, onAccent, line, !!dark);
+  };
+
+  var LANG = "en";
+
+  function paintFromHash() {
+    var map = {bg:'--bg', sf:'--surface', sf2:'--surface2', tx:'--text',
+               mu:'--muted', ac:'--accent', oa:'--on-accent', ln:'--line'};
+    var vals = {};
+    for (var k in map) {
+      var m = new RegExp("[&#]" + k + "=([0-9a-fA-F]{6})").exec(location.hash || "");
+      if (m) vals[k] = "#" + m[1];
+    }
+    var dark = (location.hash || "").indexOf("dark") >= 0;
+    applySurfaceVars(
+      vals.bg || (dark ? '#0B0F13' : '#FAFCFA'),
+      vals.sf || (dark ? '#141A20' : '#FFFFFF'),
+      vals.sf2 || (dark ? '#1C232B' : '#EEF4F0'),
+      vals.tx || (dark ? '#ECF2F6' : '#0E1513'),
+      vals.mu || (dark ? '#97A4B0' : '#56645F'),
+      vals.ac || (dark ? '#34D399' : '#007A5A'),
+      vals.oa || (dark ? '#04241B' : '#FFFFFF'),
+      vals.ln || (dark ? '#2B343E' : '#DCE6E0'),
+      dark
+    );
+  }
+
+  function readEnv() {
+    paintFromHash();
+    var src = (location.search || "") + "&" + (location.hash || "");
+    var m = /[?&#]lang=([^&#]*)/.exec(src);
+    if (!m) m = /#(bn|en)\b/.exec(location.hash || "");
+    LANG = "en";
+    if (m) {
+      var v = decodeURIComponent(m[1]).toLowerCase();
+      LANG = (v.indexOf("bn") === 0) ? "bn" : "en";
+    }
+  }
+
+  var VER = "3.0";
+
+  window.setVersion = function (v) {
+    if (v) VER = String(v);
+    paintVer();
+  };
+
+  function paintVer() {
+    var n = document.querySelectorAll("[data-ver]");
+    for (var i = 0; i < n.length; i++) n[i].textContent = VER;
+  }
+
+  function applyLang() {
+    var d = I18N[LANG] || I18N.en;
+    document.documentElement.lang = LANG;
+    var i;
+    var nodes = document.querySelectorAll("[data-i18n]");
+    for (i = 0; i < nodes.length; i++) {
+      var k = nodes[i].getAttribute("data-i18n");
+      if (d[k] != null) nodes[i].textContent = d[k];
+    }
+    var htmlNodes = document.querySelectorAll("[data-i18n-html]");
+    for (i = 0; i < htmlNodes.length; i++) {
+      var hk = htmlNodes[i].getAttribute("data-i18n-html");
+      if (d[hk] != null) htmlNodes[i].innerHTML = d[hk];
+    }
+    var ph = document.querySelectorAll("[data-i18n-placeholder]");
+    for (i = 0; i < ph.length; i++) {
+      var pk = ph[i].getAttribute("data-i18n-placeholder");
+      if (d[pk] != null) ph[i].setAttribute("placeholder", d[pk]);
+    }
+    document.title = d.title;
+    var logo = document.getElementById("logo");
+    if (logo) logo.setAttribute("alt", d.brand);
+    syncSearchBarMode();
+    paintVer();
+    fitNames(document.getElementById("tiles"));
+  }
+
+  function syncSearchBarMode() {
+    var d = I18N[LANG] || I18N.en;
+    var qEl = document.getElementById("q");
+    var btn = document.getElementById("searchBtn");
+    var isAi = SELECTED_ENGINE === "google_ai";
+    if (qEl) qEl.setAttribute("placeholder", isAi ? d.aiPlaceholder : d.placeholder);
+    if (btn) btn.textContent = isAi ? d.aiButton : d.button;
+  }
+
+  readEnv();
+  applyLang();
+  window.addEventListener("hashchange", function () {
+    readEnv();
+    applyLang();
+  });
+
+  function pickEngine(el, eng) {
+    SELECTED_ENGINE = eng;
+    var items = document.querySelectorAll("#engines .eng");
+    for (var i = 0; i < items.length; i++) items[i].classList.remove("active");
+    el.classList.add("active");
+    syncSearchBarMode();
+    var q = document.getElementById("q").value.trim();
+    if (q) search();
+    else document.getElementById("q").focus();
+    return false;
+  }
+
+  function search() {
+    var q = document.getElementById("q").value.trim();
+    if (!q) return;
+    if (SELECTED_ENGINE === "youtube") {
+      location.href = "https://m.youtube.com/results?search_query=" + encodeURIComponent(q);
+      return;
+    }
+    if (SELECTED_ENGINE === "wikipedia") {
+      location.href = "https://en.m.wikipedia.org/wiki/Special:Search?search=" + encodeURIComponent(q);
+      return;
+    }
+    if (SELECTED_ENGINE !== "default") {
+      location.href = "cryndal://search?engine=" + encodeURIComponent(SELECTED_ENGINE) + "&q=" + encodeURIComponent(q);
+      return;
+    }
+    location.href = "cryndal://search?q=" + encodeURIComponent(q);
+  }
+
+  function fitNames(box) {
+    if (!box) return;
+    var nms = box.querySelectorAll(".nm");
+    for (var i = 0; i < nms.length; i++) {
+      var el = nms[i];
+      var len = (el.textContent || "").replace(/\s+/g, " ").length;
+      if (len > 22) el.classList.add("xs");
+      else if (len > 13) el.classList.add("sm");
+    }
+  }
+
+  window.setSites = function (list) {
+    var box = document.getElementById("tiles");
+    if (!box) return;
+    stopPress();
+    closeTileMenu();
+    if (dragTile) dragTile.classList.remove("dragging");
+    dragTile = null;
+    document.body.classList.remove("dragging");
+    var items = (list && list.length) ? list : [];
+    var d = I18N[LANG] || I18N.en;
+    box.innerHTML = "";
+    if (!items.length) {
+      var p = document.createElement("p");
+      p.className = "empty";
+      p.id = "noSites";
+      p.textContent = d.emptySites;
+      box.appendChild(p);
+    }
+    for (var i = 0; i < items.length; i++) {
+      var item = items[i];
+      var a = document.createElement("a");
+      a.className = "tile";
+      a.href = item.u;
+      a.title = item.n;
+      a.setAttribute("data-url", item.u);
+      var host = "";
+      try { host = new URL(item.u).hostname.replace(/^www\./, ""); } catch (e) { }
+      var img = document.createElement("img");
+      img.className = "fav";
+      img.alt = "";
+      img.src = "https://www.google.com/s2/favicons?sz=64&domain=" + encodeURIComponent(host);
+      img.onerror = function () {
+        var fb = document.createElement("span");
+        fb.className = "ico";
+        fb.textContent = "🌐";
+        if (this.parentNode) this.parentNode.replaceChild(fb, this);
+      };
+      a.appendChild(img);
+      var nm = document.createElement("span");
+      nm.className = "nm";
+      nm.textContent = item.n;
+      a.appendChild(nm);
+      box.appendChild(a);
+    }
+    var add = document.createElement("div");
+    add.className = "tile add";
+    var plus = document.createElement("span");
+    plus.className = "plus";
+    plus.textContent = "+";
+    var lbl = document.createElement("span");
+    lbl.className = "nm";
+    lbl.textContent = d.addSite;
+    add.appendChild(plus);
+    add.appendChild(lbl);
+    add.addEventListener("click", function () {
+      if (window.BBHome && typeof window.BBHome.add === "function") {
+        try { window.BBHome.add(); } catch (e) { }
+      }
+    });
+    box.appendChild(add);
+    fitNames(box);
+  };
+
+  window.setRecent = function (items) {
+    if (!items || !items.length) return;
+    var box = document.getElementById("recent");
+    var empty = document.getElementById("empty");
+    if (empty) empty.style.display = "none";
+    var old = box.querySelectorAll("a");
+    for (var k = 0; k < old.length; k++) old[k].remove();
+    for (var i = 0; i < items.length; i++) {
+      var a = document.createElement("a");
+      a.href = items[i].u;
+      var t = document.createElement("span");
+      t.className = "t";
+      t.textContent = items[i].t;
+      var u = document.createElement("span");
+      u.className = "u";
+      u.textContent = items[i].u.replace(/^https?:\/\//, "");
+      a.appendChild(t);
+      a.appendChild(u);
+      box.appendChild(a);
+    }
+  };
+
+  var LONG_PRESS_MS = 420;
+  var MOVE_TOLERANCE = 8;
+  var pressTimer = null;
+  var pressTile = null;
+  var pressX = 0;
+  var pressY = 0;
+  var dragTile = null;
+  var dragMoved = false;
+  var suppressClick = false;
+  var lastTouchAt = 0;
+  var sheetBox = null;
+
+  function tileOf(node) {
+    while (node && node !== document) {
+      if (node.tagName === "A" && node.classList && node.classList.contains("tile")) return node;
+      node = node.parentNode;
+    }
+    return null;
+  }
+
+  function isAddTile(node) {
+    return !!node && !!node.classList && node.classList.contains("add");
+  }
+
+  function stopPress() {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    pressTile = null;
+  }
+
+  function startPress(tile, x, y) {
+    stopPress();
+    if (!tile || isAddTile(tile)) return;
+    pressTile = tile;
+    pressX = x;
+    pressY = y;
+    pressTimer = setTimeout(function () {
+      pressTimer = null;
+      beginDrag(tile);
+    }, LONG_PRESS_MS);
+  }
+
+  function beginDrag(tile) {
+    if (!tile) return;
+    dragTile = tile;
+    dragMoved = false;
+    suppressClick = true;
+    try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) { }
+    tile.classList.add("dragging");
+    document.body.classList.add("dragging");
+  }
+
+  function dragMove(x, y) {
+    if (!dragTile) return;
+    if (Math.abs(x - pressX) > MOVE_TOLERANCE || Math.abs(y - pressY) > MOVE_TOLERANCE) {
+      dragMoved = true;
+    }
+    if (!dragMoved) return;
+    var over = tileOf(document.elementFromPoint(x, y));
+    if (!over || over === dragTile || isAddTile(over)) return;
+    var box = dragTile.parentNode;
+    var kids = Array.prototype.slice.call(box.querySelectorAll(".tile:not(.add)"));
+    var from = kids.indexOf(dragTile);
+    var to = kids.indexOf(over);
+    if (from < 0 || to < 0 || from === to) return;
+    if (to > from) box.insertBefore(dragTile, over.nextSibling);
+    else box.insertBefore(dragTile, over);
+  }
+
+  function tileUrls() {
+    var out = [];
+    var nodes = document.querySelectorAll("#tiles .tile:not(.add)");
+    for (var i = 0; i < nodes.length; i++) out.push(nodes[i].getAttribute("data-url"));
+    return out;
+  }
+
+  function endDrag() {
+    if (!dragTile) return;
+    var tile = dragTile;
+    dragTile = null;
+    tile.classList.remove("dragging");
+    document.body.classList.remove("dragging");
+    if (dragMoved) {
+      if (window.BBHome && typeof window.BBHome.order === "function") {
+        try { window.BBHome.order(JSON.stringify(tileUrls())); } catch (e) { }
+      }
+    } else {
+      showTileMenu(tile);
+    }
+  }
+
+  function sheetButton(label, cls, action) {
+    var b = document.createElement("button");
+    b.type = "button";
+    if (cls) b.className = cls;
+    b.textContent = label;
+    b.addEventListener("click", action);
+    return b;
+  }
+
+  function closeTileMenu() {
+    if (sheetBox && sheetBox.parentNode) sheetBox.parentNode.removeChild(sheetBox);
+    sheetBox = null;
+  }
+
+  function showTileMenu(tile) {
+    closeTileMenu();
+    var d = I18N[LANG] || I18N.en;
+    var url = tile.getAttribute("data-url") || "";
+    var nm = tile.querySelector(".nm");
+    var bg = document.createElement("div");
+    bg.className = "sheet-bg";
+    var sh = document.createElement("div");
+    sh.className = "sheet";
+    var h = document.createElement("h3");
+    h.textContent = nm ? nm.textContent : url;
+    sh.appendChild(h);
+    var hint = document.createElement("p");
+    hint.textContent = d.moveHint;
+    sh.appendChild(hint);
+    sh.appendChild(sheetButton(d.edit, "", function () {
+      closeTileMenu();
+      if (window.BBHome && typeof window.BBHome.edit === "function") {
+        try { window.BBHome.edit(url); } catch (e) { }
+      }
+    }));
+    sh.appendChild(sheetButton(d.remove, "danger", function () {
+      closeTileMenu();
+      var ok = false;
+      try { ok = window.confirm(d.removeSite); } catch (e) { ok = false; }
+      if (ok && window.BBHome && typeof window.BBHome.remove === "function") {
+        try { window.BBHome.remove(url); } catch (e) { }
+      }
+    }));
+    sh.appendChild(sheetButton(d.cancel, "cancel", closeTileMenu));
+    bg.appendChild(sh);
+    bg.addEventListener("click", function (e) {
+      if (e.target === bg) closeTileMenu();
+    });
+    document.body.appendChild(bg);
+    sheetBox = bg;
+  }
+
+  document.addEventListener("touchstart", function (e) {
+    lastTouchAt = Date.now();
+    suppressClick = false;
+    if (sheetBox) {
+      if (sheetBox.contains(e.target)) { stopPress(); return; }
+      closeTileMenu();
+      suppressClick = true;
+      stopPress();
+      return;
+    }
+    var t = tileOf(e.target);
+    if (!t) { stopPress(); return; }
+    var p = e.touches && e.touches[0];
+    startPress(t, p ? p.clientX : 0, p ? p.clientY : 0);
+  }, { passive: true });
+
+  document.addEventListener("touchmove", function (e) {
+    if (dragTile) {
+      e.preventDefault();
+      var p = e.touches && e.touches[0];
+      if (p) dragMove(p.clientX, p.clientY);
+      return;
+    }
+    if (!pressTile) return;
+    var q = e.touches && e.touches[0];
+    if (!q) return;
+    if (Math.abs(q.clientX - pressX) > MOVE_TOLERANCE ||
+        Math.abs(q.clientY - pressY) > MOVE_TOLERANCE) stopPress();
+  }, { passive: false });
+
+  document.addEventListener("touchend", function () {
+    if (dragTile) endDrag(); else stopPress();
+  }, { passive: true });
+  document.addEventListener("touchcancel", function () {
+    if (dragTile) endDrag(); else stopPress();
+  }, { passive: true });
+
+  document.addEventListener("mousedown", function (e) {
+    if (Date.now() - lastTouchAt < 800) return;
+    suppressClick = false;
+    if (sheetBox) {
+      if (sheetBox.contains(e.target)) { stopPress(); return; }
+      closeTileMenu();
+      suppressClick = true;
+      stopPress();
+      return;
+    }
+    var t = tileOf(e.target);
+    if (!t) { stopPress(); return; }
+    startPress(t, e.clientX, e.clientY);
+  });
+
+  document.addEventListener("mousemove", function (e) {
+    if (dragTile) { dragMove(e.clientX, e.clientY); return; }
+    if (!pressTile) return;
+    if (Math.abs(e.clientX - pressX) > MOVE_TOLERANCE ||
+        Math.abs(e.clientY - pressY) > MOVE_TOLERANCE) stopPress();
+  });
+
+  document.addEventListener("mouseup", function () {
+    if (dragTile) endDrag(); else stopPress();
+  });
+  document.addEventListener("mouseleave", function () {
+    if (dragTile) endDrag(); else stopPress();
+  });
+
+  document.addEventListener("click", function (e) {
+    if (!suppressClick) return;
+    suppressClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+  }, true);
+
+  document.addEventListener("contextmenu", function (e) {
+    if (tileOf(e.target)) e.preventDefault();
+  });
+
+  document.addEventListener("dragstart", function (e) {
+    if (tileOf(e.target)) e.preventDefault();
+  });
+</script>
+</body>
+</html>

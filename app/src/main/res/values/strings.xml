@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copyright © 2026 Cryndal Software
+
+  This Source Code Form is subject to the terms of the Mozilla Public
+  License, v. 2.0. If a copy of the MPL was not distributed with this
+  file, You can obtain one at https://mozilla.org/MPL/2.0/.
+-->
+<resources>
+    <string name="app_name">Cryndal Browser</string>
+    <string name="app_full_name">Cryndal Browser</string>
+    <string name="cd_back">Back</string>
+    <string name="cd_forward">Forward</string>
+    <string name="cd_home">Home</string>
+    <string name="cd_ai">AI Assistant</string>
+    <string name="cd_tabs">Tabs</string>
+    <string name="cd_menu">Menu</string>
+    <string name="cd_reload">Reload</string>
+    <string name="cd_stop">Stop loading</string>
+    <string name="cd_security">Site security</string>
+    <string name="cd_private_badge">Private tab</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_clear">Clear</string>
+    <string name="cd_avatar">Profile photo</string>
+    <string name="cd_play_pause">Play or pause</string>
+    <string name="cd_rewind">Rewind 10 seconds</string>
+    <string name="cd_fast_forward">Forward 10 seconds</string>
+    <string name="cd_aspect">Aspect ratio</string>
+    <string name="cd_mute">Mute or unmute</string>
+    <string name="cd_audio_track">Audio track</string>
+    <string name="cd_speed">Playback speed</string>
+    <string name="cd_decoder">Decoder mode</string>
+</resources>

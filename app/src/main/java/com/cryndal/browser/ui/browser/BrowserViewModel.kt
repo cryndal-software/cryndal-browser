@@ -1,0 +1,4466 @@
+/*
+ * Copyright © 2026 Cryndal Software
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+package com.cryndal.browser.ui.browser
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.net.Uri
+import android.net.http.SslError
+import android.os.Build
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.print.PrintAttributes
+import android.print.PrintManager
+import android.provider.MediaStore
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.util.Base64
+import android.util.Log
+import android.view.MotionEvent
+import android.view.PixelCopy
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.SslErrorHandler
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.cryndal.browser.BuildConfig
+import com.cryndal.browser.MainActivity
+import com.cryndal.browser.R
+import com.cryndal.browser.ai.AiAttachment
+import com.cryndal.browser.ai.AiAttachmentHelper
+import com.cryndal.browser.ai.AiChatSession
+import com.cryndal.browser.ai.AiConfigState
+import com.cryndal.browser.ai.AiMessage
+import com.cryndal.browser.ai.AiRepository
+import com.cryndal.browser.ai.AiThinkingLevel
+import com.cryndal.browser.ai.CryndalAiRepository
+import com.cryndal.browser.ai.CustomApiProvider
+import com.cryndal.browser.core.AdBlock
+import com.cryndal.browser.core.ApkProvider
+import com.cryndal.browser.core.DownloadRecord
+import com.cryndal.browser.core.Favicon
+import com.cryndal.browser.core.Lang
+import com.cryndal.browser.core.Langs
+import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.media.DownloadApps
+import com.cryndal.browser.media.Downloader
+import com.cryndal.browser.media.MediaCandidate
+import com.cryndal.browser.media.MediaFinder
+import com.cryndal.browser.media.Muxer
+import com.cryndal.browser.media.Pot
+import com.cryndal.browser.media.Tube
+import com.cryndal.browser.media.Updater
+import com.cryndal.browser.security.Autofill
+import com.cryndal.browser.security.Creds
+import com.cryndal.browser.ui.theme.ThemeMode
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.json.JSONTokener
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.Collections
+import java.util.Locale
+import java.util.UUID
+import java.util.WeakHashMap
+import java.util.concurrent.ConcurrentHashMap
+
+data class ThemeHexSpec(
+    val bgHex: String = "ffffff",
+    val surfaceHex: String = "f3f7f5",
+    val surface2Hex: String = "e9f0ec",
+    val textHex: String = "0d1412",
+    val mutedHex: String = "667471",
+    val accentHex: String = "007a5a",
+    val onAccentHex: String = "ffffff",
+    val lineHex: String = "e4ebe7",
+    val isDark: Boolean = false
+)
+
+data class PlayerLaunchRequest(
+    val url: String,
+    val title: String,
+    val cookie: String,
+    val referer: String,
+    val agent: String
+)
+
+data class PendingDownloadPerm(
+    val url: String,
+    val ua: String?,
+    val cd: String?,
+    val mime: String?,
+    val length: Long,
+    val tubeData: TubePickerData? = null,
+    val tubeIndex: Int = -1
+)
+
+class BrowserViewModel(application: Application) : AndroidViewModel(application) {
+    companion object {
+        const val HOME_ASSET = "file:///android_asset/home.html"
+        const val MAX_TABS = 50
+        private const val SITES_REV = 4
+        private val OLD_SITE_URLS = setOf(
+            "https://www.youtube.com",
+            "https://en.m.wikipedia.org",
+            "https://www.bbc.com/bengali",
+            "https://www.bbc.com/news",
+            "https://www.prothomalo.com",
+            "https://bn.wikipedia.org",
+            "https://translate.google.com"
+        )
+        private val TUBE_PKGS = arrayOf("com.skyble.tube", "com.skyble.tube.plugin")
+        private val TUBE_ACTIONS = arrayOf("com.skyble.tube.OPEN", "com.skyble.tube.plugin.OPEN")
+        private const val PLUGIN_APK_URL =
+            "https://github.com/cryndal-software/skyble-tube/releases/latest/download/SkybleTube-1.3.apk"
+        private val MEDIA_EXT = arrayOf(".m3u8", ".mpd", ".mp4", ".m4v", ".webm", ".mkv", ".mp3", ".m4a")
+    }
+
+    private val appCtx: Context = application.applicationContext
+    private val prefs = PrefsStore.prefs(appCtx)
+
+    private val holders = mutableListOf<TabHolder>()
+    private val sniffed = Collections.synchronizedMap(WeakHashMap<WebView, LinkedHashMap<String, Long>>())
+    private val badAds = HashSet<String>()
+    private val blankResponse = WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))
+
+    private var themeHex = ThemeHexSpec()
+    private var uaMobile: String = ""
+    private var uaDesktop: String =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+
+    private var suggestJob: Job? = null
+    private var thumbJob: Job? = null
+    private var thumbCaptureInFlight = false
+    private var suggestRemoteQuery = ""
+    private var suggestRemote = emptyList<String>()
+
+    private var lastAutoHost = ""
+    private var lastUpdateShown: String? = null
+    private var updateCheckedAt = 0L
+    private var startupUpdateChecked = false
+    private var scrollDeltaAccum = 0
+    private var lastBarToggleAtMs = 0L
+
+    private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+
+    private val _tabs = MutableStateFlow<List<TabSnapshot>>(emptyList())
+    val tabs: StateFlow<List<TabSnapshot>> = _tabs.asStateFlow()
+
+    private val _activeTabId = MutableStateFlow("")
+    val activeTabId: StateFlow<String> = _activeTabId.asStateFlow()
+
+    private val _addressText = MutableStateFlow("")
+    val addressText: StateFlow<String> = _addressText.asStateFlow()
+
+    private val _isUrlFocused = MutableStateFlow(false)
+    val isUrlFocused: StateFlow<Boolean> = _isUrlFocused.asStateFlow()
+
+    private val _overlay = MutableStateFlow(BrowserOverlay.NONE)
+    val overlay: StateFlow<BrowserOverlay> = _overlay.asStateFlow()
+
+    private val _suggestions = MutableStateFlow<List<SuggestItem>>(emptyList())
+    val suggestions: StateFlow<List<SuggestItem>> = _suggestions.asStateFlow()
+
+    private val _bookmarks = MutableStateFlow<List<PageRecord>>(emptyList())
+    val bookmarks: StateFlow<List<PageRecord>> = _bookmarks.asStateFlow()
+
+    private val _history = MutableStateFlow<List<PageRecord>>(emptyList())
+    val history: StateFlow<List<PageRecord>> = _history.asStateFlow()
+
+    private val _sites = MutableStateFlow<List<SavedSite>>(emptyList())
+    val sites: StateFlow<List<SavedSite>> = _sites.asStateFlow()
+
+    val activeDownloads = Downloader.activeFlow
+    val downloadHistory: StateFlow<List<DownloadRecord>> = PrefsStore.records
+
+    private val _doneBanner = MutableStateFlow<DoneBannerData?>(null)
+    val doneBanner: StateFlow<DoneBannerData?> = _doneBanner.asStateFlow()
+
+    private val _autofillPrompt = MutableStateFlow<AutofillPrompt?>(null)
+    val autofillPrompt: StateFlow<AutofillPrompt?> = _autofillPrompt.asStateFlow()
+
+    private val _saveCredPrompt = MutableStateFlow<AutofillPrompt?>(null)
+    val saveCredPrompt: StateFlow<AutofillPrompt?> = _saveCredPrompt.asStateFlow()
+
+    private val _pendingSsl = MutableStateFlow<PendingSslWarning?>(null)
+    val pendingSsl: StateFlow<PendingSslWarning?> = _pendingSsl.asStateFlow()
+
+    private val _linkSheet = MutableStateFlow<LinkSheetData?>(null)
+    val linkSheet: StateFlow<LinkSheetData?> = _linkSheet.asStateFlow()
+
+    private val _mediaPicker = MutableStateFlow<List<MediaCandidate>?>(null)
+    val mediaPicker: StateFlow<List<MediaCandidate>?> = _mediaPicker.asStateFlow()
+
+    private val _videoPlayerPicker = MutableStateFlow<List<MediaCandidate>?>(null)
+    val videoPlayerPicker: StateFlow<List<MediaCandidate>?> = _videoPlayerPicker.asStateFlow()
+
+    private val _tubePicker = MutableStateFlow<TubePickerData?>(null)
+    val tubePicker: StateFlow<TubePickerData?> = _tubePicker.asStateFlow()
+
+    private val _downloadPicker = MutableStateFlow<DownloadPickerData?>(null)
+    val downloadPicker: StateFlow<DownloadPickerData?> = _downloadPicker.asStateFlow()
+
+    private val _translateSheet = MutableStateFlow(false)
+    val translateSheet: StateFlow<Boolean> = _translateSheet.asStateFlow()
+
+    private val _langPickerSheet = MutableStateFlow(false)
+    val langPickerSheet: StateFlow<Boolean> = _langPickerSheet.asStateFlow()
+
+    private val _siteEditor = MutableStateFlow<Pair<Boolean, SavedSite?>?>(null)
+    val siteEditor: StateFlow<Pair<Boolean, SavedSite?>?> = _siteEditor.asStateFlow()
+
+    private val _updatePrompt = MutableStateFlow<UpdatePromptData?>(null)
+    val updatePrompt: StateFlow<UpdatePromptData?> = _updatePrompt.asStateFlow()
+
+    private val _knownUpdate = MutableStateFlow<UpdatePromptData?>(null)
+    val knownUpdate: StateFlow<UpdatePromptData?> = _knownUpdate.asStateFlow()
+
+    private val _networkCheckText = MutableStateFlow<String?>(null)
+    val networkCheckText: StateFlow<String?> = _networkCheckText.asStateFlow()
+
+    private val _aboutDialog = MutableStateFlow(false)
+    val aboutDialog: StateFlow<Boolean> = _aboutDialog.asStateFlow()
+
+    private val _findVisible = MutableStateFlow(false)
+    val findVisible: StateFlow<Boolean> = _findVisible.asStateFlow()
+
+    private val _findQuery = MutableStateFlow("")
+    val findQuery: StateFlow<String> = _findQuery.asStateFlow()
+
+    private val _findMatchText = MutableStateFlow("")
+    val findMatchText: StateFlow<String> = _findMatchText.asStateFlow()
+
+    private val _fullscreenView = MutableStateFlow<View?>(null)
+    val fullscreenView: StateFlow<View?> = _fullscreenView.asStateFlow()
+
+    private val _desktopMode = MutableStateFlow(false)
+    val desktopMode: StateFlow<Boolean> = _desktopMode.asStateFlow()
+
+    private val _forceDark = MutableStateFlow(false)
+    val forceDark: StateFlow<Boolean> = _forceDark.asStateFlow()
+
+    private val _adBlockEnabled = MutableStateFlow(prefs.getBoolean("adblock", true))
+    val adBlockEnabled: StateFlow<Boolean> = _adBlockEnabled.asStateFlow()
+
+    private val _jsEnabled = MutableStateFlow(prefs.getBoolean("js", true))
+    val jsEnabled: StateFlow<Boolean> = _jsEnabled.asStateFlow()
+
+    private val _imagesEnabled = MutableStateFlow(prefs.getBoolean("images", true))
+    val imagesEnabled: StateFlow<Boolean> = _imagesEnabled.asStateFlow()
+
+    private val _sessionBlockedAds = MutableStateFlow(0)
+    val sessionBlockedAds: StateFlow<Int> = _sessionBlockedAds.asStateFlow()
+
+    private val _closedTabs = MutableStateFlow<List<ClosedTabRecord>>(emptyList())
+    val closedTabs: StateFlow<List<ClosedTabRecord>> = _closedTabs.asStateFlow()
+
+    private val _siteSecurityVisible = MutableStateFlow(false)
+    val siteSecurityVisible: StateFlow<Boolean> = _siteSecurityVisible.asStateFlow()
+
+    private val _pageSourceText = MutableStateFlow<Pair<String, String>?>(null)
+    val pageSourceText: StateFlow<Pair<String, String>?> = _pageSourceText.asStateFlow()
+
+    private val _readerData = MutableStateFlow<ReaderData?>(null)
+    val readerData: StateFlow<ReaderData?> = _readerData.asStateFlow()
+
+    private val _pageQrUrl = MutableStateFlow<String?>(null)
+    val pageQrUrl: StateFlow<String?> = _pageQrUrl.asStateFlow()
+
+    private val _pageStats = MutableStateFlow<PageStatsData?>(null)
+    val pageStats: StateFlow<PageStatsData?> = _pageStats.asStateFlow()
+
+    private val tabNetworkLogs = ConcurrentHashMap<String, MutableList<NetworkLogEntry>>()
+    private val aiRepository: AiRepository = CryndalAiRepository()
+    private var tts: TextToSpeech? = null
+    private var ttsReady = false
+    private var ttsChunks: List<String> = emptyList()
+    private var ttsIndex = 0
+    private var pendingTtsSpeak = false
+
+    private val _themeMode = MutableStateFlow(prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM)
+    val themeMode: StateFlow<String> = _themeMode.asStateFlow()
+
+    private val _materialYou = MutableStateFlow(prefs.getBoolean("materialyou", true))
+    val materialYou: StateFlow<Boolean> = _materialYou.asStateFlow()
+
+    private val _profileVersion = MutableStateFlow(0)
+    val profileVersion: StateFlow<Int> = _profileVersion.asStateFlow()
+
+    private val _webViewEpoch = MutableStateFlow(0)
+    val webViewEpoch: StateFlow<Int> = _webViewEpoch.asStateFlow()
+
+    private val _isFullscreenBrowser = MutableStateFlow(false)
+    val isFullscreenBrowser: StateFlow<Boolean> = _isFullscreenBrowser.asStateFlow()
+
+    private val _hideBarsMode = MutableStateFlow(
+        HideBarsMode.fromId(prefs.getString("hide_bars_mode", HideBarsMode.BOTTOM_ONLY.id))
+    )
+    val hideBarsMode: StateFlow<HideBarsMode> = _hideBarsMode.asStateFlow()
+
+    private val _topBarVisible = MutableStateFlow(true)
+    val topBarVisible: StateFlow<Boolean> = _topBarVisible.asStateFlow()
+
+    private val _bottomBarVisible = MutableStateFlow(true)
+    val bottomBarVisible: StateFlow<Boolean> = _bottomBarVisible.asStateFlow()
+
+    private val _showBottomAiButton = MutableStateFlow(prefs.getBoolean("bottom_bar_ai", true))
+    val showBottomAiButton: StateFlow<Boolean> = _showBottomAiButton.asStateFlow()
+
+    private val _userAgentPreset = MutableStateFlow(
+        UserAgentPreset.entries.firstOrNull { it.id == prefs.getString("ua_preset", "mobile") }
+            ?: UserAgentPreset.MOBILE
+    )
+    val userAgentPreset: StateFlow<UserAgentPreset> = _userAgentPreset.asStateFlow()
+
+    private val _customUserAgent = MutableStateFlow(prefs.getString("custom_ua", "") ?: "")
+    val customUserAgent: StateFlow<String> = _customUserAgent.asStateFlow()
+
+    private val _orientationMode = MutableStateFlow(
+        OrientationMode.entries.firstOrNull { it.id == prefs.getString("orientation", "auto") }
+            ?: OrientationMode.AUTO
+    )
+    val orientationMode: StateFlow<OrientationMode> = _orientationMode.asStateFlow()
+
+    private val _textZoom = MutableStateFlow(prefs.getInt("zoom", 100))
+    val textZoom: StateFlow<Int> = _textZoom.asStateFlow()
+
+    private val _savedPages = MutableStateFlow<List<SavedOfflinePage>>(emptyList())
+    val savedPages: StateFlow<List<SavedOfflinePage>> = _savedPages.asStateFlow()
+
+    private val _sniffedResources = MutableStateFlow<List<SniffedResource>>(emptyList())
+    val sniffedResources: StateFlow<List<SniffedResource>> = _sniffedResources.asStateFlow()
+
+    private val _networkLogs = MutableStateFlow<List<NetworkLogEntry>>(emptyList())
+    val networkLogs: StateFlow<List<NetworkLogEntry>> = _networkLogs.asStateFlow()
+
+    private val _readAloud = MutableStateFlow(ReadAloudState())
+    val readAloud: StateFlow<ReadAloudState> = _readAloud.asStateFlow()
+
+    private val _markAdActive = MutableStateFlow(false)
+    val markAdActive: StateFlow<Boolean> = _markAdActive.asStateFlow()
+
+    private val _pendingAdRule = MutableStateFlow<AdRuleCandidate?>(null)
+    val pendingAdRule: StateFlow<AdRuleCandidate?> = _pendingAdRule.asStateFlow()
+
+    private val _aiChatSessions = MutableStateFlow<List<AiChatSession>>(emptyList())
+    val aiChatSessions: StateFlow<List<AiChatSession>> = _aiChatSessions.asStateFlow()
+
+    private val _activeAiChatId = MutableStateFlow("")
+    val activeAiChatId: StateFlow<String> = _activeAiChatId.asStateFlow()
+
+    private val _aiMessages = MutableStateFlow<List<AiMessage>>(emptyList())
+    val aiMessages: StateFlow<List<AiMessage>> = _aiMessages.asStateFlow()
+
+    private val _aiLoading = MutableStateFlow(false)
+    val aiLoading: StateFlow<Boolean> = _aiLoading.asStateFlow()
+
+    private val _aiStreamingText = MutableStateFlow("")
+    val aiStreamingText: StateFlow<String> = _aiStreamingText.asStateFlow()
+
+    private val _aiConfig = MutableStateFlow(loadAiConfig())
+    val aiConfig: StateFlow<AiConfigState> = _aiConfig.asStateFlow()
+
+    private val _aiAvailableModels = MutableStateFlow(_aiConfig.value.customProvider.quickModels)
+    val aiAvailableModels: StateFlow<List<String>> = _aiAvailableModels.asStateFlow()
+
+    private val _aiModelsLoading = MutableStateFlow(false)
+    val aiModelsLoading: StateFlow<Boolean> = _aiModelsLoading.asStateFlow()
+
+    private val _aiModelsStatus = MutableStateFlow<String?>(null)
+    val aiModelsStatus: StateFlow<String?> = _aiModelsStatus.asStateFlow()
+
+    private val _aiAttachments = MutableStateFlow<List<AiAttachment>>(emptyList())
+    val aiAttachments: StateFlow<List<AiAttachment>> = _aiAttachments.asStateFlow()
+
+    private val _aiIncludePageContext = MutableStateFlow(true)
+    val aiIncludePageContext: StateFlow<Boolean> = _aiIncludePageContext.asStateFlow()
+
+    private val _menuItems = MutableStateFlow<List<MenuConfigItem>>(emptyList())
+    val menuItems: StateFlow<List<MenuConfigItem>> = _menuItems.asStateFlow()
+
+    private val _userAgentDialog = MutableStateFlow(false)
+    val userAgentDialog: StateFlow<Boolean> = _userAgentDialog.asStateFlow()
+
+    private val _qrScannerDialog = MutableStateFlow(false)
+    val qrScannerDialog: StateFlow<Boolean> = _qrScannerDialog.asStateFlow()
+
+    private val _addToHomeDialog = MutableStateFlow(false)
+    val addToHomeDialog: StateFlow<Boolean> = _addToHomeDialog.asStateFlow()
+
+    private val _orientationDialog = MutableStateFlow(false)
+    val orientationDialog: StateFlow<Boolean> = _orientationDialog.asStateFlow()
+
+    private val _textSizeDialog = MutableStateFlow(false)
+    val textSizeDialog: StateFlow<Boolean> = _textSizeDialog.asStateFlow()
+
+    private val _clearDataDialog = MutableStateFlow(false)
+    val clearDataDialog: StateFlow<Boolean> = _clearDataDialog.asStateFlow()
+
+    private val _customizeMenuDialog = MutableStateFlow(false)
+    val customizeMenuDialog: StateFlow<Boolean> = _customizeMenuDialog.asStateFlow()
+
+    private val _autoScroll = MutableStateFlow(AutoScrollState())
+    val autoScroll: StateFlow<AutoScrollState> = _autoScroll.asStateFlow()
+    private var autoScrollJob: Job? = null
+
+    private val _eyeCareEnabled = MutableStateFlow(prefs.getBoolean("eye_care", false))
+    val eyeCareEnabled: StateFlow<Boolean> = _eyeCareEnabled.asStateFlow()
+
+    private val _extractedLinks = MutableStateFlow<List<ExtractedLinkItem>?>(null)
+    val extractedLinks: StateFlow<List<ExtractedLinkItem>?> = _extractedLinks.asStateFlow()
+
+    private val _pageScreenshot = MutableStateFlow<Pair<String, Bitmap>?>(null)
+    val pageScreenshot: StateFlow<Pair<String, Bitmap>?> = _pageScreenshot.asStateFlow()
+
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 12)
+    val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
+
+    private val _playerEvents = MutableSharedFlow<PlayerLaunchRequest>(extraBufferCapacity = 4)
+    val playerEvents: SharedFlow<PlayerLaunchRequest> = _playerEvents.asSharedFlow()
+
+    private val _apkInstallEvents = MutableSharedFlow<Uri>(extraBufferCapacity = 4)
+    val apkInstallEvents: SharedFlow<Uri> = _apkInstallEvents.asSharedFlow()
+
+    private val _fileChooserEvents = MutableSharedFlow<Intent>(extraBufferCapacity = 4)
+    val fileChooserEvents: SharedFlow<Intent> = _fileChooserEvents.asSharedFlow()
+
+    private val _permissionEvents = MutableSharedFlow<PendingDownloadPerm>(extraBufferCapacity = 4)
+    val permissionEvents: SharedFlow<PendingDownloadPerm> = _permissionEvents.asSharedFlow()
+
+    init {
+        Lang.init(prefs)
+        try {
+            uaMobile = WebSettings.getDefaultUserAgent(appCtx)
+        } catch (_: Exception) {
+            uaMobile = "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
+        }
+        reloadPrefsLists()
+        loadAiChatSessions()
+        _savedPages.value = loadSavedPages()
+        _menuItems.value = loadMenuConfig()
+        PrefsStore.refreshDownloads(appCtx)
+        syncYouTubeTheme()
+
+        viewModelScope.launch(Dispatchers.IO) {
+            AdBlock.init(appCtx)
+        }
+
+        viewModelScope.launch {
+            Downloader.completedEvents.collect { ev ->
+                if (ev.selfUpdate && ev.uri != null) {
+                    _apkInstallEvents.tryEmit(ev.uri)
+                } else {
+                    _doneBanner.value = DoneBannerData(
+                        name = ev.name,
+                        uriString = ev.uri?.toString().orEmpty(),
+                        mime = ev.mime
+                    )
+                    delay(9000)
+                    if (_doneBanner.value?.name == ev.name) {
+                        _doneBanner.value = null
+                    }
+                }
+            }
+        }
+
+        restoreSessionOrOpenHome()
+    }
+
+    fun onStartupUpdateCheck() {
+        if (!prefs.getBoolean("auto_update_check", true)) return
+        if (!startupUpdateChecked || Updater.due(appCtx)) {
+            startupUpdateChecked = true
+            viewModelScope.launch {
+                delay(1200)
+                checkUpdates(manual = false)
+            }
+        }
+    }
+
+    fun onSettingsUpdated() {
+        Lang.init(prefs)
+        _themeMode.value = prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM
+        _forceDark.value = _themeMode.value == ThemeMode.FORCE
+        _materialYou.value = prefs.getBoolean("materialyou", true)
+        _adBlockEnabled.value = prefs.getBoolean("adblock", true)
+        _jsEnabled.value = prefs.getBoolean("js", true)
+        _imagesEnabled.value = prefs.getBoolean("images", true)
+        _textZoom.value = prefs.getInt("zoom", 100)
+        _showBottomAiButton.value = prefs.getBoolean("bottom_bar_ai", true)
+        _hideBarsMode.value = HideBarsMode.fromId(prefs.getString("hide_bars_mode", HideBarsMode.BOTTOM_ONLY.id))
+        if (_hideBarsMode.value == HideBarsMode.NONE) {
+            showBars()
+        } else {
+            if (_hideBarsMode.value == HideBarsMode.TOP_ONLY) _bottomBarVisible.value = true
+            if (_hideBarsMode.value == HideBarsMode.BOTTOM_ONLY) _topBarVisible.value = true
+        }
+        _profileVersion.value++
+        reloadPrefsLists()
+        syncYouTubeTheme()
+        holders.forEach { h ->
+            h.webView?.let { wv ->
+                applyWebSettings(wv, h.url)
+                if (isHomeUrl(h.url)) {
+                    wv.loadUrl(homeUrl())
+                    injectTheme(wv)
+                }
+            }
+        }
+        publishTabs()
+    }
+
+    fun updateThemeHex(spec: ThemeHexSpec) {
+        if (themeHex == spec) return
+        themeHex = spec
+        syncYouTubeTheme()
+        holders.forEach { h ->
+            h.webView?.let { wv ->
+                try {
+                    wv.setBackgroundColor(android.graphics.Color.parseColor("#${spec.bgHex}"))
+                } catch (_: Exception) {
+                }
+                if (isHomeUrl(h.url)) {
+                    applyWebSettings(wv, h.url)
+                    injectTheme(wv)
+                }
+            }
+        }
+    }
+
+    private fun homeUrl(): String {
+        val l = if (Lang.isEn()) "en" else "bn"
+        return "$HOME_ASSET#lang=$l" +
+            (if (themeHex.isDark) "&dark" else "") +
+            "&bg=${themeHex.bgHex}&sf=${themeHex.surfaceHex}&sf2=${themeHex.surface2Hex}" +
+            "&tx=${themeHex.textHex}&mu=${themeHex.mutedHex}&ac=${themeHex.accentHex}" +
+            "&oa=${themeHex.onAccentHex}&ln=${themeHex.lineHex}"
+    }
+
+    private fun activeHolder(): TabHolder? = holders.firstOrNull { it.id == _activeTabId.value }
+
+    fun activeWebView(): WebView? = activeHolder()?.webView
+
+    fun isHomeUrl(url: String?): Boolean = url != null && url.startsWith(HOME_ASSET)
+
+    fun isRealPage(url: String?): Boolean =
+        url != null && (url.startsWith("http://") || url.startsWith("https://"))
+
+    fun isCurrentBookmarked(): Boolean {
+        val u = activeHolder()?.url ?: return false
+        return _bookmarks.value.any { it.url == u }
+    }
+
+    private fun publishTabs() {
+        _tabs.value = holders.map { h ->
+            TabSnapshot(
+                id = h.id,
+                url = h.url,
+                title = h.title,
+                isIncognito = h.isIncognito,
+                isLoading = h.isLoading,
+                progress = h.progress,
+                canGoBack = h.webView?.canGoBack() ?: false,
+                canGoForward = h.webView?.canGoForward() ?: false,
+                blockedAds = h.blockedAds,
+                thumb = h.thumb
+            )
+        }
+        val active = activeHolder()
+        if (active != null && !_isUrlFocused.value) {
+            _addressText.value = if (isHomeUrl(active.url)) "" else active.url
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun getOrCreateWebView(context: Context, tabId: String): WebView {
+        val h = holders.firstOrNull { it.id == tabId }
+            ?: holders.first()
+        h.webView?.let { return it }
+
+        val web = CryndalWebView(context).apply {
+            try {
+                setBackgroundColor(android.graphics.Color.parseColor("#${themeHex.bgHex}"))
+            } catch (_: Exception) {
+                setBackgroundColor(android.graphics.Color.WHITE)
+            }
+            fitsSystemWindows = false
+            setPadding(0, 0, 0, 0)
+            ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> WindowInsetsCompat.CONSUMED }
+            setLayerType(View.LAYER_TYPE_NONE, null)
+            isVerticalScrollBarEnabled = true
+            isHorizontalScrollBarEnabled = false
+            applyWebSettings(this, h.url)
+            addJavascriptInterface(TranslateBridge(), "BBTranslate")
+            addJavascriptInterface(HomeBridge(this), "BBHome")
+            addJavascriptInterface(PlayerBridge(), "BBPlayer")
+            addJavascriptInterface(AdMarkBridge(this), "BBAdMark")
+            if (!h.isIncognito) {
+                addJavascriptInterface(CredsBridge(this), "BBCreds")
+            }
+            setOnLongClickListener { v ->
+                val res = (v as? WebView)?.hitTestResult
+                if (res != null) {
+                    val type = res.type
+                    val extra = res.extra
+                    if (!extra.isNullOrEmpty() && (
+                            type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                                type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE ||
+                                type == WebView.HitTestResult.IMAGE_TYPE
+                            )
+                    ) {
+                        _linkSheet.value = LinkSheetData(extra, "", "")
+                        return@setOnLongClickListener true
+                    }
+                }
+                false
+            }
+            setDownloadListener { dlUrl, ua, cd, mime, len ->
+                if (!dlUrl.isNullOrEmpty()) {
+                    askDownload(dlUrl, ua, cd, mime, len)
+                }
+            }
+            setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+                _findMatchText.value = if (_findQuery.value.isEmpty()) {
+                    ""
+                } else if (numberOfMatches == 0) {
+                    "0/0"
+                } else {
+                    "${activeMatchOrdinal + 1}/$numberOfMatches"
+                }
+            }
+            webViewClient = createWebClient(h)
+            webChromeClient = createChromeClient(h)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                    onWebScroll(this, scrollY - oldScrollY, scrollY)
+                }
+            } else {
+                val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+                var downY = 0f
+                var lastY = 0f
+                var dragging = false
+                setOnTouchListener { v, event ->
+                    when (event.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> {
+                            downY = event.y
+                            lastY = event.y
+                            dragging = false
+                        }
+                        MotionEvent.ACTION_MOVE -> {
+                            val dyFromDown = event.y - downY
+                            if (!dragging && kotlin.math.abs(dyFromDown) > touchSlop) {
+                                dragging = true
+                            }
+                            if (dragging) {
+                                val step = (lastY - event.y).toInt()
+                                lastY = event.y
+                                onWebScroll(this, step, v.scrollY)
+                            }
+                        }
+                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                            dragging = false
+                        }
+                    }
+                    false
+                }
+            }
+        }
+        h.webView = web
+        if (h.url.isNotEmpty()) {
+            val target = if (h.url == "home" || isHomeUrl(h.url)) homeUrl() else h.url
+            h.url = target
+            web.loadUrl(target)
+        }
+        publishTabs()
+        return web
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun applyWebSettings(web: WebView, targetUrl: String = web.url.orEmpty()) {
+        val s = web.settings
+        val onHome = isHomeUrl(targetUrl)
+        s.javaScriptEnabled = prefs.getBoolean("js", true)
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
+        s.cacheMode = WebSettings.LOAD_DEFAULT
+        s.loadsImagesAutomatically = prefs.getBoolean("images", true)
+        s.blockNetworkImage = !prefs.getBoolean("images", true)
+        s.useWideViewPort = true
+        s.loadWithOverviewMode = true
+        s.builtInZoomControls = true
+        s.displayZoomControls = false
+        s.setSupportMultipleWindows(true)
+        s.javaScriptCanOpenWindowsAutomatically = false
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        s.textZoom = _textZoom.value
+        s.userAgentString = when (_userAgentPreset.value) {
+            UserAgentPreset.MOBILE -> if (_desktopMode.value) uaDesktop else uaMobile
+            UserAgentPreset.DESKTOP -> uaDesktop
+            UserAgentPreset.TABLET -> UserAgentPreset.TABLET.ua ?: uaMobile
+            UserAgentPreset.IPHONE -> UserAgentPreset.IPHONE.ua ?: uaMobile
+            UserAgentPreset.CUSTOM -> _customUserAgent.value.ifBlank { uaMobile }
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            s.safeBrowsingEnabled = true
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            s.isAlgorithmicDarkeningAllowed =
+                !onHome && themeHex.isDark && prefs.getBoolean("darkpages", true)
+        }
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+    }
+
+    private fun createWebClient(tab: TabHolder): WebViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+            val uri = request?.url ?: return false
+            val u = uri.toString()
+            if (u.startsWith("cryndal://reload")) {
+                tab.lastGood?.let { view?.loadUrl(it) } ?: view?.loadUrl(homeUrl())
+                return true
+            }
+            if (u.startsWith("cryndal://search")) {
+                val q = uri.getQueryParameter("q").orEmpty()
+                val eng = uri.getQueryParameter("engine")
+                if (q.isNotEmpty()) {
+                    if (!eng.isNullOrBlank()) searchWithEngine(q, eng) else go(q)
+                }
+                return true
+            }
+            if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://")) {
+                return false
+            }
+            if (u.startsWith("intent://")) {
+                return handleIntentUrl(u)
+            }
+            return try {
+                val i = Intent(Intent.ACTION_VIEW, uri).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appCtx.startActivity(i)
+                true
+            } catch (_: Exception) {
+                true
+            }
+        }
+
+        override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+            val uri = request?.url ?: return null
+            val u = uri.toString()
+            noteMedia(view, u)
+            val blocked = prefs.getBoolean("adblock", true) &&
+                request != null &&
+                !request.isForMainFrame &&
+                AdBlock.isBlocked(uri.host)
+
+            if (u.startsWith("http://") || u.startsWith("https://")) {
+                recordNetworkLog(
+                    tab.id,
+                    NetworkLogEntry(
+                        id = UUID.randomUUID().toString(),
+                        url = u,
+                        host = uri.host.orEmpty(),
+                        isMainFrame = request?.isForMainFrame ?: false,
+                        blocked = blocked,
+                        timestamp = System.currentTimeMillis()
+                    )
+                )
+            }
+
+            if (blocked) {
+                tab.blockedAds += 1
+                _sessionBlockedAds.update { it + 1 }
+                if (tab.id == _activeTabId.value) {
+                    viewModelScope.launch(Dispatchers.Main) { publishTabs() }
+                }
+                return blankResponse
+            }
+            return null
+        }
+
+        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            val u = url ?: return
+            if (u != tab.url) {
+                tab.blockedAds = 0
+                tabNetworkLogs.remove(tab.id)
+                if (tab.id == _activeTabId.value) {
+                    _networkLogs.value = emptyList()
+                }
+            }
+            if (view != null && Build.VERSION.SDK_INT >= 33) {
+                view.settings.isAlgorithmicDarkeningAllowed =
+                    !isHomeUrl(u) && themeHex.isDark && prefs.getBoolean("darkpages", true)
+            }
+            tab.url = u
+            tab.isLoading = true
+            tab.progress = 10
+            if (tab.id == _activeTabId.value) {
+                _autofillPrompt.value = null
+                _markAdActive.value = false
+                _pendingAdRule.value = null
+                showBars()
+            }
+            publishTabs()
+        }
+
+        override fun onPageFinished(view: WebView?, url: String?) {
+            val u = url ?: return
+            tab.url = u
+            tab.isLoading = false
+            tab.progress = 100
+            if (isRealPage(u)) tab.lastGood = u
+
+            if (isHomeUrl(u) && view != null) {
+                tab.title = Lang.t("হোম")
+                if (tab.id == _activeTabId.value) showBars()
+                applyWebSettings(view, u)
+                injectTheme(view)
+                injectVersion(view)
+                injectSites(view)
+                injectRecent(view)
+            } else if (view != null) {
+                val t = view.title
+                if (!t.isNullOrBlank()) tab.title = t
+                if (isRealPage(u) && !tab.isIncognito) {
+                    recordHistory(tab.title.ifBlank { prettyUrl(u) }, u)
+                }
+                if (!tab.isIncognito && prefs.getBoolean("js", true)) {
+                    Autofill.injectSave(view)
+                    if (tab.id == _activeTabId.value) {
+                        checkAutofillOnPage(view, u)
+                    }
+                }
+                injectCustomAdRules(view, u)
+                injectPlayer(view)
+                injectDark(view)
+                injectTranslate(view)
+            }
+            publishTabs()
+            if (tab.id == _activeTabId.value) {
+                scheduleThumbCapture(tab.id, if (isHomeUrl(u)) 280L else 420L)
+            }
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+            val u = url ?: return
+            if (u == "about:blank") return
+            val changed = u != tab.url
+            tab.url = u
+            if (isRealPage(u)) tab.lastGood = u
+            if (isHomeUrl(u) && tab.id == _activeTabId.value) showBars()
+            val t = view?.title
+            if (!t.isNullOrBlank() && !isHomeUrl(u)) tab.title = t
+            if (changed && isRealPage(u) && !tab.isIncognito && !isReload) {
+                recordHistory(tab.title.ifBlank { prettyUrl(u) }, u)
+            }
+            publishTabs()
+            if (changed && tab.id == _activeTabId.value && !isHomeUrl(u)) {
+                scheduleThumbCapture(tab.id, 550L)
+            }
+        }
+
+        @SuppressLint("WebViewClientOnReceivedSslError")
+        override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+            if (handler == null) return
+            val failing = error?.url ?: tab.url
+            _pendingSsl.value = PendingSslWarning(failing, handler)
+        }
+
+        override fun onReceivedError(
+            view: WebView?,
+            request: WebResourceRequest?,
+            error: WebResourceError?
+        ) {
+            if (request == null || !request.isForMainFrame) return
+            val failing = request.url?.toString().orEmpty()
+            val code = error?.errorCode ?: -1
+            val desc = error?.description?.toString().orEmpty()
+            if (recoverFromAd(view, failing)) return
+            if (tryPlainHttp(view, failing, code, desc)) return
+            showErrorPage(view, failing, code, desc)
+        }
+
+        @SuppressLint("NewApi")
+        override fun onRenderProcessGone(
+            view: WebView?,
+            detail: RenderProcessGoneDetail?
+        ): Boolean {
+            val crashed = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && detail?.didCrash() == true
+            Log.w("CryndalWebView", "WebView render process gone (crashed=$crashed) for tab=${tab.id}")
+            if (tab.webView === view) {
+                tab.webView = null
+            }
+            tab.isLoading = false
+            destroyWebView(view)
+            publishTabs()
+            if (tab.id == _activeTabId.value) {
+                _webViewEpoch.update { it + 1 }
+            }
+            return true
+        }
+    }
+
+    private fun createChromeClient(tab: TabHolder): WebChromeClient = object : WebChromeClient() {
+        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+            tab.progress = newProgress
+            tab.isLoading = newProgress in 1..99
+            publishTabs()
+        }
+
+        override fun onReceivedTitle(view: WebView?, title: String?) {
+            if (!title.isNullOrBlank() && !isHomeUrl(tab.url)) {
+                tab.title = title
+                publishTabs()
+            }
+        }
+
+        override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+            if (view == null) return
+            customViewCallback?.onCustomViewHidden()
+            customViewCallback = callback
+            _fullscreenView.value = view
+        }
+
+        override fun onHideCustomView() {
+            customViewCallback?.onCustomViewHidden()
+            customViewCallback = null
+            _fullscreenView.value = null
+        }
+
+        override fun onCreateWindow(
+            view: WebView?,
+            isDialog: Boolean,
+            isUserGesture: Boolean,
+            resultMsg: Message?
+        ): Boolean {
+            val href = view?.hitTestResult?.extra
+            if (!href.isNullOrEmpty() && !AdBlock.isBlocked(Uri.parse(href).host)) {
+                if (isUserGesture) {
+                    openTab(href, tab.isIncognito)
+                }
+            }
+            return false
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView?,
+            filePathCallback: ValueCallback<Array<Uri>>?,
+            fileChooserParams: FileChooserParams?
+        ): Boolean {
+            fileChooserCallback?.onReceiveValue(null)
+            fileChooserCallback = filePathCallback
+            val intent = try {
+                fileChooserParams?.createIntent()
+            } catch (_: Exception) {
+                null
+            } ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "*/*"
+            }
+            _fileChooserEvents.tryEmit(intent)
+            return true
+        }
+    }
+
+    fun deliverFileChooserResult(uris: Array<Uri>?) {
+        fileChooserCallback?.onReceiveValue(uris)
+        fileChooserCallback = null
+    }
+
+    fun exitFullscreenVideo() {
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        _fullscreenView.value = null
+    }
+
+    fun resolveSslWarning(proceed: Boolean) {
+        val pending = _pendingSsl.value ?: return
+        _pendingSsl.value = null
+        if (proceed) pending.handler.proceed() else pending.handler.cancel()
+    }
+
+    private fun handleIntentUrl(url: String): Boolean {
+        return try {
+            val i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val fallback = i.getStringExtra("browser_fallback_url")
+            try {
+                appCtx.startActivity(i)
+                true
+            } catch (_: Exception) {
+                if (!fallback.isNullOrEmpty()) {
+                    activeWebView()?.loadUrl(fallback)
+                }
+                true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun recoverFromAd(view: WebView?, url: String): Boolean {
+        val host = Uri.parse(url).host?.lowercase(Locale.US) ?: return false
+        if (!AdBlock.isBlocked(host)) return false
+        if (!badAds.add(host)) return false
+        val target = activeHolder()?.lastGood ?: return false
+        view?.loadUrl(target)
+        return true
+    }
+
+    private fun tryPlainHttp(view: WebView?, url: String, code: Int, desc: String): Boolean {
+        if (!url.startsWith("https://")) return false
+        if (code != -6 && code != -11 && !"ERR_CONNECTION_REFUSED".equals(desc, true)) return false
+        val http = "http://" + url.substring(8)
+        view?.loadUrl(http)
+        return true
+    }
+
+    private fun showErrorPage(view: WebView?, url: String, code: Int, desc: String) {
+        if (view == null) return
+        val bg = "#${themeHex.bgHex}"
+        val tx = "#${themeHex.textHex}"
+        val mu = "#${themeHex.mutedHex}"
+        val ac = "#${themeHex.accentHex}"
+        val oa = "#${themeHex.onAccentHex}"
+        val info = if (desc.isNotEmpty()) "$desc ($code)" else ""
+        val html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
+            "<style>body{background:$bg;color:$tx;font-family:sans-serif;text-align:center;padding:64px 24px}" +
+            "p{color:$mu;font-size:14px;line-height:1.5}code{display:block;margin:14px auto;font-size:12px;color:$mu;word-break:break-all}" +
+            "a{display:inline-block;margin-top:20px;padding:12px 24px;border-radius:999px;background:$ac;color:$oa;text-decoration:none;font-weight:600}</style></head>" +
+            Lang.t("<body><div style='font-size:40px'>📡</div><h2>পেজ লোড হয়নি</h2>") +
+            Lang.t("<p>ইন্টারনেট সংযোগ দেখুন, তারপর আবার চেষ্টা করুন।</p>") +
+            (if (info.isNotEmpty()) "<code>${info.replace("<", "&lt;")}</code>" else "") +
+            "<code>${url.replace("<", "&lt;")}</code>" +
+            Lang.t("<a href='cryndal://reload'>আবার চেষ্টা করুন</a></body></html>")
+        view.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null)
+    }
+
+    private fun injectTheme(view: WebView) {
+        if (!prefs.getBoolean("js", true)) return
+        val js = "window.BBTheme&&window.BBTheme('#${themeHex.bgHex}','#${themeHex.surfaceHex}'," +
+            "'#${themeHex.surface2Hex}','#${themeHex.textHex}','#${themeHex.mutedHex}'," +
+            "'#${themeHex.accentHex}','#${themeHex.onAccentHex}','#${themeHex.lineHex}'," +
+            "${themeHex.isDark});"
+        view.evaluateJavascript(js, null)
+    }
+
+    private fun injectVersion(view: WebView) {
+        view.evaluateJavascript(
+            "window.setVersion && window.setVersion('${BuildConfig.VERSION_NAME.replace("'", "")}');",
+            null
+        )
+    }
+
+    private fun injectSites(view: WebView) {
+        val arr = JSONArray()
+        for (s in _sites.value) {
+            arr.put(JSONObject().apply {
+                put("n", Lang.t(s.name))
+                put("u", s.url)
+            })
+        }
+        view.evaluateJavascript("window.setSites && window.setSites($arr);", null)
+    }
+
+    private fun injectRecent(view: WebView) {
+        val arr = JSONArray()
+        for (r in _history.value.take(6)) {
+            arr.put(JSONObject().apply {
+                put("t", r.title)
+                put("u", r.url)
+            })
+        }
+        view.evaluateJavascript("window.setRecent && window.setRecent($arr);", null)
+    }
+
+    private fun injectPlayer(view: WebView) {
+        if (!prefs.getBoolean("js", true)) return
+        val js = readAsset("player.js") ?: return
+        view.evaluateJavascript(js, null)
+    }
+
+    private fun injectDark(view: WebView) {
+        if (!prefs.getBoolean("js", true)) return
+        if (!_forceDark.value && !(themeHex.isDark && prefs.getBoolean("darkpages", true))) return
+        val js = readAsset("dark.js") ?: return
+        view.evaluateJavascript("window.__bbForceDark=${if (_forceDark.value) 1 else 0};$js", null)
+    }
+
+    fun injectTranslate(view: WebView? = activeWebView(), forceRun: Boolean = false) {
+        if (view == null || !prefs.getBoolean("js", true)) return
+        val u = view.url ?: return
+        if (!isRealPage(u)) return
+        val js = readAsset("translate.js") ?: return
+        val auto = prefs.getBoolean("autotranslate", false)
+        val tl = prefs.getString("translang", if (Lang.isEn()) "en" else "bn") ?: "en"
+        val tname = Langs.name(tl, Lang.isEn())
+        val cfg = "window.__bbTrCfg={tl:${JSONObject.quote(tl)},auto:$auto,name:${JSONObject.quote(tname)}};"
+        view.evaluateJavascript(cfg + js + if (forceRun) ";window.__bbTranslateNow&&window.__bbTranslateNow();" else "", null)
+    }
+
+    fun revertTranslation() {
+        activeWebView()?.evaluateJavascript("window.__bbOriginal&&window.__bbOriginal();", null)
+    }
+
+    private fun readAsset(name: String): String? {
+        return try {
+            appCtx.assets.open(name).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // ---- Tab Management ----
+
+    fun openTab(url: String?, incognito: Boolean = false) {
+        if (holders.size >= MAX_TABS) {
+            _toastEvents.tryEmit(Lang.t("একসাথে সর্বোচ্চ ") + MAX_TABS + Lang.t(" ট্যাব খোলা যায়"))
+            return
+        }
+        val canCapture = _overlay.value == BrowserOverlay.NONE && holders.isNotEmpty() && !thumbCaptureInFlight
+        if (canCapture) {
+            thumbCaptureInFlight = true
+            captureThumb {
+                thumbCaptureInFlight = false
+                performOpenTab(url, incognito)
+            }
+        } else {
+            performOpenTab(url, incognito)
+        }
+    }
+
+    private fun performOpenTab(url: String?, incognito: Boolean) {
+        if (holders.size >= MAX_TABS) {
+            _toastEvents.tryEmit(Lang.t("একসাথে সর্বোচ্চ ") + MAX_TABS + Lang.t(" ট্যাব খোলা যায়"))
+            return
+        }
+        activeWebView()?.onPause()
+        val id = UUID.randomUUID().toString()
+        val startUrl = if (url.isNullOrBlank() || isHomeUrl(url)) homeUrl() else url
+        val holder = TabHolder(
+            id = id,
+            url = startUrl,
+            title = if (isHomeUrl(startUrl)) Lang.t("হোম") else prettyUrl(startUrl),
+            isIncognito = incognito
+        )
+        holders.add(holder)
+        _activeTabId.value = id
+        _overlay.value = BrowserOverlay.NONE
+        _autofillPrompt.value = null
+        _markAdActive.value = false
+        _pendingAdRule.value = null
+        stopAutoScroll()
+        showBars()
+        refreshNetworkLogs()
+        publishTabs()
+    }
+
+    fun selectTab(id: String) {
+        if (_activeTabId.value == id) {
+            _overlay.value = BrowserOverlay.NONE
+            return
+        }
+        if (_overlay.value == BrowserOverlay.NONE && !thumbCaptureInFlight) {
+            thumbCaptureInFlight = true
+            captureThumb {
+                thumbCaptureInFlight = false
+                performSelectTab(id)
+            }
+        } else {
+            performSelectTab(id)
+        }
+    }
+
+    private fun performSelectTab(id: String) {
+        if (holders.none { it.id == id }) return
+        activeWebView()?.onPause()
+        _activeTabId.value = id
+        _overlay.value = BrowserOverlay.NONE
+        _autofillPrompt.value = null
+        _markAdActive.value = false
+        _pendingAdRule.value = null
+        stopAutoScroll()
+        showBars()
+        refreshNetworkLogs()
+        publishTabs()
+    }
+
+    fun closeTab(id: String) {
+        val idx = holders.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val removed = holders.removeAt(idx)
+        val wasIncognito = removed.isIncognito
+        if (!wasIncognito && removed.url.isNotBlank() && !isHomeUrl(removed.url)) {
+            val rec = ClosedTabRecord(
+                url = removed.url,
+                title = removed.title.ifBlank { prettyUrl(removed.url) }
+            )
+            _closedTabs.update { listOf(rec) + it.filterNot { r -> r.url == rec.url }.take(14) }
+        }
+        destroyWebView(removed.webView)
+        if (wasIncognito && holders.none { it.isIncognito }) {
+            clearIncognitoFootprint()
+        }
+        tabNetworkLogs.remove(id)
+        if (holders.isEmpty()) {
+            openTab(null, false)
+            return
+        }
+        if (_activeTabId.value == id) {
+            val nextIdx = (idx - 1).coerceIn(0, holders.lastIndex)
+            _activeTabId.value = holders[nextIdx].id
+        }
+        refreshNetworkLogs()
+        publishTabs()
+    }
+
+    fun reopenLastClosedTab() {
+        val list = _closedTabs.value
+        val first = list.firstOrNull() ?: return
+        _closedTabs.value = list.drop(1)
+        openTab(first.url, incognito = false)
+    }
+
+    fun closeAllTabs() {
+        stopAutoScroll()
+        val hadIncognito = holders.any { it.isIncognito }
+        holders.forEach { destroyWebView(it.webView) }
+        holders.clear()
+        if (hadIncognito) clearIncognitoFootprint()
+        openTab(null, false)
+    }
+
+    fun pauseWebViews() {
+        holders.forEach { h ->
+            try {
+                h.webView?.onPause()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun resumeWebViews() {
+        try {
+            activeWebView()?.onResume()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun destroyWebView(wv: WebView?) {
+        if (wv == null) return
+        try {
+            wv.stopLoading()
+            wv.onPause()
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.loadUrl("about:blank")
+            wv.removeAllViews()
+            wv.destroy()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun clearIncognitoFootprint() {
+        try {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+        } catch (_: Exception) {
+        }
+    }
+
+    private tailrec fun findActivity(ctx: Context?): Activity? = when (ctx) {
+        is Activity -> ctx
+        is ContextWrapper -> findActivity(ctx.baseContext)
+        else -> null
+    }
+
+    private fun scheduleThumbCapture(tabId: String, delayMs: Long = 380L) {
+        thumbJob?.cancel()
+        thumbJob = viewModelScope.launch {
+            delay(delayMs)
+            if (_activeTabId.value == tabId && _overlay.value == BrowserOverlay.NONE) {
+                val h = activeHolder()
+                if (h != null && h.id == tabId && !h.isLoading) {
+                    captureThumb()
+                }
+            }
+        }
+    }
+
+    fun captureThumb(onComplete: (() -> Unit)? = null) {
+        val h = activeHolder()
+        val w = h?.webView
+        if (h == null || w == null || _overlay.value != BrowserOverlay.NONE ||
+            !w.isAttachedToWindow || w.windowVisibility != View.VISIBLE ||
+            w.width <= 0 || w.height <= 0
+        ) {
+            onComplete?.invoke()
+            return
+        }
+        val targetW = 320
+        val scale = targetW.toFloat() / w.width.toFloat()
+        val bw = targetW.coerceIn(120, 360)
+        val bh = (w.height * scale).toInt().coerceIn(120, 640)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val window = findActivity(w.context)?.window
+            val loc = IntArray(2)
+            w.getLocationInWindow(loc)
+            val rect = Rect(loc[0], loc[1], loc[0] + w.width, loc[1] + w.height)
+            val decor = window?.decorView
+            if (decor != null && decor.width > 0 && decor.height > 0) {
+                rect.intersect(0, 0, decor.width, decor.height)
+            }
+            if (window == null || rect.width() <= 0 || rect.height() <= 0) {
+                drawFallbackThumb(w, h, bw, bh, scale)
+                onComplete?.invoke()
+                return
+            }
+            val mainHandler = Handler(Looper.getMainLooper())
+            val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+            val timeoutGuard = Runnable {
+                if (completed.compareAndSet(false, true)) {
+                    drawFallbackThumb(w, h, bw, bh, scale)
+                    onComplete?.invoke()
+                }
+            }
+            mainHandler.postDelayed(timeoutGuard, 160L)
+            try {
+                val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                PixelCopy.request(
+                    window,
+                    rect,
+                    bm,
+                    { result ->
+                        mainHandler.removeCallbacks(timeoutGuard)
+                        if (result == PixelCopy.SUCCESS) {
+                            h.thumb = bm
+                            publishTabs()
+                        } else {
+                            bm.recycle()
+                            if (_overlay.value == BrowserOverlay.NONE) {
+                                drawFallbackThumb(w, h, bw, bh, scale)
+                            }
+                        }
+                        if (completed.compareAndSet(false, true)) {
+                            onComplete?.invoke()
+                        }
+                    },
+                    mainHandler
+                )
+            } catch (_: Throwable) {
+                mainHandler.removeCallbacks(timeoutGuard)
+                drawFallbackThumb(w, h, bw, bh, scale)
+                if (completed.compareAndSet(false, true)) {
+                    onComplete?.invoke()
+                }
+            }
+        } else {
+            drawFallbackThumb(w, h, bw, bh, scale)
+            onComplete?.invoke()
+        }
+    }
+
+    private fun drawFallbackThumb(w: WebView, h: TabHolder, bw: Int, bh: Int, scale: Float) {
+        if (!w.isAttachedToWindow || w.width <= 0 || w.height <= 0) return
+        try {
+            val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565)
+            val c = Canvas(bm)
+            c.scale(scale, scale)
+            w.draw(c)
+            h.thumb = bm
+            publishTabs()
+        } catch (_: Throwable) {
+        }
+    }
+
+    // ---- Navigation ----
+
+    fun go(rawInput: String) {
+        val input = rawInput.trim()
+        if (input.isEmpty()) return
+        val url = toUrlOrSearch(input)
+        val wv = activeWebView() ?: return
+        _isUrlFocused.value = false
+        _suggestions.value = emptyList()
+        _addressText.value = if (isHomeUrl(url)) "" else url
+        showBars()
+        wv.loadUrl(url)
+    }
+
+    fun reloadOrStop() {
+        val h = activeHolder() ?: return
+        val wv = h.webView ?: return
+        if (h.isLoading) wv.stopLoading() else wv.reload()
+    }
+
+    fun goBack(): Boolean {
+        val wv = activeWebView() ?: return false
+        return if (wv.canGoBack()) {
+            wv.goBack()
+            true
+        } else {
+            false
+        }
+    }
+
+    fun goForward() {
+        activeWebView()?.let { if (it.canGoForward()) it.goForward() }
+    }
+
+    fun goHome() {
+        _isUrlFocused.value = false
+        _suggestions.value = emptyList()
+        showBars()
+        activeWebView()?.loadUrl(homeUrl())
+    }
+
+    fun searchWithEngine(query: String, engine: String) {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        val enc = try { URLEncoder.encode(q, "UTF-8") } catch (_: Exception) { q }
+        val url = when (engine) {
+            "google_ai" -> {
+                if (looksLikeDirectUrl(q)) toDirectUrl(q)
+                else "https://www.google.com/search?udm=50&q=$enc"
+            }
+            "duckduckgo", "ddg" -> "https://duckduckgo.com/?q=$enc"
+            "bing" -> "https://www.bing.com/search?q=$enc"
+            "startpage" -> "https://www.startpage.com/do/search?query=$enc"
+            "brave" -> "https://search.brave.com/search?q=$enc"
+            else -> "https://www.google.com/search?q=$enc"
+        }
+        val wv = activeWebView() ?: return
+        _isUrlFocused.value = false
+        _suggestions.value = emptyList()
+        _addressText.value = url
+        wv.loadUrl(url)
+    }
+
+    private fun looksLikeDirectUrl(input: String): Boolean {
+        val lower = input.lowercase(Locale.US)
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://")) {
+            return true
+        }
+        return ' ' !in input && ('.' in input || lower.startsWith("localhost"))
+    }
+
+    private fun toDirectUrl(input: String): String {
+        val lower = input.lowercase(Locale.US)
+        return if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://")) {
+            input
+        } else {
+            "https://$input"
+        }
+    }
+
+    private fun toUrlOrSearch(input: String): String {
+        if (looksLikeDirectUrl(input)) {
+            return toDirectUrl(input)
+        }
+        val enc = try { URLEncoder.encode(input, "UTF-8") } catch (_: Exception) { input }
+        return when (prefs.getString("search", "google")) {
+            "google_ai" -> "https://www.google.com/search?udm=50&q=$enc"
+            "duckduckgo", "ddg" -> "https://duckduckgo.com/?q=$enc"
+            "bing" -> "https://www.bing.com/search?q=$enc"
+            "startpage" -> "https://www.startpage.com/do/search?query=$enc"
+            "brave" -> "https://search.brave.com/search?q=$enc"
+            else -> "https://www.google.com/search?q=$enc"
+        }
+    }
+
+    fun prettyUrl(url: String?): String {
+        if (url.isNullOrBlank()) return ""
+        if (isHomeUrl(url)) return Lang.t("হোম")
+        return try {
+            val h = Uri.parse(url).host ?: return url
+            if (h.startsWith("www.")) h.substring(4) else h
+        } catch (_: Exception) {
+            url
+        }
+    }
+
+    // ---- Search Suggestions ----
+
+    fun onAddressFocusChanged(focused: Boolean) {
+        _isUrlFocused.value = focused
+        if (focused) {
+            showBars()
+            val curUrl = activeHolder()?.url.orEmpty()
+            _addressText.value = if (isHomeUrl(curUrl)) "" else curUrl
+            updateSuggestions(_addressText.value)
+        } else {
+            _suggestions.value = emptyList()
+            val curUrl = activeHolder()?.url.orEmpty()
+            _addressText.value = if (isHomeUrl(curUrl)) "" else curUrl
+        }
+    }
+
+    fun showBars() {
+        scrollDeltaAccum = 0
+        if (!_topBarVisible.value) _topBarVisible.value = true
+        if (!_bottomBarVisible.value) _bottomBarVisible.value = true
+    }
+
+    private fun onWebScroll(view: WebView, deltaY: Int, scrollY: Int) {
+        if (view !== activeWebView()) return
+        val mode = _hideBarsMode.value
+        val curUrl = activeHolder()?.url
+        if (mode == HideBarsMode.NONE || isHomeUrl(curUrl) || _isUrlFocused.value || _findVisible.value || _isFullscreenBrowser.value) {
+            showBars()
+            return
+        }
+        if (scrollY <= 16 && deltaY <= 0) {
+            showBars()
+            return
+        }
+        if (kotlin.math.abs(deltaY) < 2) return
+        if ((deltaY > 0 && scrollDeltaAccum < 0) || (deltaY < 0 && scrollDeltaAccum > 0)) {
+            scrollDeltaAccum = 0
+        }
+        scrollDeltaAccum += deltaY
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastBarToggleAtMs < 240L) return
+
+        val hideThreshold = 72
+        val showThreshold = -42
+        if (scrollDeltaAccum > hideThreshold) {
+            scrollDeltaAccum = 0
+            var changed = false
+            if (mode == HideBarsMode.BOTH || mode == HideBarsMode.TOP_ONLY) {
+                if (_topBarVisible.value) {
+                    _topBarVisible.value = false
+                    changed = true
+                }
+            }
+            if (mode == HideBarsMode.BOTH || mode == HideBarsMode.BOTTOM_ONLY) {
+                if (_bottomBarVisible.value) {
+                    _bottomBarVisible.value = false
+                    changed = true
+                }
+            }
+            if (changed) lastBarToggleAtMs = now
+        } else if (scrollDeltaAccum < showThreshold) {
+            if (!_topBarVisible.value || !_bottomBarVisible.value) {
+                lastBarToggleAtMs = now
+            }
+            showBars()
+        }
+    }
+
+    fun onAddressChanged(q: String) {
+        _addressText.value = q
+        updateSuggestions(q)
+    }
+
+    private fun updateSuggestions(raw: String) {
+        val q = raw.trim()
+        if (!_isUrlFocused.value || q.isEmpty()) {
+            _suggestions.value = emptyList()
+            return
+        }
+        buildSuggestionList(q)
+        if (q.length >= 2 && "://" !in q && ' ' in q || q.length >= 2 && '.' !in q) {
+            suggestJob?.cancel()
+            suggestJob = viewModelScope.launch {
+                delay(220)
+                val remote = fetchRemoteSuggestions(q)
+                if (_isUrlFocused.value && _addressText.value.trim().equals(q, ignoreCase = true)) {
+                    suggestRemote = remote
+                    suggestRemoteQuery = q
+                    buildSuggestionList(q)
+                }
+            }
+        }
+    }
+
+    private fun buildSuggestionList(q: String) {
+        val lower = q.lowercase(Locale.US)
+        val out = mutableListOf<SuggestItem>()
+        if ('.' in q && ' ' !in q) {
+            val url = if (lower.startsWith("http")) q else "https://$q"
+            out.add(SuggestItem("public", url, null, url))
+        }
+        out.add(SuggestItem("search", q, null, q))
+
+        if (suggestRemoteQuery.equals(q, ignoreCase = true)) {
+            for (term in suggestRemote.take(4)) {
+                if (!term.equals(q, ignoreCase = true)) {
+                    out.add(SuggestItem("search", term, null, term))
+                }
+            }
+        }
+        for (b in _bookmarks.value) {
+            if (b.title.lowercase(Locale.US).contains(lower) || b.url.lowercase(Locale.US).contains(lower)) {
+                out.add(SuggestItem("star", b.title, prettyUrl(b.url), b.url))
+                if (out.size >= 8) break
+            }
+        }
+        for (h in _history.value) {
+            if (h.title.lowercase(Locale.US).contains(lower) || h.url.lowercase(Locale.US).contains(lower)) {
+                if (out.none { it.target == h.url }) {
+                    out.add(SuggestItem("history", h.title, prettyUrl(h.url), h.url))
+                }
+                if (out.size >= 9) break
+            }
+        }
+        _suggestions.value = out.take(8)
+    }
+
+    private suspend fun fetchRemoteSuggestions(q: String): List<String> = withContext(Dispatchers.IO) {
+        var cn: HttpURLConnection? = null
+        try {
+            val url = "https://suggestqueries.google.com/complete/search?client=firefox&q=${URLEncoder.encode(q, "UTF-8")}"
+            cn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 3500
+                readTimeout = 3500
+                setRequestProperty("User-Agent", "Mozilla/5.0")
+            }
+            if (cn.responseCode != 200) return@withContext emptyList()
+            val body = cn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val arr = JSONArray(body).optJSONArray(1) ?: return@withContext emptyList()
+            (0 until minOf(arr.length(), 6)).mapNotNull { arr.optString(it).takeIf { s -> s.isNotEmpty() } }
+        } catch (_: Exception) {
+            emptyList()
+        } finally {
+            cn?.disconnect()
+        }
+    }
+
+    // ---- Bookmarks / History / Sites / Session ----
+
+    private fun reloadPrefsLists() {
+        _bookmarks.value = loadPageList("bookmarks")
+        _history.value = loadPageList("history")
+        _sites.value = loadSitesList()
+    }
+
+    private fun loadPageList(key: String): List<PageRecord> {
+        val out = mutableListOf<PageRecord>()
+        try {
+            val arr = JSONArray(prefs.getString(key, "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(PageRecord(o.optString("t", ""), o.optString("u", "")))
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun savePageList(key: String, list: List<PageRecord>) {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(JSONObject().apply {
+                put("t", it.title)
+                put("u", it.url)
+            })
+        }
+        prefs.edit().putString(key, arr.toString()).apply()
+    }
+
+    private fun defaultSites(): List<SavedSite> = listOf(
+        SavedSite("Google", "https://www.google.com"),
+        SavedSite("Facebook", "https://m.facebook.com"),
+        SavedSite("Instagram", "https://www.instagram.com"),
+        SavedSite("Gmail", "https://mail.google.com"),
+        SavedSite("GitHub", "https://github.com"),
+        SavedSite("YouTube", "https://m.youtube.com"),
+        SavedSite("Stack Overflow", "https://stackoverflow.com"),
+        SavedSite("MDN", "https://developer.mozilla.org")
+    )
+
+    private fun loadSitesList(): List<SavedSite> {
+        if (prefs.getInt("sites_rev", 1) < SITES_REV) {
+            val old = loadRawSites()
+            val merged = if (prefs.contains("sites") && old.isEmpty()) {
+                mutableListOf()
+            } else {
+                defaultSites().toMutableList()
+            }
+            for (row in old) {
+                if (row.url in OLD_SITE_URLS) continue
+                if (merged.none { it.url == row.url }) merged.add(row)
+            }
+            saveSitesList(merged)
+            prefs.edit().putInt("sites_rev", SITES_REV).apply()
+            return merged
+        }
+        return loadRawSites()
+    }
+
+    private fun loadRawSites(): List<SavedSite> {
+        val out = mutableListOf<SavedSite>()
+        try {
+            val arr = JSONArray(prefs.getString("sites", "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                out.add(SavedSite(o.optString("n", ""), o.optString("u", "")))
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun saveSitesList(list: List<SavedSite>) {
+        val arr = JSONArray()
+        list.forEach {
+            arr.put(JSONObject().apply {
+                put("n", it.name)
+                put("u", it.url)
+            })
+        }
+        prefs.edit().putString("sites", arr.toString()).apply()
+        _sites.value = list
+        holders.forEach { h ->
+            if (isHomeUrl(h.url)) h.webView?.let { injectSites(it) }
+        }
+    }
+
+    fun toggleBookmark() {
+        val h = activeHolder() ?: return
+        val u = h.url
+        if (!isRealPage(u)) {
+            _toastEvents.tryEmit(Lang.t("এই পেজ বুকমার্ক করা যায় না"))
+            return
+        }
+        val cur = _bookmarks.value.toMutableList()
+        val idx = cur.indexOfFirst { it.url == u }
+        if (idx >= 0) {
+            cur.removeAt(idx)
+            _toastEvents.tryEmit(Lang.t("বুকমার্ক সরানো হয়েছে"))
+        } else {
+            cur.add(0, PageRecord(h.title.ifBlank { prettyUrl(u) }, u))
+            _toastEvents.tryEmit(Lang.t("বুকমার্ক সেভ হয়েছে"))
+        }
+        _bookmarks.value = cur
+        savePageList("bookmarks", cur)
+    }
+
+    fun removeBookmark(url: String) {
+        val next = _bookmarks.value.filterNot { it.url == url }
+        _bookmarks.value = next
+        savePageList("bookmarks", next)
+    }
+
+    private fun recordHistory(title: String, url: String) {
+        val next = _history.value.filterNot { it.url == url }.toMutableList()
+        next.add(0, PageRecord(title, url))
+        val trimmed = next.take(150)
+        _history.value = trimmed
+        savePageList("history", trimmed)
+    }
+
+    fun removeHistoryItem(url: String) {
+        val next = _history.value.filterNot { it.url == url }
+        _history.value = next
+        savePageList("history", next)
+    }
+
+    fun clearHistory() {
+        _history.value = emptyList()
+        savePageList("history", emptyList())
+    }
+
+    fun addCurrentToHome() {
+        val h = activeHolder() ?: return
+        val u = h.url
+        if (!isRealPage(u)) {
+            _toastEvents.tryEmit(Lang.t("এই পেজটা হোমে যোগ করা যায় না"))
+            return
+        }
+        val cur = _sites.value.toMutableList()
+        if (cur.any { it.url == u }) {
+            _toastEvents.tryEmit(Lang.t("সাইটটা আগেই হোমে আছে"))
+            return
+        }
+        var name = h.title.ifBlank { prettyUrl(u) }
+        if (name.length > 24) name = name.substring(0, 24).trim() + "…"
+        cur.add(SavedSite(name, u))
+        saveSitesList(cur)
+        _toastEvents.tryEmit(Lang.t("হোমে যোগ হয়েছে"))
+    }
+
+    fun openSiteEditor(forHomeAdd: Boolean, site: SavedSite? = null) {
+        _siteEditor.value = forHomeAdd to site
+    }
+
+    fun closeSiteEditor() {
+        _siteEditor.value = null
+    }
+
+    fun saveSiteFromEditor(oldUrl: String?, name: String, rawUrl: String) {
+        val u = rawUrl.trim().let {
+            if (it.startsWith("http://") || it.startsWith("https://")) it else "https://$it"
+        }
+        val n = name.trim().ifEmpty { prettyUrl(u) }
+        val cur = _sites.value.toMutableList()
+        if (oldUrl != null) {
+            val idx = cur.indexOfFirst { it.url == oldUrl }
+            if (idx >= 0) cur[idx] = SavedSite(n, u) else cur.add(SavedSite(n, u))
+        } else {
+            if (cur.none { it.url == u }) cur.add(SavedSite(n, u))
+        }
+        saveSitesList(cur)
+        _siteEditor.value = null
+    }
+
+    fun removeSite(url: String) {
+        val next = _sites.value.filterNot { it.url == url }
+        saveSitesList(next)
+        _toastEvents.tryEmit(Lang.t("হোম থেকে সরানো হয়েছে"))
+    }
+
+    fun saveSiteOrder(json: String) {
+        try {
+            val arr = JSONArray(json)
+            val have = _sites.value.toMutableList()
+            val out = mutableListOf<SavedSite>()
+            for (i in 0 until arr.length()) {
+                val u = arr.optString(i, "")
+                val idx = have.indexOfFirst { it.url == u }
+                if (idx >= 0) out.add(have.removeAt(idx))
+            }
+            out.addAll(have)
+            saveSitesList(out)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun saveSession() {
+        try {
+            val arr = JSONArray()
+            var activeUrlIdx = 0
+            var curIdx = 0
+            for (h in holders) {
+                if (h.isIncognito) continue
+                val u = if (isHomeUrl(h.url)) "home" else h.url
+                arr.put(JSONObject().apply {
+                    put("u", u)
+                    put("t", h.title)
+                })
+                if (h.id == _activeTabId.value) activeUrlIdx = curIdx
+                curIdx++
+            }
+            prefs.edit()
+                .putString("session_tabs", arr.toString())
+                .putInt("session_active", activeUrlIdx)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun restoreSessionOrOpenHome() {
+        if (!prefs.getBoolean("restore", true)) {
+            openTab(null, false)
+            return
+        }
+        try {
+            val raw = prefs.getString("session_tabs", null)
+            if (!raw.isNullOrEmpty()) {
+                val arr = JSONArray(raw)
+                val activeIdx = prefs.getInt("session_active", 0)
+                if (arr.length() > 0) {
+                    for (i in 0 until minOf(arr.length(), MAX_TABS)) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val u = o.optString("u", "home")
+                        val t = o.optString("t", "")
+                        val resolved = if (u == "home" || isHomeUrl(u)) homeUrl() else u
+                        holders.add(
+                            TabHolder(
+                                id = UUID.randomUUID().toString(),
+                                url = resolved,
+                                title = t.ifBlank { Lang.t("হোম") }
+                            )
+                        )
+                    }
+                    if (holders.isNotEmpty()) {
+                        val safeIdx = activeIdx.coerceIn(0, holders.lastIndex)
+                        _activeTabId.value = holders[safeIdx].id
+                        publishTabs()
+                        return
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        openTab(null, false)
+    }
+
+    // ---- Page & Tools ----
+
+    fun setOverlay(target: BrowserOverlay) {
+        if (target == BrowserOverlay.TABS && _overlay.value == BrowserOverlay.NONE) {
+            if (thumbCaptureInFlight) return
+            thumbCaptureInFlight = true
+            captureThumb {
+                thumbCaptureInFlight = false
+                _overlay.value = BrowserOverlay.TABS
+            }
+            return
+        }
+        if (target == BrowserOverlay.NETWORK_LOG) refreshNetworkLogs()
+        _overlay.value = target
+    }
+
+    fun toggleNightMode() {
+        val next = if (themeHex.isDark) ThemeMode.LIGHT else ThemeMode.DARK
+        prefs.edit().putString("theme", next).apply()
+        onSettingsUpdated()
+    }
+
+    fun toggleDesktopMode() {
+        _desktopMode.value = !_desktopMode.value
+        if (_desktopMode.value) {
+            _userAgentPreset.value = UserAgentPreset.DESKTOP
+        } else if (_userAgentPreset.value == UserAgentPreset.DESKTOP) {
+            _userAgentPreset.value = UserAgentPreset.MOBILE
+        }
+        activeWebView()?.let { wv ->
+            applyWebSettings(wv, activeHolder()?.url.orEmpty())
+            wv.reload()
+        }
+        _toastEvents.tryEmit(
+            if (_desktopMode.value) Lang.t("ডেস্কটপ মোড চালু") else Lang.t("মোবাইল মোড চালু")
+        )
+    }
+
+    fun toggleForceDark() {
+        _forceDark.value = !_forceDark.value
+        activeWebView()?.reload()
+    }
+
+    fun openFindInPage() {
+        _overlay.value = BrowserOverlay.NONE
+        _findVisible.value = true
+    }
+
+    fun updateFindQuery(q: String) {
+        _findQuery.value = q
+        if (q.isEmpty()) {
+            activeWebView()?.clearMatches()
+            _findMatchText.value = ""
+        } else {
+            activeWebView()?.findAllAsync(q)
+        }
+    }
+
+    fun stepFind(forward: Boolean) {
+        activeWebView()?.findNext(forward)
+    }
+
+    fun closeFind() {
+        _findVisible.value = false
+        _findQuery.value = ""
+        _findMatchText.value = ""
+        activeWebView()?.clearMatches()
+    }
+
+    fun printPage(activity: Activity?) {
+        val wv = activeWebView() ?: return
+        if (activity == null) return
+        try {
+            val pm = activity.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+            val jobName = (activeHolder()?.title ?: "Page").take(40)
+            pm.print(jobName, wv.createPrintDocumentAdapter(jobName), PrintAttributes.Builder().build())
+        } catch (_: Exception) {
+            _toastEvents.tryEmit(Lang.t("এই ফোনে প্রিন্ট চালু নেই"))
+        }
+    }
+
+    fun dismissDoneBanner() {
+        _doneBanner.value = null
+    }
+
+    fun dismissLinkSheet() {
+        _linkSheet.value = null
+    }
+
+    fun dismissMediaPicker() {
+        _mediaPicker.value = null
+    }
+
+    fun dismissVideoPlayerPicker() {
+        _videoPlayerPicker.value = null
+    }
+
+    fun dismissTubePicker() {
+        _tubePicker.value = null
+    }
+
+    fun dismissDownloadPicker() {
+        _downloadPicker.value = null
+    }
+
+    fun setTranslateSheet(visible: Boolean) {
+        _translateSheet.value = visible
+    }
+
+    fun setLangPickerSheet(visible: Boolean) {
+        _langPickerSheet.value = visible
+    }
+
+    fun dismissUpdatePrompt() {
+        _updatePrompt.value = null
+    }
+
+    fun dismissNetworkCheck() {
+        _networkCheckText.value = null
+    }
+
+    fun setAboutDialog(visible: Boolean) {
+        _aboutDialog.value = visible
+    }
+
+    fun setSiteSecurityVisible(visible: Boolean) {
+        _siteSecurityVisible.value = visible
+    }
+
+    fun toggleAdBlockPref() {
+        val next = !_adBlockEnabled.value
+        prefs.edit().putBoolean("adblock", next).apply()
+        _adBlockEnabled.value = next
+        activeWebView()?.reload()
+    }
+
+    fun toggleJsPref() {
+        val next = !_jsEnabled.value
+        prefs.edit().putBoolean("js", next).apply()
+        _jsEnabled.value = next
+        holders.forEach { it.webView?.let { wv -> applyWebSettings(wv) } }
+        activeWebView()?.reload()
+    }
+
+    fun toggleImagesPref() {
+        val next = !_imagesEnabled.value
+        prefs.edit().putBoolean("images", next).apply()
+        _imagesEnabled.value = next
+        holders.forEach { it.webView?.let { wv -> applyWebSettings(wv) } }
+        activeWebView()?.reload()
+    }
+
+    fun clearSiteCookies(url: String) {
+        val host = try { Uri.parse(url).host?.lowercase(Locale.US) } catch (_: Exception) { null }
+        if (host.isNullOrEmpty()) return
+        try {
+            val cm = CookieManager.getInstance()
+            val origins = listOf("https://$host", "http://$host", "https://.$host")
+            for (origin in origins) {
+                val raw = cm.getCookie(origin) ?: continue
+                raw.split(";").forEach { part ->
+                    val name = part.substringBefore("=").trim()
+                    if (name.isNotEmpty()) {
+                        cm.setCookie(origin, "$name=; Max-Age=0; path=/")
+                        cm.setCookie(origin, "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; domain=$host; path=/")
+                        cm.setCookie(origin, "$name=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; domain=.$host; path=/")
+                    }
+                }
+            }
+            cm.flush()
+            _toastEvents.tryEmit(Lang.t("সাইটের কুকি মোছা হয়েছে"))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun dismissPageQr() {
+        _pageQrUrl.value = null
+    }
+
+    fun dismissPageStats() {
+        _pageStats.value = null
+    }
+
+    fun runBrowserTool(tool: BrowserToolId, activity: Activity?) {
+        val tab = activeHolder()
+        val url = tab?.url.orEmpty()
+        val wv = tab?.webView
+        when (tool) {
+            BrowserToolId.READER_MODE -> openReaderMode()
+            BrowserToolId.PLAY_VIDEO -> playInPlayer()
+            BrowserToolId.PRINT_PAGE -> printPage(activity)
+            BrowserToolId.PAGE_QR -> {
+                if (!isRealPage(url)) {
+                    _toastEvents.tryEmit(Lang.t("এই পেজের লিংক নেই"))
+                    return
+                }
+                _pageQrUrl.value = url
+            }
+            BrowserToolId.COPY_CLEAN_URL -> {
+                if (!isRealPage(url)) {
+                    _toastEvents.tryEmit(Lang.t("এই পেজের লিংক নেই"))
+                    return
+                }
+                val clean = stripTrackingParams(url)
+                val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText("url", clean))
+                _toastEvents.tryEmit(Lang.t("ক্লিন লিংক কপি হয়েছে"))
+            }
+            BrowserToolId.FORCE_COPY -> {
+                if (wv == null || !isRealPage(url)) {
+                    _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
+                    return
+                }
+                val js = """
+                    (function(){
+                      try {
+                        var st = document.getElementById('cryndal-unlock-copy') || document.createElement('style');
+                        st.id = 'cryndal-unlock-copy';
+                        st.textContent = '*{user-select:text !important;-webkit-user-select:text !important;-webkit-touch-callout:default !important;}';
+                        (document.head || document.documentElement).appendChild(st);
+                        ['copy','cut','selectstart','contextmenu','mousedown'].forEach(function(ev){
+                          document['on'+ev] = null;
+                          if (document.body) document.body['on'+ev] = null;
+                          window.addEventListener(ev, function(e){ e.stopPropagation(); }, true);
+                        });
+                      } catch(e){}
+                    })();
+                """.trimIndent()
+                wv.evaluateJavascript(js, null)
+                _toastEvents.tryEmit(Lang.t("টেক্সট সিলেকশন চালু হয়েছে"))
+            }
+            BrowserToolId.PAGE_STATS -> inspectCurrentPage(wv, tab)
+            BrowserToolId.SCROLL_TOP -> {
+                showBars()
+                wv?.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'});", null)
+            }
+            BrowserToolId.SCROLL_BOTTOM -> {
+                wv?.evaluateJavascript(
+                    "window.scrollTo({top:Math.max(document.body.scrollHeight||0,document.documentElement.scrollHeight||0),behavior:'smooth'});",
+                    null
+                )
+            }
+            BrowserToolId.REOPEN_TAB -> reopenLastClosedTab()
+            BrowserToolId.AUTOFILL_LOGIN -> triggerManualAutofill(wv, url)
+            BrowserToolId.CLEAR_SITE_COOKIES -> {
+                if (!isRealPage(url)) {
+                    _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
+                    return
+                }
+                clearSiteCookies(url)
+            }
+            BrowserToolId.AUTO_SCROLL -> toggleAutoScroll()
+            BrowserToolId.EYE_CARE_FILTER -> toggleEyeCareFilter()
+            BrowserToolId.PAGE_SCREENSHOT -> capturePageScreenshot()
+            BrowserToolId.EXTRACT_LINKS -> extractPageLinks(wv, url)
+        }
+    }
+
+    // ---- Standout Browser Tools (Auto-Scroll, Eye-Care, Screenshot, Links) ----
+
+    fun toggleAutoScroll() {
+        if (_autoScroll.value.isActive) {
+            stopAutoScroll()
+            return
+        }
+        val tab = activeHolder()
+        if (tab?.webView == null || !isRealPage(tab.url)) {
+            _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
+            return
+        }
+        _autoScroll.value = AutoScrollState(isActive = true, isPaused = false, speedMultiplier = _autoScroll.value.speedMultiplier)
+        startAutoScrollLoop()
+    }
+
+    fun toggleAutoScrollPause() {
+        if (!_autoScroll.value.isActive) return
+        _autoScroll.update { it.copy(isPaused = !it.isPaused) }
+    }
+
+    fun setAutoScrollSpeed(speed: Float) {
+        _autoScroll.update { it.copy(speedMultiplier = speed) }
+    }
+
+    fun stopAutoScroll() {
+        autoScrollJob?.cancel()
+        autoScrollJob = null
+        if (_autoScroll.value.isActive) {
+            _autoScroll.value = _autoScroll.value.copy(isActive = false, isPaused = false)
+        }
+    }
+
+    private fun startAutoScrollLoop() {
+        autoScrollJob?.cancel()
+        autoScrollJob = viewModelScope.launch(Dispatchers.Main) {
+            var frac = 0f
+            var atBottomTicks = 0
+            while (_autoScroll.value.isActive) {
+                delay(16L)
+                val state = _autoScroll.value
+                if (state.isPaused || _overlay.value != BrowserOverlay.NONE) continue
+                val wv = activeWebView() ?: continue
+                if (!wv.canScrollVertically(1)) {
+                    atBottomTicks++
+                    if (atBottomTicks >= 30) {
+                        atBottomTicks = 0
+                        _autoScroll.update { it.copy(isPaused = true) }
+                    }
+                    continue
+                }
+                atBottomTicks = 0
+                frac += state.speedMultiplier * 1.85f
+                val step = frac.toInt()
+                if (step >= 1) {
+                    frac -= step
+                    wv.scrollBy(0, step)
+                }
+            }
+        }
+    }
+
+    fun toggleEyeCareFilter() {
+        val next = !_eyeCareEnabled.value
+        _eyeCareEnabled.value = next
+        prefs.edit().putBoolean("eye_care", next).apply()
+        _toastEvents.tryEmit(
+            if (next) Lang.t("আই-কেয়ার ফিল্টার চালু হয়েছে")
+            else Lang.t("আই-কেয়ার ফিল্টার বন্ধ হয়েছে")
+        )
+    }
+
+    fun dismissExtractedLinks() {
+        _extractedLinks.value = null
+    }
+
+    private fun extractPageLinks(wv: WebView?, url: String) {
+        if (wv == null || !isRealPage(url)) {
+            _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
+            return
+        }
+        val js = """
+            (function(){
+              try {
+                var anchors = document.querySelectorAll('a[href]');
+                var seen = {};
+                var out = [];
+                for (var i = 0; i < anchors.length; i++) {
+                  var a = anchors[i];
+                  var href = (a.href || '').trim();
+                  if (!href || (href.indexOf('http://') !== 0 && href.indexOf('https://') !== 0)) continue;
+                  if (seen[href]) continue;
+                  seen[href] = 1;
+                  var label = (a.innerText || a.getAttribute('aria-label') || a.title || '').replace(/\s+/g, ' ').trim();
+                  if (!label) label = href;
+                  out.push({t: label.slice(0, 120), u: href});
+                  if (out.length >= 250) break;
+                }
+                return JSON.stringify(out);
+              } catch(e) { return '[]'; }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            try {
+                val decoded = JSONTokener(raw).nextValue() as? String ?: "[]"
+                val arr = JSONArray(decoded)
+                val list = ArrayList<ExtractedLinkItem>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val linkUrl = o.optString("u", "")
+                    if (linkUrl.isEmpty()) continue
+                    list.add(
+                        ExtractedLinkItem(
+                            title = o.optString("t", "").ifBlank { prettyUrl(linkUrl) },
+                            url = linkUrl
+                        )
+                    )
+                }
+                if (list.isEmpty()) {
+                    _toastEvents.tryEmit(Lang.t("কোনো লিংক পাওয়া যায়নি"))
+                } else {
+                    _extractedLinks.value = list
+                }
+            } catch (_: Exception) {
+                _toastEvents.tryEmit(Lang.t("কোনো লিংক পাওয়া যায়নি"))
+            }
+        }
+    }
+
+    fun dismissPageScreenshot() {
+        _pageScreenshot.value = null
+    }
+
+    fun capturePageScreenshot() {
+        val h = activeHolder()
+        val w = h?.webView
+        if (h == null || w == null || !w.isAttachedToWindow || w.width <= 0 || w.height <= 0) {
+            _toastEvents.tryEmit(Lang.t("স্ক্রিনশট তোলা যায়নি"))
+            return
+        }
+        val title = h.title.ifBlank { prettyUrl(h.url) }
+        viewModelScope.launch(Dispatchers.Main) {
+            // Allow bottom sheet / menu overlay dismissal animation to finish cleanly
+            delay(220L)
+            val wv = activeHolder()?.webView ?: run {
+                _toastEvents.tryEmit(Lang.t("স্ক্রিনশট তোলা যায়নি"))
+                return@launch
+            }
+            if (!wv.isAttachedToWindow || wv.width <= 0 || wv.height <= 0) {
+                _toastEvents.tryEmit(Lang.t("স্ক্রিনশট তোলা যায়নি"))
+                return@launch
+            }
+            val scale = if (wv.width > 1080) 1080f / wv.width.toFloat() else 1f
+            val bw = (wv.width * scale).toInt().coerceAtLeast(1)
+            val bh = (wv.height * scale).toInt().coerceAtLeast(1)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val window = findActivity(wv.context)?.window
+                val loc = IntArray(2)
+                wv.getLocationInWindow(loc)
+                val rect = Rect(loc[0], loc[1], loc[0] + wv.width, loc[1] + wv.height)
+                val decor = window?.decorView
+                if (decor != null && decor.width > 0 && decor.height > 0) {
+                    rect.intersect(0, 0, decor.width, decor.height)
+                }
+                if (window != null && rect.width() > 0 && rect.height() > 0) {
+                    try {
+                        val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+                        val mainHandler = Handler(Looper.getMainLooper())
+                        PixelCopy.request(
+                            window,
+                            rect,
+                            bm,
+                            { result ->
+                                if (result == PixelCopy.SUCCESS) {
+                                    _pageScreenshot.value = title to bm
+                                } else {
+                                    bm.recycle()
+                                    val fallback = captureFallbackBitmap(wv, bw, bh, scale)
+                                    if (fallback != null) {
+                                        _pageScreenshot.value = title to fallback
+                                    } else {
+                                        _toastEvents.tryEmit(Lang.t("স্ক্রিনশট তোলা যায়নি"))
+                                    }
+                                }
+                            },
+                            mainHandler
+                        )
+                        return@launch
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            val fallback = captureFallbackBitmap(wv, bw, bh, scale)
+            if (fallback != null) {
+                _pageScreenshot.value = title to fallback
+            } else {
+                _toastEvents.tryEmit(Lang.t("স্ক্রিনশট তোলা যায়নি"))
+            }
+        }
+    }
+
+    private fun captureFallbackBitmap(wv: WebView, bw: Int, bh: Int, scale: Float): Bitmap? {
+        return try {
+            val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
+            val c = Canvas(bm)
+            c.scale(scale, scale)
+            wv.draw(c)
+            bm
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    fun saveScreenshotToGallery(bitmap: Bitmap) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val fileName = "Cryndal_${System.currentTimeMillis()}.png"
+            val saved = try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Cryndal")
+                        put(MediaStore.Images.Media.IS_PENDING, 1)
+                    }
+                    val resolver = appCtx.contentResolver
+                    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                        ?: return@launch _toastEvents.tryEmit(Lang.t("স্ক্রিনশট সেভ করা যায়নি")).let {}
+                    resolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                    }
+                    values.clear()
+                    values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    true
+                } else {
+                    @Suppress("DEPRECATION")
+                    val hasLegacyPerm = ContextCompat.checkSelfPermission(
+                        appCtx,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                    ) == PackageManager.PERMISSION_GRANTED
+                    @Suppress("DEPRECATION")
+                    val base = if (hasLegacyPerm) {
+                        Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
+                    } else {
+                        appCtx.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: appCtx.filesDir
+                    }
+                    val dir = File(base, "Cryndal").apply { mkdirs() }
+                    val file = File(dir, fileName)
+                    FileOutputStream(file).use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                    }
+                    if (hasLegacyPerm) {
+                        @Suppress("DEPRECATION")
+                        val values = ContentValues().apply {
+                            put(MediaStore.Images.Media.DATA, file.absolutePath)
+                            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                        }
+                        appCtx.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    }
+                    true
+                }
+            } catch (_: Exception) {
+                false
+            }
+            _toastEvents.tryEmit(
+                if (saved) Lang.t("স্ক্রিনশট গ্যালারিতে সেভ হয়েছে") else Lang.t("স্ক্রিনশট সেভ করা যায়নি")
+            )
+        }
+    }
+
+    fun shareScreenshot(context: Context, bitmap: Bitmap) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val fileName = "cryndal-shot-${System.currentTimeMillis()}.png"
+                val file = File(appCtx.cacheDir, fileName)
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+                }
+                withContext(Dispatchers.Main) {
+                    ApkProvider.shared = file
+                    val uri = Uri.parse("content://${ApkProvider.AUTHORITY}/$fileName")
+                    val i = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(Intent.createChooser(i, Lang.t("শেয়ার করুন")))
+                }
+            } catch (_: Exception) {
+                _toastEvents.tryEmit(Lang.t("শেয়ার করা যায়নি"))
+            }
+        }
+    }
+
+    private fun stripTrackingParams(rawUrl: String): String {
+        return try {
+            val uri = Uri.parse(rawUrl)
+            val names = uri.queryParameterNames
+            if (names.isEmpty()) return rawUrl
+            val trackers = setOf(
+                "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid",
+                "yclid", "mc_cid", "mc_eid", "igshid", "si", "ref_src", "spm"
+            )
+            val kept = names.filter { name ->
+                val low = name.lowercase(Locale.US)
+                !low.startsWith("utm_") && low !in trackers
+            }
+            if (kept.size == names.size) return rawUrl
+            val builder = uri.buildUpon().clearQuery()
+            for (k in kept) {
+                for (v in uri.getQueryParameters(k)) {
+                    builder.appendQueryParameter(k, v)
+                }
+            }
+            builder.build().toString()
+        } catch (_: Exception) {
+            rawUrl
+        }
+    }
+
+    private fun inspectCurrentPage(wv: WebView?, tab: TabHolder?) {
+        val url = tab?.url.orEmpty()
+        if (wv == null || !isRealPage(url)) {
+            _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
+            return
+        }
+        val js = """
+            (function(){
+              try {
+                var txt = (document.body && document.body.innerText) ? document.body.innerText.trim() : '';
+                var words = txt ? txt.split(/\s+/).filter(Boolean).length : 0;
+                return JSON.stringify({
+                  title: document.title || '',
+                  words: words,
+                  links: document.querySelectorAll('a[href]').length,
+                  images: document.querySelectorAll('img').length,
+                  scripts: document.querySelectorAll('script').length
+                });
+              } catch(e) { return ''; }
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            try {
+                val decoded = JSONTokener(raw).nextValue() as? String ?: ""
+                if (decoded.isBlank()) return@evaluateJavascript
+                val obj = JSONObject(decoded)
+                val words = obj.optInt("words", 0)
+                val mins = ((words + 199) / 200).coerceAtLeast(if (words > 0) 1 else 0)
+                _pageStats.value = PageStatsData(
+                    title = obj.optString("title", tab?.title.orEmpty()).ifBlank { url },
+                    url = url,
+                    words = words,
+                    readMinutes = mins,
+                    links = obj.optInt("links", 0),
+                    images = obj.optInt("images", 0),
+                    scripts = obj.optInt("scripts", 0),
+                    isHttps = url.startsWith("https://", ignoreCase = true)
+                )
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun triggerManualAutofill(wv: WebView?, url: String) {
+        val host = Creds.hostOf(url)
+        if (wv == null || !isRealPage(url) || host == null) {
+            _toastEvents.tryEmit(Lang.t("এই পেজে লগইন ফর্ম পাওয়া যায়নি"))
+            return
+        }
+        val entry = Creds.find(appCtx, host)
+        if (entry == null) {
+            _toastEvents.tryEmit(Lang.t("এই সাইটের সেভ করা পাসওয়ার্ড নেই"))
+            return
+        }
+        wv.evaluateJavascript(Autofill.fillScript(entry.user, entry.pass)) { res ->
+            when {
+                res?.contains("ok") == true -> _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড বসানো হয়েছে"))
+                res?.contains("user") == true -> _toastEvents.tryEmit(Lang.t("ইউজারনেম বসানো হয়েছে"))
+                else -> _toastEvents.tryEmit(Lang.t("এই পেজে লগইন ফর্ম পাওয়া যায়নি"))
+            }
+        }
+    }
+
+    fun openReaderMode() {
+        val wv = activeWebView()
+        val u = activeHolder()?.url
+        if (wv == null || !isRealPage(u)) {
+            _toastEvents.tryEmit(Lang.t("এই পেজ রিডার মোডে খোলা যায়নি"))
+            return
+        }
+        val js = """
+            (function(){
+              var root = document.querySelector('article') || document.querySelector('[role="main"]') || document.querySelector('main');
+              if (!root) {
+                var best = null, bestLen = 0;
+                var blocks = document.querySelectorAll('div, section');
+                for (var i = 0; i < blocks.length; i++) {
+                  var pCount = blocks[i].querySelectorAll('p').length;
+                  if (pCount < 2) continue;
+                  var len = (blocks[i].innerText || '').length;
+                  if (len > bestLen) { bestLen = len; best = blocks[i]; }
+                }
+                root = best || document.body;
+              }
+              var titleEl = document.querySelector('h1') || document.querySelector('meta[property="og:title"]');
+              var title = titleEl ? (titleEl.content || titleEl.innerText || '') : (document.title || '');
+              var authorEl = document.querySelector('meta[name="author"]') || document.querySelector('[rel="author"]') || document.querySelector('.author');
+              var byline = authorEl ? (authorEl.content || authorEl.innerText || '') : '';
+              var siteEl = document.querySelector('meta[property="og:site_name"]');
+              var siteName = siteEl ? (siteEl.content || '') : (location.hostname || '');
+              var nodes = root ? root.querySelectorAll('h2, h3, p, blockquote, li') : [];
+              var paras = [];
+              var seen = {};
+              for (var j = 0; j < nodes.length; j++) {
+                var n = nodes[j];
+                if (n.closest && n.closest('nav, header, footer, aside')) continue;
+                var txt = (n.innerText || '').replace(/\s+/g, ' ').trim();
+                var tag = n.tagName ? n.tagName.toLowerCase() : 'p';
+                var minLen = (tag === 'h2' || tag === 'h3') ? 8 : 35;
+                if (txt.length >= minLen && !seen[txt]) {
+                  seen[txt] = 1;
+                  paras.push((tag === 'h2' || tag === 'h3') ? ('## ' + txt) : txt);
+                }
+                if (paras.length >= 160) break;
+              }
+              return JSON.stringify({title: title.trim(), byline: byline.trim(), siteName: siteName.trim(), paragraphs: paras});
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            try {
+                if (raw.isNullOrEmpty() || raw == "null") {
+                    _toastEvents.tryEmit(Lang.t("এই পেজ রিডার মোডে খোলা যায়নি"))
+                    return@evaluateJavascript
+                }
+                val jsonStr = JSONArray("[$raw]").optString(0, "")
+                val obj = JSONObject(jsonStr)
+                val arr = obj.optJSONArray("paragraphs") ?: JSONArray()
+                val paras = mutableListOf<String>()
+                var words = 0
+                for (i in 0 until arr.length()) {
+                    val p = arr.optString(i, "").trim()
+                    if (p.isNotEmpty()) {
+                        paras.add(p)
+                        words += p.split(Regex("\\s+")).size
+                    }
+                }
+                if (paras.isEmpty()) {
+                    _toastEvents.tryEmit(Lang.t("এই পেজ রিডার মোডে খোলা যায়নি"))
+                    return@evaluateJavascript
+                }
+                val title = obj.optString("title", "").ifBlank { activeHolder()?.title.orEmpty().ifBlank { prettyUrl(u) } }
+                val byline = obj.optString("byline", "")
+                val siteName = obj.optString("siteName", "").ifBlank { prettyUrl(u) }
+                val mins = (words / 200).coerceAtLeast(1)
+                _readerData.value = ReaderData(
+                    url = u.orEmpty(),
+                    title = title,
+                    byline = byline,
+                    siteName = siteName,
+                    paragraphs = paras,
+                    minutes = mins
+                )
+                _overlay.value = BrowserOverlay.READER
+            } catch (_: Exception) {
+                _toastEvents.tryEmit(Lang.t("এই পেজ রিডার মোডে খোলা যায়নি"))
+            }
+        }
+    }
+
+    fun openPageSource() {
+        val wv = activeWebView()
+        val u = activeHolder()?.url
+        if (wv == null || !isRealPage(u)) {
+            _toastEvents.tryEmit(Lang.t("এই পেজের লিংক নেই"))
+            return
+        }
+        wv.evaluateJavascript("(function(){return document.documentElement?document.documentElement.outerHTML:'';})();") { raw ->
+            try {
+                val html = if (!raw.isNullOrEmpty() && raw != "null") {
+                    JSONArray("[$raw]").optString(0, "")
+                } else ""
+                val clipped = if (html.length > 100_000) {
+                    html.take(100_000) + "\n\n... (truncated at 100 KB)"
+                } else {
+                    html
+                }
+                _pageSourceText.value = u.orEmpty() to clipped
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun dismissPageSource() {
+        _pageSourceText.value = null
+    }
+
+    fun savePageOffline(context: Context) {
+        val wv = activeWebView()
+        val h = activeHolder()
+        if (wv == null || h == null || !isRealPage(h.url)) {
+            _toastEvents.tryEmit(Lang.t("পেজ অফলাইনে সেভ করা যায়নি"))
+            return
+        }
+        val pageUrl = h.url
+        val pageTitle = h.title.ifBlank { prettyUrl(pageUrl) }
+        val cleanTitle = pageTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        val fileName = (if (cleanTitle.isEmpty()) "page" else cleanTitle.take(50)) + ".mht"
+        val savedDir = File(appCtx.filesDir, "saved_pages").apply { mkdirs() }
+        val archiveFile = File(savedDir, "page_${System.currentTimeMillis()}.mht")
+        wv.saveWebArchive(archiveFile.absolutePath, false) { savedPath ->
+            if (savedPath == null) {
+                _toastEvents.tryEmit(Lang.t("পেজ অফলাইনে সেভ করা যায়নি"))
+                return@saveWebArchive
+            }
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val src = File(savedPath)
+                    if (!src.exists() || src.length() == 0L) {
+                        _toastEvents.tryEmit(Lang.t("পেজ অফলাইনে সেভ করা যায়নি"))
+                        return@launch
+                    }
+                    val size = src.length()
+                    val rec = SavedOfflinePage(
+                        id = UUID.randomUUID().toString(),
+                        title = pageTitle,
+                        url = pageUrl,
+                        fileName = fileName,
+                        filePath = src.absolutePath,
+                        sizeBytes = size,
+                        savedAt = System.currentTimeMillis()
+                    )
+                    val nextList = listOf(rec) + _savedPages.value
+                    saveSavedPages(nextList)
+                    val uri = Downloader.publishFile(appCtx, src, fileName, "multipart/related")
+                    PrefsStore.addDownloadRecord(appCtx, fileName, uri?.toString().orEmpty(), "multipart/related", size)
+                    withContext(Dispatchers.Main) {
+                        _toastEvents.tryEmit(Lang.t("পেজ অফলাইনে সেভ হয়েছে"))
+                        _doneBanner.value = DoneBannerData(fileName, uri?.toString().orEmpty(), "multipart/related")
+                    }
+                } catch (_: Exception) {
+                    _toastEvents.tryEmit(Lang.t("পেজ অফলাইনে সেভ করা যায়নি"))
+                }
+            }
+        }
+    }
+
+    // ---- Saved Pages, Fullscreen, User-Agent, Resource Sniffer, Network Log ----
+
+    fun openSavedPagesOverlay() {
+        _savedPages.value = loadSavedPages()
+        _overlay.value = BrowserOverlay.SAVED_PAGES
+    }
+
+    fun openSavedOfflinePage(page: SavedOfflinePage) {
+        val f = File(page.filePath)
+        if (!f.exists()) {
+            _toastEvents.tryEmit(Lang.t("ফাইলটা পাওয়া যায়নি"))
+            return
+        }
+        _overlay.value = BrowserOverlay.NONE
+        val wv = activeWebView() ?: return
+        wv.loadUrl(Uri.fromFile(f).toString())
+    }
+
+    fun deleteSavedOfflinePage(page: SavedOfflinePage) {
+        try {
+            File(page.filePath).delete()
+        } catch (_: Exception) {
+        }
+        saveSavedPages(_savedPages.value.filterNot { it.id == page.id })
+    }
+
+    fun shareSavedOfflinePage(context: Context, page: SavedOfflinePage) {
+        val f = File(page.filePath)
+        if (!f.exists()) {
+            shareCurrentPage(context, page.url)
+            return
+        }
+        try {
+            ApkProvider.shared = f
+            val uri = Uri.parse("content://${ApkProvider.AUTHORITY}/${page.fileName}")
+            val i = Intent(Intent.ACTION_SEND).apply {
+                type = "multipart/related"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(i, Lang.t("শেয়ার করুন")))
+        } catch (_: Exception) {
+            shareCurrentPage(context, page.url)
+        }
+    }
+
+    private fun loadSavedPages(): List<SavedOfflinePage> {
+        val out = mutableListOf<SavedOfflinePage>()
+        try {
+            val arr = JSONArray(prefs.getString("saved_pages_list", "[]") ?: "[]")
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val path = o.optString("p", "")
+                if (path.isEmpty() || !File(path).exists()) continue
+                out.add(
+                    SavedOfflinePage(
+                        id = o.optString("id", UUID.randomUUID().toString()),
+                        title = o.optString("t", "Page"),
+                        url = o.optString("u", ""),
+                        fileName = o.optString("fn", "page.mht"),
+                        filePath = path,
+                        sizeBytes = o.optLong("s", 0L),
+                        savedAt = o.optLong("ts", 0L)
+                    )
+                )
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun saveSavedPages(list: List<SavedOfflinePage>) {
+        val arr = JSONArray()
+        list.forEach { p ->
+            arr.put(JSONObject().apply {
+                put("id", p.id)
+                put("t", p.title)
+                put("u", p.url)
+                put("fn", p.fileName)
+                put("p", p.filePath)
+                put("s", p.sizeBytes)
+                put("ts", p.savedAt)
+            })
+        }
+        prefs.edit().putString("saved_pages_list", arr.toString()).apply()
+        _savedPages.value = list
+    }
+
+    fun toggleFullscreenBrowser() {
+        _isFullscreenBrowser.value = !_isFullscreenBrowser.value
+    }
+
+    fun exitFullscreenBrowser() {
+        _isFullscreenBrowser.value = false
+    }
+
+    fun setUserAgentDialog(visible: Boolean) {
+        _userAgentDialog.value = visible
+    }
+
+    fun applyUserAgent(preset: UserAgentPreset, customString: String? = null) {
+        _userAgentPreset.value = preset
+        _desktopMode.value = preset == UserAgentPreset.DESKTOP
+        if (preset == UserAgentPreset.CUSTOM && customString != null) {
+            _customUserAgent.value = customString.trim()
+            prefs.edit().putString("custom_ua", customString.trim()).apply()
+        }
+        prefs.edit().putString("ua_preset", preset.id).apply()
+        holders.forEach { h -> h.webView?.let { applyWebSettings(it, h.url) } }
+        activeWebView()?.reload()
+        _userAgentDialog.value = false
+    }
+
+    fun openResourceSniffer() {
+        val wv = activeWebView()
+        if (wv == null) {
+            _sniffedResources.value = emptyList()
+            _overlay.value = BrowserOverlay.RESOURCE_SNIFFER
+            return
+        }
+        val netItems = synchronized(tabNetworkLogs) {
+            tabNetworkLogs[_activeTabId.value]?.toList().orEmpty()
+        }
+        val js = """
+            (function(){
+              var out = [];
+              var seen = {};
+              function push(u, k, l) {
+                if (!u || seen[u] || u.indexOf('data:') === 0) return;
+                seen[u] = 1;
+                out.push({u: u, k: k, l: (l || '').slice(0, 60)});
+              }
+              var vids = document.querySelectorAll('video, video source');
+              for (var i = 0; i < vids.length; i++) push(vids[i].currentSrc || vids[i].src, 'video', 'Video');
+              var auds = document.querySelectorAll('audio, audio source');
+              for (var i = 0; i < auds.length; i++) push(auds[i].currentSrc || auds[i].src, 'audio', 'Audio');
+              var imgs = document.querySelectorAll('img');
+              for (var i = 0; i < imgs.length && out.length < 100; i++) push(imgs[i].currentSrc || imgs[i].src, 'image', imgs[i].alt || 'Image');
+              var scs = document.querySelectorAll('script[src]');
+              for (var i = 0; i < scs.length && out.length < 130; i++) push(scs[i].src, 'script', 'Script');
+              var links = document.querySelectorAll('a[href]');
+              for (var i = 0; i < links.length && out.length < 160; i++) {
+                var h = links[i].href || '';
+                if (/\.(pdf|zip|apk|mp4|mp3|webm|m4a|m3u8)(\?|$)/i.test(h)) {
+                  push(h, 'doc', links[i].innerText || 'File');
+                }
+              }
+              return JSON.stringify(out);
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            val merged = LinkedHashMap<String, SniffedResource>()
+            for (u in sniffedList(wv)) {
+                merged[u] = SniffedResource(u, classifyResourceKind(u), prettyUrl(u))
+            }
+            for (n in netItems) {
+                if (!n.blocked && n.url !in merged) {
+                    val kind = classifyResourceKind(n.url)
+                    if (kind != "other") {
+                        merged[n.url] = SniffedResource(n.url, kind, n.host.ifEmpty { prettyUrl(n.url) })
+                    }
+                }
+            }
+            try {
+                if (!raw.isNullOrEmpty() && raw != "null") {
+                    val jsonStr = JSONArray("[$raw]").optString(0, "[]")
+                    val arr = JSONArray(jsonStr)
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val u = o.optString("u", "")
+                        if (u.isNotEmpty() && u !in merged) {
+                            merged[u] = SniffedResource(
+                                url = u,
+                                kind = o.optString("k", "other"),
+                                label = o.optString("l", "").ifBlank { prettyUrl(u) }
+                            )
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            _sniffedResources.value = merged.values.toList()
+            _overlay.value = BrowserOverlay.RESOURCE_SNIFFER
+        }
+    }
+
+    private fun classifyResourceKind(url: String): String {
+        val p = url.lowercase(Locale.US).substringBefore('?').substringBefore('#')
+        return when {
+            p.endsWith(".mp4") || p.endsWith(".webm") || p.endsWith(".mkv") || p.endsWith(".m4v") || p.endsWith(".m3u8") || p.endsWith(".mpd") -> "video"
+            p.endsWith(".mp3") || p.endsWith(".m4a") || p.endsWith(".aac") || p.endsWith(".ogg") || p.endsWith(".wav") -> "audio"
+            p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".png") || p.endsWith(".webp") || p.endsWith(".gif") || p.endsWith(".svg") -> "image"
+            p.endsWith(".js") -> "script"
+            p.endsWith(".pdf") || p.endsWith(".zip") || p.endsWith(".apk") -> "doc"
+            else -> "other"
+        }
+    }
+
+    private fun recordNetworkLog(tabId: String, entry: NetworkLogEntry) {
+        val list = tabNetworkLogs.getOrPut(tabId) { Collections.synchronizedList(mutableListOf()) }
+        synchronized(list) {
+            list.add(0, entry)
+            while (list.size > 150) {
+                list.removeAt(list.lastIndex)
+            }
+        }
+        if (_overlay.value == BrowserOverlay.NETWORK_LOG && tabId == _activeTabId.value) {
+            viewModelScope.launch(Dispatchers.Main) { refreshNetworkLogs() }
+        }
+    }
+
+    fun refreshNetworkLogs() {
+        val list = tabNetworkLogs[_activeTabId.value]
+        _networkLogs.value = if (list == null) emptyList() else synchronized(list) { list.toList() }
+    }
+
+    fun clearNetworkLogs() {
+        tabNetworkLogs.remove(_activeTabId.value)
+        _networkLogs.value = emptyList()
+    }
+
+    // ---- Page 3 Features: QR, Add to Home Screen, Read Aloud, AI, Orientation, Mark as Ad, Text Size, Clear Data, Customize Menu ----
+
+    fun setQrScannerDialog(visible: Boolean) {
+        _qrScannerDialog.value = visible
+    }
+
+    fun handleQrResult(raw: String) {
+        val text = raw.trim()
+        if (text.isEmpty()) return
+        _qrScannerDialog.value = false
+        go(text)
+    }
+
+    fun setAddToHomeDialog(visible: Boolean) {
+        _addToHomeDialog.value = visible
+    }
+
+    fun pinToAndroidHomeScreen() {
+        _addToHomeDialog.value = false
+        val h = activeHolder()
+        val u = h?.url
+        if (u == null || !isRealPage(u)) {
+            _toastEvents.tryEmit(Lang.t("এই পেজটা হোমে যোগ করা যায় না"))
+            return
+        }
+        if (!ShortcutManagerCompat.isRequestPinShortcutSupported(appCtx)) {
+            addCurrentToHome()
+            return
+        }
+        val label = h.title.ifBlank { prettyUrl(u) }.take(28)
+        val launchIntent = Intent(appCtx, MainActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse(u)
+        }
+        val shortcut = ShortcutInfoCompat.Builder(appCtx, "web_${u.hashCode()}")
+            .setShortLabel(label)
+            .setLongLabel(label)
+            .setIcon(IconCompat.createWithResource(appCtx, R.mipmap.ic_launcher))
+            .setIntent(launchIntent)
+            .build()
+        val ok = ShortcutManagerCompat.requestPinShortcut(appCtx, shortcut, null)
+        _toastEvents.tryEmit(
+            if (ok) Lang.t("হোমে যোগ হয়েছে") else Lang.t("এই পেজটা হোমে যোগ করা যায় না")
+        )
+    }
+
+    fun startReadAloud() {
+        val wv = activeWebView()
+        val h = activeHolder()
+        if (wv == null || h == null || !isRealPage(h.url)) {
+            _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
+            return
+        }
+        val js = """
+            (function(){
+              var root = document.querySelector('article') || document.querySelector('main') || document.body;
+              if (!root) return '';
+              var clone = root.cloneNode(true);
+              var skip = clone.querySelectorAll('script,style,nav,footer,aside');
+              for (var i = 0; i < skip.length; i++) skip[i].remove();
+              return (document.title ? document.title + '. ' : '') + (clone.innerText || '');
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js) { raw ->
+            val text = try {
+                if (raw.isNullOrEmpty() || raw == "null") "" else JSONArray("[$raw]").optString(0, "")
+            } catch (_: Exception) {
+                ""
+            }.replace(Regex("\\s+"), " ").trim()
+            if (text.length < 10) {
+                _toastEvents.tryEmit(Lang.t("এই পেজে পড়ার মতো লেখা নেই"))
+                return@evaluateJavascript
+            }
+            val chunks = splitTtsChunks(text)
+            ttsChunks = chunks
+            ttsIndex = 0
+            _readAloud.value = ReadAloudState(
+                isActive = true,
+                isPaused = false,
+                title = h.title.ifBlank { prettyUrl(h.url) },
+                currentChunk = 1,
+                totalChunks = chunks.size,
+                speed = _readAloud.value.speed
+            )
+            ensureTtsAndSpeak()
+        }
+    }
+
+    private fun splitTtsChunks(text: String): List<String> {
+        val out = mutableListOf<String>()
+        var remaining = text
+        while (remaining.isNotEmpty() && out.size < 80) {
+            if (remaining.length <= 320) {
+                out.add(remaining)
+                break
+            }
+            var cut = remaining.lastIndexOf('.', 320)
+            if (cut < 120) cut = remaining.lastIndexOf(' ', 320)
+            if (cut < 80) cut = 320
+            out.add(remaining.substring(0, cut + 1).trim())
+            remaining = remaining.substring(cut + 1).trim()
+        }
+        return out
+    }
+
+    private fun ensureTtsAndSpeak() {
+        val current = tts
+        if (current == null) {
+            pendingTtsSpeak = true
+            tts = TextToSpeech(appCtx) { status ->
+                if (status == TextToSpeech.SUCCESS) {
+                    ttsReady = true
+                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {}
+                        override fun onDone(utteranceId: String?) {
+                            viewModelScope.launch(Dispatchers.Main) {
+                                if (!_readAloud.value.isActive || _readAloud.value.isPaused) return@launch
+                                if (ttsIndex + 1 < ttsChunks.size) {
+                                    ttsIndex++
+                                    speakCurrentChunk()
+                                } else {
+                                    stopReadAloud()
+                                }
+                            }
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            viewModelScope.launch(Dispatchers.Main) { stopReadAloud() }
+                        }
+                    })
+                    if (pendingTtsSpeak) {
+                        pendingTtsSpeak = false
+                        speakCurrentChunk()
+                    }
+                } else {
+                    viewModelScope.launch(Dispatchers.Main) {
+                        _toastEvents.tryEmit(Lang.t("স্পিচ ইঞ্জিন চালু করা যায়নি"))
+                        stopReadAloud()
+                    }
+                }
+            }
+        } else if (ttsReady) {
+            speakCurrentChunk()
+        } else {
+            pendingTtsSpeak = true
+        }
+    }
+
+    private fun speakCurrentChunk() {
+        val engine = tts ?: return
+        val chunk = ttsChunks.getOrNull(ttsIndex) ?: return
+        engine.setSpeechRate(_readAloud.value.speed)
+        _readAloud.update {
+            it.copy(isActive = true, isPaused = false, currentChunk = ttsIndex + 1, totalChunks = ttsChunks.size)
+        }
+        engine.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, "cryndal_tts_$ttsIndex")
+    }
+
+    fun toggleReadAloudPause() {
+        val st = _readAloud.value
+        if (!st.isActive) return
+        if (st.isPaused) {
+            _readAloud.update { it.copy(isPaused = false) }
+            speakCurrentChunk()
+        } else {
+            tts?.stop()
+            _readAloud.update { it.copy(isPaused = true) }
+        }
+    }
+
+    fun setReadAloudSpeed(speed: Float) {
+        _readAloud.update { it.copy(speed = speed) }
+        if (_readAloud.value.isActive && !_readAloud.value.isPaused) {
+            speakCurrentChunk()
+        }
+    }
+
+    fun stopReadAloud() {
+        pendingTtsSpeak = false
+        tts?.stop()
+        ttsChunks = emptyList()
+        ttsIndex = 0
+        _readAloud.update { ReadAloudState(speed = it.speed) }
+    }
+
+    private fun loadAiConfig(): AiConfigState {
+        val provider = CustomApiProvider.fromId(prefs.getString("ai_custom_provider", CustomApiProvider.OPENAI.id))
+        val apiKey = prefs.getString("ai_custom_key", "").orEmpty()
+            .ifBlank { prefs.getString("ai_key_${provider.id}", "").orEmpty() }
+        val modelId = prefs.getString("ai_custom_model", "").orEmpty()
+            .ifBlank { prefs.getString("ai_model_${provider.id}", "").orEmpty() }
+            .ifBlank { provider.defaultModel }
+        val baseUrl = prefs.getString("ai_custom_base_url", "").orEmpty()
+            .ifBlank { prefs.getString("ai_url_${provider.id}", "").orEmpty() }
+            .ifBlank { provider.defaultBaseUrl }
+        val thinking = AiThinkingLevel.fromId(prefs.getString("ai_thinking_level", AiThinkingLevel.MEDIUM.id))
+        return AiConfigState(
+            customProvider = provider,
+            customApiKey = apiKey,
+            customModelId = modelId,
+            customBaseUrl = baseUrl,
+            thinkingLevel = thinking
+        )
+    }
+
+    fun savedProviderCredentials(provider: CustomApiProvider): Triple<String, String, String> {
+        val current = _aiConfig.value
+        val key = prefs.getString("ai_key_${provider.id}", null)
+            ?: if (current.customProvider == provider) current.customApiKey else ""
+        val model = prefs.getString("ai_model_${provider.id}", null)
+            ?.ifBlank { null }
+            ?: if (current.customProvider == provider) current.customModelId else provider.defaultModel
+        val baseUrl = prefs.getString("ai_url_${provider.id}", null)
+            ?.ifBlank { null }
+            ?: if (current.customProvider == provider) current.customBaseUrl else provider.defaultBaseUrl
+        return Triple(key, model, baseUrl)
+    }
+
+    fun selectAiModel(modelId: String) {
+        val cleanModel = modelId.trim()
+        if (cleanModel.isEmpty()) return
+        val provider = _aiConfig.value.customProvider
+        _aiConfig.update { it.copy(customModelId = cleanModel) }
+        prefs.edit()
+            .putString("ai_custom_model", cleanModel)
+            .putString("ai_model_${provider.id}", cleanModel)
+            .apply()
+    }
+
+    fun setAiThinkingLevel(level: AiThinkingLevel) {
+        _aiConfig.update { it.copy(thinkingLevel = level) }
+        prefs.edit().putString("ai_thinking_level", level.id).apply()
+    }
+
+    fun setAiIncludePageContext(include: Boolean) {
+        _aiIncludePageContext.value = include
+    }
+
+    fun saveCustomApiConfig(
+        provider: CustomApiProvider,
+        apiKey: String,
+        modelId: String,
+        baseUrl: String
+    ) {
+        val cleanKey = apiKey.trim()
+        val cleanModel = modelId.trim().ifEmpty { provider.defaultModel }
+        val cleanBaseUrl = baseUrl.trim().ifEmpty { provider.defaultBaseUrl }
+        val updated = _aiConfig.value.copy(
+            customProvider = provider,
+            customApiKey = cleanKey,
+            customModelId = cleanModel,
+            customBaseUrl = cleanBaseUrl
+        )
+        _aiConfig.value = updated
+        prefs.edit()
+            .putString("ai_custom_provider", provider.id)
+            .putString("ai_custom_key", cleanKey)
+            .putString("ai_custom_model", cleanModel)
+            .putString("ai_custom_base_url", cleanBaseUrl)
+            .putString("ai_key_${provider.id}", cleanKey)
+            .putString("ai_model_${provider.id}", cleanModel)
+            .putString("ai_url_${provider.id}", cleanBaseUrl)
+            .apply()
+        _toastEvents.tryEmit(Lang.t("সেভ হয়েছে"))
+        refreshAiModels(updated)
+    }
+
+    fun openFreeApiProviderPage(provider: CustomApiProvider) {
+        val (savedKey, savedModel, savedUrl) = savedProviderCredentials(provider)
+        val cleanModel = savedModel.trim().ifEmpty { provider.defaultModel }
+        val cleanUrl = savedUrl.trim().ifEmpty { provider.defaultBaseUrl }
+        val updated = _aiConfig.value.copy(
+            customProvider = provider,
+            customApiKey = savedKey,
+            customModelId = cleanModel,
+            customBaseUrl = cleanUrl
+        )
+        _aiConfig.value = updated
+        prefs.edit()
+            .putString("ai_custom_provider", provider.id)
+            .putString("ai_custom_key", savedKey)
+            .putString("ai_custom_model", cleanModel)
+            .putString("ai_custom_base_url", cleanUrl)
+            .apply()
+        _aiAvailableModels.value = provider.quickModels
+        _aiModelsStatus.value = null
+
+        val targetUrl = provider.freeApiKeyUrl
+        if (targetUrl.isNotBlank()) {
+            _overlay.value = BrowserOverlay.NONE
+            if (isHomeUrl(activeHolder()?.url)) {
+                go(targetUrl)
+            } else {
+                openTab(targetUrl, incognito = false)
+            }
+        }
+    }
+
+    fun refreshAiModels(overrideConfig: AiConfigState? = null) {
+        val cfg = overrideConfig ?: _aiConfig.value
+        viewModelScope.launch {
+            _aiModelsLoading.value = true
+            _aiModelsStatus.value = null
+            val res = aiRepository.fetchAvailableModels(cfg)
+            _aiAvailableModels.value = res.models.ifEmpty { cfg.customProvider.quickModels }
+            _aiModelsStatus.value = res.errorMessage
+            _aiModelsLoading.value = false
+        }
+    }
+
+    fun addAiAttachments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val prepared = uris.mapNotNull { uri ->
+                AiAttachmentHelper.prepareAttachment(appCtx, uri)
+            }
+            if (prepared.isNotEmpty()) {
+                _aiAttachments.update { existing ->
+                    (existing + prepared).distinctBy { it.uriString }.take(5)
+                }
+            } else {
+                _toastEvents.tryEmit(Lang.t("ফাইলটি পড়া যায়নি"))
+            }
+        }
+    }
+
+    fun removeAiAttachment(id: String) {
+        _aiAttachments.update { list -> list.filterNot { it.id == id } }
+    }
+
+    fun openAiAssistant() {
+        _overlay.value = BrowserOverlay.AI_ASSISTANT
+        val cfg = _aiConfig.value
+        if (cfg.customApiKey.isNotBlank() ||
+            !cfg.customProvider.requiresApiKey ||
+            cfg.customProvider == CustomApiProvider.OPENROUTER ||
+            cfg.customProvider == CustomApiProvider.KILO_GATEWAY
+        ) {
+            refreshAiModels(cfg)
+        } else {
+            _aiAvailableModels.value = cfg.customProvider.quickModels
+        }
+    }
+
+    fun sendAiPrompt(prompt: String) {
+        val rawPrompt = prompt.trim()
+        val attachments = _aiAttachments.value
+        if ((rawPrompt.isEmpty() && attachments.isEmpty()) || _aiLoading.value) return
+        val q = rawPrompt.ifEmpty { Lang.t("এই সংযুক্ত ফাইল বা ছবিটি বিশ্লেষণ করো") }
+
+        val cfg = _aiConfig.value
+        if (cfg.customProvider.requiresApiKey && cfg.customApiKey.isBlank()) {
+            updateActiveAiChatMessages {
+                it + AiMessage(isUser = true, text = q, attachmentNames = attachments.map { a -> a.displayName }) + AiMessage(
+                    isUser = false,
+                    text = Lang.t("API কী দিয়ে মডেল চালাতে উপরে আপনার Provider ও API Key দিন।"),
+                    isError = true
+                )
+            }
+            return
+        }
+
+        val priorHistory = _aiMessages.value
+        val userMsg = AiMessage(
+            isUser = true,
+            text = q,
+            attachmentNames = attachments.map { it.displayName }
+        )
+        updateActiveAiChatMessages { it + userMsg }
+        _aiAttachments.value = emptyList()
+        _aiStreamingText.value = ""
+        _aiLoading.value = true
+
+        val wv = activeWebView()
+        val h = activeHolder()
+        val title = h?.title.orEmpty()
+        val url = h?.url.orEmpty()
+        val includePage = _aiIncludePageContext.value
+
+        val extractAndRun: (String) -> Unit = { pageText ->
+            viewModelScope.launch {
+                try {
+                    val reply = aiRepository.askPageAssistant(
+                        config = cfg,
+                        title = title,
+                        url = url,
+                        pageText = pageText,
+                        history = priorHistory,
+                        prompt = q,
+                        attachments = attachments,
+                        includePageContext = includePage,
+                        onStreamChunk = { partial ->
+                            _aiStreamingText.value = partial
+                        }
+                    )
+                    updateActiveAiChatMessages {
+                        it + AiMessage(
+                            isUser = false,
+                            text = reply.text,
+                            modelLabel = reply.modelLabel,
+                            thinkingText = reply.thinkingText
+                        )
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    Log.e("CryndalAi", "AI request timed out", e)
+                    updateActiveAiChatMessages {
+                        it + AiMessage(
+                            isUser = false,
+                            text = Lang.t("সময় শেষ হয়ে গেছে, আবার চেষ্টা করুন।"),
+                            isError = true
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("CryndalAi", "AI request failed", e)
+                    updateActiveAiChatMessages {
+                        it + AiMessage(
+                            isUser = false,
+                            text = e.localizedMessage ?: Lang.t("এআই উত্তর পাওয়া যায়নি"),
+                            isError = true
+                        )
+                    }
+                } finally {
+                    _aiStreamingText.value = ""
+                    _aiLoading.value = false
+                }
+            }
+        }
+
+        if (includePage && wv != null && isRealPage(url)) {
+            wv.evaluateJavascript("(function(){return document.body?(document.body.innerText||'').slice(0,6500):'';})();") { raw ->
+                val txt = try {
+                    if (raw.isNullOrEmpty() || raw == "null") "" else JSONArray("[$raw]").optString(0, "")
+                } catch (_: Exception) {
+                    ""
+                }
+                extractAndRun(txt)
+            }
+        } else {
+            extractAndRun("")
+        }
+    }
+
+    fun clearAiMessages() {
+        updateActiveAiChatMessages { emptyList() }
+        _aiStreamingText.value = ""
+    }
+
+    fun startNewAiChat() {
+        if (_aiLoading.value) return
+        val existingEmpty = _aiChatSessions.value.firstOrNull { it.messages.isEmpty() }
+        if (existingEmpty != null) {
+            _activeAiChatId.value = existingEmpty.id
+            _aiMessages.value = emptyList()
+            _aiAttachments.value = emptyList()
+            _aiStreamingText.value = ""
+            prefs.edit().putString("ai_active_chat_id", existingEmpty.id).apply()
+            return
+        }
+        val fresh = AiChatSession()
+        _aiChatSessions.update { current ->
+            listOf(fresh) + current.filter { it.messages.isNotEmpty() }.take(39)
+        }
+        _activeAiChatId.value = fresh.id
+        _aiMessages.value = emptyList()
+        _aiAttachments.value = emptyList()
+        _aiStreamingText.value = ""
+        persistAiChatSessions()
+    }
+
+    fun selectAiChat(sessionId: String) {
+        if (_aiLoading.value) return
+        val target = _aiChatSessions.value.firstOrNull { it.id == sessionId } ?: return
+        _activeAiChatId.value = target.id
+        _aiMessages.value = target.messages
+        _aiAttachments.value = emptyList()
+        _aiStreamingText.value = ""
+        prefs.edit().putString("ai_active_chat_id", target.id).apply()
+    }
+
+    fun deleteAiChat(sessionId: String) {
+        if (_aiLoading.value && _activeAiChatId.value == sessionId) return
+        val remaining = _aiChatSessions.value.filterNot { it.id == sessionId }
+        val updatedList = remaining.ifEmpty { listOf(AiChatSession()) }
+        _aiChatSessions.value = updatedList
+        if (_activeAiChatId.value == sessionId || updatedList.none { it.id == _activeAiChatId.value }) {
+            val next = updatedList.first()
+            _activeAiChatId.value = next.id
+            _aiMessages.value = next.messages
+            _aiAttachments.value = emptyList()
+            _aiStreamingText.value = ""
+        }
+        persistAiChatSessions()
+    }
+
+    private fun updateActiveAiChatMessages(transform: (List<AiMessage>) -> List<AiMessage>) {
+        val currentId = _activeAiChatId.value.ifBlank { UUID.randomUUID().toString() }
+        val nextMsgs = transform(_aiMessages.value)
+        _aiMessages.value = nextMsgs
+        val now = System.currentTimeMillis()
+        _aiChatSessions.update { list ->
+            val existing = list.firstOrNull { it.id == currentId }
+            val derivedTitle = existing?.title?.takeIf { it.isNotBlank() && nextMsgs.isNotEmpty() }
+                ?: nextMsgs.firstOrNull { it.isUser }?.text
+                    ?.replace('\n', ' ')
+                    ?.trim()
+                    ?.take(46)
+                    .orEmpty()
+            val updatedSession = AiChatSession(
+                id = currentId,
+                title = derivedTitle,
+                updatedAt = now,
+                messages = nextMsgs
+            )
+            val others = list.filterNot { it.id == currentId }
+            (listOf(updatedSession) + others)
+                .sortedByDescending { it.updatedAt }
+                .take(40)
+        }
+        _activeAiChatId.value = currentId
+        persistAiChatSessions()
+    }
+
+    private fun loadAiChatSessions() {
+        val raw = prefs.getString("ai_chat_sessions_v1", null)
+        val loaded = mutableListOf<AiChatSession>()
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
+                    val title = obj.optString("title", "")
+                    val updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                    val msgArr = obj.optJSONArray("messages") ?: JSONArray()
+                    val msgs = mutableListOf<AiMessage>()
+                    for (j in 0 until msgArr.length()) {
+                        val m = msgArr.optJSONObject(j) ?: continue
+                        val attArr = m.optJSONArray("attachments")
+                        val atts = mutableListOf<String>()
+                        if (attArr != null) {
+                            for (k in 0 until attArr.length()) {
+                                val s = attArr.optString(k)
+                                if (s.isNotBlank()) atts.add(s)
+                            }
+                        }
+                        msgs.add(
+                            AiMessage(
+                                id = m.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                isUser = m.optBoolean("isUser", false),
+                                text = m.optString("text", ""),
+                                modelLabel = m.optString("modelLabel", ""),
+                                thinkingText = m.optString("thinkingText", ""),
+                                attachmentNames = atts,
+                                isError = m.optBoolean("isError", false)
+                            )
+                        )
+                    }
+                    loaded.add(AiChatSession(id = id, title = title, updatedAt = updatedAt, messages = msgs))
+                }
+            } catch (_: Exception) {
+                loaded.clear()
+            }
+        }
+        val finalSessions = if (loaded.isEmpty()) listOf(AiChatSession()) else loaded
+        val savedActiveId = prefs.getString("ai_active_chat_id", null)
+        val activeSession = finalSessions.firstOrNull { it.id == savedActiveId } ?: finalSessions.first()
+        _aiChatSessions.value = finalSessions
+        _activeAiChatId.value = activeSession.id
+        _aiMessages.value = activeSession.messages
+    }
+
+    private fun persistAiChatSessions() {
+        try {
+            val arr = JSONArray()
+            _aiChatSessions.value.take(40).forEach { session ->
+                if (session.messages.isEmpty() && session.id != _activeAiChatId.value) return@forEach
+                val msgArr = JSONArray()
+                session.messages.takeLast(80).forEach { msg ->
+                    val attArr = JSONArray()
+                    msg.attachmentNames.forEach { attArr.put(it) }
+                    msgArr.put(
+                        JSONObject()
+                            .put("id", msg.id)
+                            .put("isUser", msg.isUser)
+                            .put("text", msg.text)
+                            .put("modelLabel", msg.modelLabel)
+                            .put("thinkingText", msg.thinkingText)
+                            .put("attachments", attArr)
+                            .put("isError", msg.isError)
+                    )
+                }
+                arr.put(
+                    JSONObject()
+                        .put("id", session.id)
+                        .put("title", session.title)
+                        .put("updatedAt", session.updatedAt)
+                        .put("messages", msgArr)
+                )
+            }
+            prefs.edit()
+                .putString("ai_chat_sessions_v1", arr.toString())
+                .putString("ai_active_chat_id", _activeAiChatId.value)
+                .apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setOrientationDialog(visible: Boolean) {
+        _orientationDialog.value = visible
+    }
+
+    fun setOrientationMode(mode: OrientationMode) {
+        _orientationMode.value = mode
+        prefs.edit().putString("orientation", mode.id).apply()
+        _orientationDialog.value = false
+    }
+
+    fun startMarkAsAd() {
+        val wv = activeWebView()
+        val u = activeHolder()?.url
+        if (wv == null || !isRealPage(u)) {
+            _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
+            return
+        }
+        _markAdActive.value = true
+        _pendingAdRule.value = null
+        val js = """
+            (function(){
+              if (window.__bbAdClick) document.removeEventListener('click', window.__bbAdClick, true);
+              window.__bbAdClick = function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+                var el = e.target;
+                if (!el || el === document.body || el === document.documentElement) return;
+                var prevOutline = el.style.outline;
+                el.style.outline = '2px dashed #e11d48';
+                setTimeout(function(){ if (el) el.style.outline = prevOutline; }, 1200);
+                var sel = '';
+                if (el.id && /^[A-Za-z_][\w-]*$/.test(el.id)) {
+                  sel = '#' + el.id;
+                } else {
+                  var tag = (el.tagName || 'div').toLowerCase();
+                  var cls = '';
+                  if (el.className && typeof el.className === 'string') {
+                    var parts = el.className.trim().split(/\s+/).filter(function(c){ return /^[A-Za-z_][\w-]*$/.test(c); }).slice(0, 2);
+                    if (parts.length) cls = '.' + parts.join('.');
+                  }
+                  sel = tag + cls;
+                  if (sel === tag && el.parentElement) {
+                    var pt = (el.parentElement.tagName || 'div').toLowerCase();
+                    sel = pt + ' > ' + tag;
+                  }
+                }
+                if (window.BBAdMark) window.BBAdMark.onPicked(sel);
+              };
+              document.addEventListener('click', window.__bbAdClick, true);
+            })();
+        """.trimIndent()
+        wv.evaluateJavascript(js, null)
+    }
+
+    fun stopMarkAsAd() {
+        _markAdActive.value = false
+        _pendingAdRule.value = null
+        activeWebView()?.evaluateJavascript(
+            "if(window.__bbAdClick){document.removeEventListener('click',window.__bbAdClick,true);window.__bbAdClick=null;}",
+            null
+        )
+    }
+
+    fun confirmPendingAdRule() {
+        val rule = _pendingAdRule.value ?: return
+        val key = "ad_rules_${rule.host}"
+        val arr = try { JSONArray(prefs.getString(key, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
+        var exists = false
+        for (i in 0 until arr.length()) {
+            if (arr.optString(i) == rule.selector) {
+                exists = true
+                break
+            }
+        }
+        if (!exists) arr.put(rule.selector)
+        prefs.edit().putString(key, arr.toString()).apply()
+        activeWebView()?.let { wv ->
+            val escaped = JSONObject.quote(rule.selector)
+            wv.evaluateJavascript(
+                "(function(){var s=document.createElement('style');s.textContent=$escaped+'{display:none!important}';document.head.appendChild(s);})();",
+                null
+            )
+        }
+        stopMarkAsAd()
+        _toastEvents.tryEmit(Lang.t("বিজ্ঞাপন নিয়ম সেভ হয়েছে"))
+    }
+
+    private fun injectCustomAdRules(view: WebView, url: String) {
+        val host = try { Uri.parse(url).host?.lowercase(Locale.US) } catch (_: Exception) { null } ?: return
+        val raw = prefs.getString("ad_rules_$host", null) ?: return
+        try {
+            val arr = JSONArray(raw)
+            if (arr.length() == 0) return
+            val selectors = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
+            if (selectors.isEmpty()) return
+            val css = selectors.joinToString(",") + "{display:none!important}"
+            val quoted = JSONObject.quote(css)
+            view.evaluateJavascript(
+                "(function(){var s=document.createElement('style');s.textContent=$quoted;document.head.appendChild(s);})();",
+                null
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    fun setTextSizeDialog(visible: Boolean) {
+        _textSizeDialog.value = visible
+    }
+
+    fun setTextZoom(percent: Int) {
+        val clamped = percent.coerceIn(50, 200)
+        _textZoom.value = clamped
+        prefs.edit().putInt("zoom", clamped).apply()
+        holders.forEach { h ->
+            h.webView?.settings?.textZoom = clamped
+        }
+    }
+
+    fun setClearDataDialog(visible: Boolean) {
+        _clearDataDialog.value = visible
+    }
+
+    fun clearSelectedData(
+        history: Boolean,
+        cookiesAndCache: Boolean,
+        bookmarks: Boolean,
+        savedPages: Boolean,
+        customAdRules: Boolean
+    ) {
+        if (history) clearHistory()
+        if (bookmarks) {
+            _bookmarks.value = emptyList()
+            savePageList("bookmarks", emptyList())
+        }
+        if (cookiesAndCache) {
+            try {
+                CookieManager.getInstance().removeAllCookies(null)
+                CookieManager.getInstance().flush()
+                WebStorage.getInstance().deleteAllData()
+                activeWebView()?.clearCache(true)
+            } catch (_: Exception) {
+            }
+        }
+        if (savedPages) {
+            _savedPages.value.forEach { try { File(it.filePath).delete() } catch (_: Exception) {} }
+            saveSavedPages(emptyList())
+        }
+        if (customAdRules) {
+            val edit = prefs.edit()
+            prefs.all.keys.filter { it.startsWith("ad_rules_") }.forEach { edit.remove(it) }
+            edit.apply()
+        }
+        _clearDataDialog.value = false
+        _toastEvents.tryEmit(Lang.t("মুছে ফেলা হয়েছে"))
+    }
+
+    fun setCustomizeMenuDialog(visible: Boolean) {
+        _customizeMenuDialog.value = visible
+    }
+
+    private fun loadMenuConfig(): List<MenuConfigItem> {
+        val defaults = MenuActionId.entries.map { MenuConfigItem(it, true) }
+        val rawV2 = prefs.getString("menu_config_v2", null)
+        if (rawV2 != null) {
+            return parseMenuConfig(rawV2, defaults)
+        }
+        val rawV1 = prefs.getString("menu_config_v1", null) ?: return defaults
+        // Promote AI_ASSISTANT to the very front on migration so existing users see it on Page 1.
+        val migrated = parseMenuConfig(rawV1, defaults)
+            .filter { it.id != MenuActionId.AI_ASSISTANT }
+            .toMutableList()
+        val aiItem = parseMenuConfig(rawV1, defaults)
+            .firstOrNull { it.id == MenuActionId.AI_ASSISTANT }
+            ?: MenuConfigItem(MenuActionId.AI_ASSISTANT, true)
+        migrated.add(0, aiItem.copy(visible = true))
+        saveMenuConfig(migrated)
+        return migrated
+    }
+
+    private fun parseMenuConfig(raw: String, defaults: List<MenuConfigItem>): List<MenuConfigItem> {
+        return try {
+            val arr = JSONArray(raw)
+            val out = mutableListOf<MenuConfigItem>()
+            val seen = HashSet<MenuActionId>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = MenuActionId.entries.firstOrNull { it.name == o.optString("id") } ?: continue
+                if (seen.add(id)) {
+                    out.add(MenuConfigItem(id, o.optBoolean("v", true)))
+                }
+            }
+            defaults.forEach { d -> if (d.id !in seen) out.add(d) }
+            out
+        } catch (_: Exception) {
+            defaults
+        }
+    }
+
+    fun saveMenuConfig(items: List<MenuConfigItem>) {
+        val arr = JSONArray()
+        items.forEach {
+            arr.put(JSONObject().apply {
+                put("id", it.id.name)
+                put("v", it.visible)
+            })
+        }
+        prefs.edit().putString("menu_config_v2", arr.toString()).apply()
+        _menuItems.value = items
+    }
+
+    fun resetMenuConfig() {
+        prefs.edit().remove("menu_config_v2").remove("menu_config_v1").apply()
+        _menuItems.value = MenuActionId.entries.map { MenuConfigItem(it, true) }
+    }
+
+    // ---- Autofill & Vault ----
+
+    private fun checkAutofillOnPage(web: WebView, url: String) {
+        val host = Creds.hostOf(url) ?: return
+        if (host == lastAutoHost) return
+        val entry = Creds.find(appCtx, host) ?: return
+        web.evaluateJavascript(Autofill.loginQuery()) { res ->
+            if (res?.contains("1") == true) {
+                lastAutoHost = host
+                _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass)
+            }
+        }
+    }
+
+    fun applyAutofill(prompt: AutofillPrompt) {
+        val wv = activeWebView() ?: return
+        wv.evaluateJavascript(Autofill.fillScript(prompt.user, prompt.pass)) { res ->
+            if (res?.contains("ok") == true) {
+                _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড বসানো হয়েছে"))
+            } else if (res?.contains("user") == true) {
+                _toastEvents.tryEmit(Lang.t("ইউজারনেম বসানো হয়েছে"))
+            }
+        }
+        _autofillPrompt.value = null
+    }
+
+    fun dismissAutofill() {
+        _autofillPrompt.value = null
+    }
+
+    fun resolveSaveCredPrompt(save: Boolean) {
+        val p = _saveCredPrompt.value ?: return
+        _saveCredPrompt.value = null
+        if (save) {
+            Creds.save(appCtx, p.host, p.user, p.pass)
+            _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড সেভ হয়েছে"))
+        }
+    }
+
+    // ---- Media, YouTube & Downloads ----
+
+    fun requestDownloadMedia() {
+        val wv = activeWebView() ?: return
+        val holderUrl = activeHolder()?.url.orEmpty()
+        val liveUrl = wv.url.orEmpty()
+        if (Tube.isYouTube(holderUrl) || Tube.isYouTube(liveUrl)) {
+            startYouTubeDownload(liveUrl.ifEmpty { holderUrl })
+            return
+        }
+        _toastEvents.tryEmit(Lang.t("ভিডিও বা অডিও খোঁজা হচ্ছে…"))
+        wv.evaluateJavascript(MediaFinder.JS) { value ->
+            val seen = LinkedHashSet<String>()
+            val list = mutableListOf<MediaCandidate>()
+            for (u in sniffedList(wv)) {
+                if (seen.add(u)) {
+                    list.add(MediaCandidate(u, "video", prettyUrl(u), ""))
+                }
+            }
+            for (m in MediaFinder.parse(value)) {
+                if (seen.add(m.url)) list.add(m)
+            }
+            if (list.isEmpty()) {
+                _toastEvents.tryEmit(Lang.t("এই পেজে ডাউনলোডের মতো কিছু পাওয়া যায়নি"))
+            } else if (list.size == 1) {
+                val item = list[0]
+                askDownload(item.url, uaMobile, null, mediaMime(item.url, item.kind), 0L)
+            } else {
+                _mediaPicker.value = list
+            }
+        }
+    }
+
+    fun playInPlayer() {
+        val wv = activeWebView() ?: return
+        wv.evaluateJavascript(MediaFinder.JS) { value ->
+            val seen = LinkedHashSet<String>()
+            val vids = mutableListOf<MediaCandidate>()
+            for (u in sniffedList(wv)) {
+                if (seen.add(u)) vids.add(MediaCandidate(u, "video", prettyUrl(u), ""))
+            }
+            for (m in MediaFinder.parse(value)) {
+                if ((m.kind == "video" || m.kind == "stream") && seen.add(m.url)) {
+                    vids.add(m)
+                }
+            }
+            if (vids.isEmpty()) {
+                _toastEvents.tryEmit(Lang.t("এই পেজে ভিডিও পাওয়া যায়নি"))
+            } else if (vids.size == 1) {
+                openPlayer(vids[0].url, null)
+            } else {
+                _videoPlayerPicker.value = vids
+            }
+        }
+    }
+
+    fun openPlayer(url: String, title: String?) {
+        val remote = url.startsWith("http://") || url.startsWith("https://")
+        val local = url.startsWith("content://") || url.startsWith("file://")
+        if (!remote && !local) return
+        val ck = if (remote) {
+            try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
+        } else ""
+        val ref = if (remote) (activeHolder()?.url ?: url) else ""
+        val name = title?.takeIf { it.isNotBlank() } ?: activeHolder()?.title.orEmpty()
+        _playerEvents.tryEmit(PlayerLaunchRequest(url, name, ck, ref, uaMobile))
+    }
+
+    fun startYouTubeDownload(pageUrl: String) {
+        val wv = activeWebView()
+        if (wv == null) {
+            val directId = Tube.videoId(pageUrl)
+            if (directId == null) {
+                _toastEvents.tryEmit(Lang.t("আগে কোনো ইউটিউব ভিডিও খুলুন"))
+                return
+            }
+            resolveAndShowTubePicker(pageUrl, directId, tubeFileName(), "")
+            return
+        }
+
+        val inspectJs = """(function(){try{
+            var href=location.href||'';
+            var canon=(document.querySelector('link[rel="canonical"]')||{}).href||'';
+            var meta=(document.querySelector('meta[itemprop="videoId"]')||{}).content||'';
+            var vid='';
+            var title='';
+            var playerJson='';
+            var mp=document.getElementById('movie_player');
+            var pr=null;
+            if(mp&&mp.getPlayerResponse){try{pr=mp.getPlayerResponse();}catch(e){}}
+            if((!pr||!pr.streamingData)&&window.ytInitialPlayerResponse){pr=window.ytInitialPlayerResponse;}
+            if(pr){
+                if(pr.videoDetails&&pr.videoDetails.videoId)vid=String(pr.videoDetails.videoId);
+                if(pr.videoDetails&&pr.videoDetails.title)title=String(pr.videoDetails.title);
+                if(pr.streamingData){try{playerJson=JSON.stringify(pr);}catch(e){}}
+            }
+            if(!title){
+                var mt=document.querySelector('meta[name="title"]');
+                title=(mt&&mt.content)||document.title||'';
+            }
+            return JSON.stringify({href:href,canon:canon,meta:meta,vid:vid,title:title,player:playerJson});
+        }catch(e){return '';}})();"""
+
+        wv.evaluateJavascript(inspectJs) { raw ->
+            var href = wv.url.orEmpty().ifEmpty { pageUrl }
+            var canon = ""
+            var meta = ""
+            var vid = ""
+            var videoTitle = ""
+            var playerJson = ""
+            try {
+                val decoded = if (raw != null) JSONTokener(raw).nextValue() as? String else null
+                if (!decoded.isNullOrEmpty()) {
+                    val o = JSONObject(decoded)
+                    href = o.optString("href", href).ifEmpty { href }
+                    canon = o.optString("canon", "")
+                    meta = o.optString("meta", "")
+                    vid = o.optString("vid", "")
+                    videoTitle = o.optString("title", "")
+                    playerJson = o.optString("player", "")
+                }
+            } catch (_: Exception) {
+            }
+
+            val holder = activeHolder()
+            if (holder != null && isRealPage(href) && href != holder.url) {
+                holder.url = href
+                if (videoTitle.isNotBlank()) holder.title = videoTitle
+                publishTabs()
+            }
+
+            val id = Tube.videoId(href)
+                ?: Tube.videoId(pageUrl)
+                ?: Tube.videoId(canon)
+                ?: vid.takeIf { Tube.isBareId(it) }
+                ?: meta.takeIf { Tube.isBareId(it) }
+
+            if (id == null) {
+                _toastEvents.tryEmit(Lang.t("আগে কোনো ইউটিউব ভিডিও খুলুন"))
+                return@evaluateJavascript
+            }
+
+            val cleanTitle = videoTitle
+                .replace(" - YouTube", "")
+                .trim()
+                .ifEmpty { holder?.title?.trim().orEmpty() }
+                .ifEmpty { "video" }
+                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+                .take(60) + ".mp4"
+
+            resolveAndShowTubePicker(href, id, cleanTitle, playerJson)
+        }
+    }
+
+    private fun resolveAndShowTubePicker(
+        pageUrl: String,
+        id: String,
+        fileName: String,
+        webPlayerJson: String
+    ) {
+        _toastEvents.tryEmit(Lang.t("ভিডিওর লিংক খোঁজা হচ্ছে…"))
+        viewModelScope.launch(Dispatchers.IO) {
+            var streams = Tube.resolve(id)
+            if (streams.isEmpty() && webPlayerJson.isNotEmpty()) {
+                streams = Tube.parsePlayerJson(webPlayerJson)
+            }
+            _tubePicker.value = TubePickerData(
+                pageUrl = pageUrl,
+                videoId = id,
+                fileName = fileName,
+                streams = streams,
+                errorWhy = if (streams.isEmpty()) Tube.friendlyError() else ""
+            )
+        }
+    }
+
+    fun startTubeMuxer(activity: Activity?, data: TubePickerData, index: Int) {
+        _tubePicker.value = null
+        if (!hasStoragePermissionForLegacyDownload()) {
+            _permissionEvents.tryEmit(
+                PendingDownloadPerm(
+                    url = data.pageUrl,
+                    ua = null,
+                    cd = null,
+                    mime = "video/mp4",
+                    length = 0L,
+                    tubeData = data,
+                    tubeIndex = index
+                )
+            )
+            return
+        }
+        Muxer.start(activity, appCtx, data.videoId, data.streams, index, data.fileName)
+    }
+
+    fun isTubeHelperInstalled(): Boolean = tubeAppIndex() >= 0
+
+    private fun tubeAppIndex(): Int {
+        for (i in TUBE_PKGS.indices) {
+            try {
+                appCtx.packageManager.getPackageInfo(TUBE_PKGS[i], 0)
+                return i
+            } catch (_: Exception) {
+            }
+        }
+        return -1
+    }
+
+    fun launchOrDownloadTubeHelper(pageUrl: String) {
+        _tubePicker.value = null
+        val idx = tubeAppIndex()
+        if (idx >= 0) {
+            val i = Intent(TUBE_ACTIONS[idx]).apply {
+                setPackage(TUBE_PKGS[idx])
+                putExtra("url", pageUrl)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                appCtx.startActivity(i)
+            } catch (_: Exception) {
+                _toastEvents.tryEmit(Lang.t("Tube অ্যাপ খোলা যায়নি"))
+            }
+        } else {
+            askDownload(PLUGIN_APK_URL, uaMobile, null, "application/vnd.android.package-archive", 0L)
+            _toastEvents.tryEmit(Lang.t("ডাউনলোড শেষ হলে ফাইলটা খুলে ইনস্টল করো"))
+        }
+    }
+
+    fun askDownload(url: String, ua: String?, cd: String?, mime: String?, length: Long) {
+        if (!hasNotificationPermission() || !hasStoragePermissionForLegacyDownload()) {
+            _permissionEvents.tryEmit(PendingDownloadPerm(url, ua, cd, mime, length))
+            return
+        }
+        proceedDownload(url, ua, cd, mime, length)
+    }
+
+    fun proceedDownload(url: String, ua: String?, cd: String?, mime: String?, length: Long) {
+        val pref = prefs.getString("dlmgr", "builtin") ?: "builtin"
+        val apps = DownloadApps.list(appCtx, url, mime)
+        if (pref == "builtin" || pref == "internal" || apps.isEmpty()) {
+            Downloader.start(appCtx, url, ua, cd, mime, length, activeHolder()?.url)
+            return
+        }
+        if (pref != "ask") {
+            if (DownloadApps.open(appCtx, pref, url, mime)) return
+        }
+        _downloadPicker.value = DownloadPickerData(url, ua, cd, mime, length, apps)
+    }
+
+    fun togglePauseDownload(id: String) {
+        Downloader.togglePause(appCtx, id)
+    }
+
+    fun cancelDownload(id: String) {
+        Downloader.cancel(appCtx, id)
+    }
+
+    fun removeDownloadRecord(record: DownloadRecord) {
+        PrefsStore.removeDownloadRecord(appCtx, record)
+    }
+
+    fun chooseDownloadTarget(data: DownloadPickerData, pkg: String?) {
+        _downloadPicker.value = null
+        if (pkg == null) {
+            Downloader.start(appCtx, data.url, data.ua, data.cd, data.mime, data.length, activeHolder()?.url)
+        } else {
+            DownloadApps.open(appCtx, pkg, data.url, data.mime)
+        }
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return true
+        return ContextCompat.checkSelfPermission(
+            appCtx, Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun hasStoragePermissionForLegacyDownload(): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) return true
+        return ContextCompat.checkSelfPermission(
+            appCtx, Manifest.permission.WRITE_EXTERNAL_STORAGE
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    fun mediaMime(url: String?, kind: String?): String {
+        val u = url?.lowercase(Locale.US).orEmpty().substringBefore('?')
+        return when {
+            u.endsWith(".m3u8") -> "application/vnd.apple.mpegurl"
+            u.endsWith(".mpd") -> "application/dash+xml"
+            u.endsWith(".mp4") || u.endsWith(".m4v") -> "video/mp4"
+            u.endsWith(".webm") -> "video/webm"
+            u.endsWith(".mkv") -> "video/x-matroska"
+            u.endsWith(".mp3") -> "audio/mpeg"
+            u.endsWith(".m4a") -> "audio/mp4"
+            u.endsWith(".pdf") -> "application/pdf"
+            u.endsWith(".apk") -> "application/vnd.android.package-archive"
+            kind == "audio" -> "audio/*"
+            else -> "video/*"
+        }
+    }
+
+    private fun tubeFileName(): String {
+        var title = activeHolder()?.title?.trim().orEmpty().ifEmpty { "video" }
+        title = title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        if (title.length > 60) title = title.substring(0, 60)
+        return "$title.mp4"
+    }
+
+    private fun noteMedia(view: WebView?, url: String?) {
+        if (view == null || url == null) return
+        val u = url.substringBefore('#')
+        val path = u.lowercase(Locale.US).substringBefore('?')
+        if (MEDIA_EXT.none { path.endsWith(it) }) return
+        synchronized(sniffed) {
+            val map = sniffed.getOrPut(view) { LinkedHashMap() }
+            map.remove(u)
+            map[u] = System.currentTimeMillis()
+            while (map.size > 40) {
+                val first = map.keys.firstOrNull() ?: break
+                map.remove(first)
+            }
+        }
+    }
+
+    private fun sniffedList(view: WebView?): List<String> {
+        if (view == null) return emptyList()
+        synchronized(sniffed) {
+            val map = sniffed[view] ?: return emptyList()
+            return map.keys.toList().asReversed()
+        }
+    }
+
+    private fun sniffedBest(view: WebView?): String? {
+        val all = sniffedList(view)
+        for (u in all) {
+            val p = u.lowercase(Locale.US).substringBefore('?')
+            if (p.endsWith(".m3u8") || p.endsWith(".mpd")) return u
+        }
+        return all.firstOrNull()
+    }
+
+    private fun syncYouTubeTheme() {
+        try {
+            val cm = CookieManager.getInstance()
+            val cur = cm.getCookie("https://m.youtube.com").orEmpty()
+            val f6 = if (themeHex.isDark) "400" else "800"
+            if ("f6=$f6" in cur) return
+            cm.setCookie("https://m.youtube.com", "PREF=f6=$f6; domain=.youtube.com; path=/; Secure")
+            cm.setCookie("https://www.youtube.com", "PREF=f6=$f6; domain=.youtube.com; path=/; Secure")
+            cm.flush()
+        } catch (_: Exception) {
+        }
+    }
+
+    // ---- Updates & Network Check ----
+
+    fun checkUpdates(manual: Boolean) {
+        updateCheckedAt = System.currentTimeMillis()
+        if (manual) _toastEvents.tryEmit(Lang.t("আপডেট খোঁজা হচ্ছে…"))
+        Updater.checkDetailed(appCtx, Updater.currentVersion(appCtx)) { res ->
+            if (res.failed) {
+                if (manual) _toastEvents.tryEmit(Lang.t("আপডেট চেক করা যায়নি"))
+                return@checkDetailed
+            }
+            val version = res.version
+            if (version == null) {
+                _knownUpdate.value = null
+                lastUpdateShown = null
+                if (manual) _toastEvents.tryEmit(Lang.t("আপনি সর্বশেষ সংস্করণ ব্যবহার করছেন"))
+                return@checkDetailed
+            }
+            val data = UpdatePromptData(
+                version = version,
+                apkUrl = res.apkUrl,
+                notes = res.notes,
+                releaseUrl = res.releaseUrl
+            )
+            _knownUpdate.value = data
+            if (manual || version != lastUpdateShown) {
+                lastUpdateShown = version
+                _updatePrompt.value = data
+            }
+        }
+    }
+
+    fun openUpdatePromptFromPill() {
+        _knownUpdate.value?.let { _updatePrompt.value = it }
+    }
+
+    fun runNetworkCheck() {
+        val wvVer = try {
+            appCtx.packageManager.getPackageInfo("com.google.android.webview", 0).versionName ?: "?"
+        } catch (_: Exception) {
+            "?"
+        }
+        val head = "Android ${Build.VERSION.RELEASE} · SDK ${Build.VERSION.SDK_INT}\nWebView $wvVer\n\n"
+        _networkCheckText.value = head + Lang.t("দেখা হচ্ছে…")
+        val urls = arrayOf("https://www.google.com/", "https://www.prothomalo.com/", "http://example.com/")
+        viewModelScope.launch(Dispatchers.IO) {
+            val sb = StringBuilder(head)
+            for (u in urls) {
+                sb.append(probeUrl(u)).append("\n")
+                _networkCheckText.value = sb.toString()
+            }
+        }
+    }
+
+    private fun probeUrl(url: String): String {
+        var cn: HttpURLConnection? = null
+        return try {
+            cn = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 9000
+                readTimeout = 9000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", uaMobile.ifEmpty { "CryndalBrowser" })
+            }
+            "$url  →  ${cn.responseCode}"
+        } catch (e: Exception) {
+            val m = e.message?.take(70).orEmpty()
+            "$url  →  ${e.javaClass.simpleName}${if (m.isEmpty()) "" else ": $m"}"
+        } finally {
+            cn?.disconnect()
+        }
+    }
+
+    fun shareCurrentPage(context: Context, targetUrl: String? = null) {
+        val u = targetUrl ?: activeHolder()?.url
+        if (!isRealPage(u) && targetUrl == null) {
+            _toastEvents.tryEmit(Lang.t("এই পেজের লিংক নেই"))
+            return
+        }
+        val i = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, u.orEmpty())
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(Intent.createChooser(i, Lang.t("শেয়ার করুন")))
+        } catch (_: Exception) {
+            _toastEvents.tryEmit(Lang.t("শেয়ার করা যায়নি"))
+        }
+    }
+
+    fun buildApkInstallIntent(apkUri: Uri): Intent? {
+        return try {
+            var installUri = apkUri
+            if ("content" == apkUri.scheme) {
+                val tmp = File(appCtx.cacheDir, "cryndal-update.apk")
+                appCtx.contentResolver.openInputStream(apkUri)?.use { input ->
+                    tmp.outputStream().use { output -> input.copyTo(output) }
+                }
+                ApkProvider.shared = tmp
+                installUri = Uri.parse("content://${ApkProvider.AUTHORITY}/update.apk")
+            }
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(installUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // ---- JS Bridges ----
+
+    private inner class HomeBridge(private val page: WebView) {
+        private fun onHome(): Boolean = isHomeUrl(page.url)
+
+        @JavascriptInterface
+        fun add() {
+            viewModelScope.launch(Dispatchers.Main) {
+                if (onHome()) openSiteEditor(forHomeAdd = true)
+            }
+        }
+
+        @JavascriptInterface
+        fun edit(url: String?) {
+            viewModelScope.launch(Dispatchers.Main) {
+                if (!onHome() || url == null) return@launch
+                val s = _sites.value.firstOrNull { it.url == url } ?: SavedSite(prettyUrl(url), url)
+                openSiteEditor(forHomeAdd = false, site = s)
+            }
+        }
+
+        @JavascriptInterface
+        fun remove(url: String?) {
+            viewModelScope.launch(Dispatchers.Main) {
+                if (onHome() && url != null) removeSite(url)
+            }
+        }
+
+        @JavascriptInterface
+        fun order(json: String?) {
+            viewModelScope.launch(Dispatchers.Main) {
+                if (onHome() && json != null) saveSiteOrder(json)
+            }
+        }
+    }
+
+    private inner class CredsBridge(private val page: WebView) {
+        @JavascriptInterface
+        fun offer(user: String?, pass: String?) {
+            if (!prefs.getBoolean("savecreds", true)) return
+            val p = pass ?: return
+            if (p.isEmpty() || p.length > 200) return
+            viewModelScope.launch(Dispatchers.Main) {
+                val host = Creds.hostOf(page.url) ?: return@launch
+                val u = user?.trim().orEmpty()
+                val existing = Creds.find(appCtx, host)
+                if (existing != null && existing.user == u && existing.pass == p) return@launch
+                _saveCredPrompt.value = AutofillPrompt(host, u, p)
+            }
+        }
+
+        @JavascriptInterface
+        fun login() {
+            viewModelScope.launch(Dispatchers.Main) {
+                val url = page.url ?: return@launch
+                val host = Creds.hostOf(url) ?: return@launch
+                val entry = Creds.find(appCtx, host) ?: return@launch
+                if (activeWebView() == page) {
+                    lastAutoHost = host
+                    _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass)
+                }
+            }
+        }
+    }
+
+    private inner class PlayerBridge {
+        @JavascriptInterface
+        fun open(url: String?, title: String?): Boolean {
+            if (url == null) return false
+            var u = url
+            if (u.startsWith("blob:") || u.startsWith("mediasource:")) {
+                u = sniffedBest(activeWebView()) ?: return false
+            }
+            if (!u.startsWith("https://") && !u.startsWith("http://")) return false
+            val target = u
+            val name = title.orEmpty()
+            viewModelScope.launch(Dispatchers.Main) {
+                openPlayer(target, name)
+            }
+            return true
+        }
+    }
+
+    private inner class AdMarkBridge(private val page: WebView) {
+        @JavascriptInterface
+        fun onPicked(selector: String?) {
+            val sel = selector?.trim().orEmpty()
+            if (sel.isEmpty()) return
+            viewModelScope.launch(Dispatchers.Main) {
+                val host = try { Uri.parse(page.url).host?.lowercase(Locale.US) } catch (_: Exception) { null }
+                    ?: return@launch
+                _pendingAdRule.value = AdRuleCandidate(host, sel)
+            }
+        }
+    }
+
+    private class TranslateBridge {
+        @JavascriptInterface
+        fun get(url: String?): String {
+            if (url == null || !url.startsWith("https://translate.googleapis.com/")) return ""
+            var cn: HttpURLConnection? = null
+            return try {
+                cn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 12000
+                    setRequestProperty(
+                        "User-Agent",
+                        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
+                    )
+                }
+                if (cn.responseCode != 200) "" else cn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } catch (_: Exception) {
+                ""
+            } finally {
+                cn?.disconnect()
+            }
+        }
+    }
+
+    override fun onCleared() {
+        autoScrollJob?.cancel()
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        holders.forEach { destroyWebView(it.webView) }
+        holders.clear()
+        super.onCleared()
+    }
+}
+
+private class CryndalWebView(context: Context) : WebView(context) {
+    init {
+        fitsSystemWindows = false
+        setPadding(0, 0, 0, 0)
+        ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> WindowInsetsCompat.CONSUMED }
+    }
+
+    override fun dispatchApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        return consumedPlatformInsets(insets)
+    }
+
+    override fun onApplyWindowInsets(insets: WindowInsets): WindowInsets {
+        return consumedPlatformInsets(insets)
+    }
+
+    @Suppress("DEPRECATION")
+    override fun fitSystemWindows(insets: Rect?): Boolean {
+        setPadding(0, 0, 0, 0)
+        return true
+    }
+
+    private fun consumedPlatformInsets(insets: WindowInsets): WindowInsets {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            WindowInsets.CONSUMED
+        } else {
+            @Suppress("DEPRECATION")
+            insets.consumeSystemWindowInsets()
+        }
+    }
+}

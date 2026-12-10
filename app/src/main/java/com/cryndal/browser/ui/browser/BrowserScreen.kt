@@ -1,0 +1,2047 @@
+/*
+ * Copyright © 2026 Cryndal Software
+ *
+ * This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at https://mozilla.org/MPL/2.0/.
+ */
+
+package com.cryndal.browser.ui.browser
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.view.ViewGroup
+import android.view.WindowInsets as PlatformWindowInsets
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.cryndal.browser.R
+import com.cryndal.browser.core.Lang
+import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.media.Downloader
+import com.cryndal.browser.media.Tube
+import com.cryndal.browser.media.Updater
+import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
+import com.cryndal.browser.ui.theme.toBareHex6
+import java.util.Locale
+
+@Composable
+fun BrowserScreen(
+    viewModel: BrowserViewModel,
+    isDarkTheme: Boolean,
+    onOpenSettings: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenPasswords: () -> Unit
+) {
+    val context = LocalContext.current
+    val activity = context as? Activity
+    val view = LocalView.current
+    val focusManager = LocalFocusManager.current
+
+    val isEn by Lang.isEnFlow.collectAsState()
+    val tabs by viewModel.tabs.collectAsState()
+    val activeTabId by viewModel.activeTabId.collectAsState()
+    val addressText by viewModel.addressText.collectAsState()
+    val isUrlFocused by viewModel.isUrlFocused.collectAsState()
+    val overlay by viewModel.overlay.collectAsState()
+    val suggestions by viewModel.suggestions.collectAsState()
+    val bookmarks by viewModel.bookmarks.collectAsState()
+    val history by viewModel.history.collectAsState()
+    val activeDownloads by viewModel.activeDownloads.collectAsState()
+    val downloadHistory by viewModel.downloadHistory.collectAsState()
+    val doneBanner by viewModel.doneBanner.collectAsState()
+    val autofillPrompt by viewModel.autofillPrompt.collectAsState()
+    val saveCredPrompt by viewModel.saveCredPrompt.collectAsState()
+    val pendingSsl by viewModel.pendingSsl.collectAsState()
+    val linkSheet by viewModel.linkSheet.collectAsState()
+    val mediaPicker by viewModel.mediaPicker.collectAsState()
+    val videoPlayerPicker by viewModel.videoPlayerPicker.collectAsState()
+    val tubePicker by viewModel.tubePicker.collectAsState()
+    val downloadPicker by viewModel.downloadPicker.collectAsState()
+    val translateSheet by viewModel.translateSheet.collectAsState()
+    val langPickerSheet by viewModel.langPickerSheet.collectAsState()
+    val siteEditor by viewModel.siteEditor.collectAsState()
+    val updatePrompt by viewModel.updatePrompt.collectAsState()
+    val knownUpdate by viewModel.knownUpdate.collectAsState()
+    val networkCheckText by viewModel.networkCheckText.collectAsState()
+    val aboutDialog by viewModel.aboutDialog.collectAsState()
+    val findVisible by viewModel.findVisible.collectAsState()
+    val findQuery by viewModel.findQuery.collectAsState()
+    val findMatchText by viewModel.findMatchText.collectAsState()
+    val fullscreenView by viewModel.fullscreenView.collectAsState()
+    val desktopMode by viewModel.desktopMode.collectAsState()
+    val forceDark by viewModel.forceDark.collectAsState()
+    val adBlockEnabled by viewModel.adBlockEnabled.collectAsState()
+    val jsEnabled by viewModel.jsEnabled.collectAsState()
+    val imagesEnabled by viewModel.imagesEnabled.collectAsState()
+    val sessionBlockedAds by viewModel.sessionBlockedAds.collectAsState()
+    val closedTabs by viewModel.closedTabs.collectAsState()
+    val siteSecurityVisible by viewModel.siteSecurityVisible.collectAsState()
+    val pageSourceText by viewModel.pageSourceText.collectAsState()
+    val readerData by viewModel.readerData.collectAsState()
+    val pageQrUrl by viewModel.pageQrUrl.collectAsState()
+    val pageStats by viewModel.pageStats.collectAsState()
+    val profileVersion by viewModel.profileVersion.collectAsState()
+    val webViewEpoch by viewModel.webViewEpoch.collectAsState()
+    val isFullscreenBrowser by viewModel.isFullscreenBrowser.collectAsState()
+    val hideBarsMode by viewModel.hideBarsMode.collectAsState()
+    val topBarVisible by viewModel.topBarVisible.collectAsState()
+    val bottomBarVisible by viewModel.bottomBarVisible.collectAsState()
+    val showBottomAiButton by viewModel.showBottomAiButton.collectAsState()
+    val userAgentPreset by viewModel.userAgentPreset.collectAsState()
+    val customUserAgent by viewModel.customUserAgent.collectAsState()
+    val orientationMode by viewModel.orientationMode.collectAsState()
+    val textZoom by viewModel.textZoom.collectAsState()
+    val savedPages by viewModel.savedPages.collectAsState()
+    val sniffedResources by viewModel.sniffedResources.collectAsState()
+    val networkLogs by viewModel.networkLogs.collectAsState()
+    val readAloud by viewModel.readAloud.collectAsState()
+    val markAdActive by viewModel.markAdActive.collectAsState()
+    val pendingAdRule by viewModel.pendingAdRule.collectAsState()
+    val aiChatSessions by viewModel.aiChatSessions.collectAsState()
+    val activeAiChatId by viewModel.activeAiChatId.collectAsState()
+    val aiMessages by viewModel.aiMessages.collectAsState()
+    val aiLoading by viewModel.aiLoading.collectAsState()
+    val aiStreamingText by viewModel.aiStreamingText.collectAsState()
+    val aiConfig by viewModel.aiConfig.collectAsState()
+    val aiAvailableModels by viewModel.aiAvailableModels.collectAsState()
+    val aiModelsLoading by viewModel.aiModelsLoading.collectAsState()
+    val aiModelsStatus by viewModel.aiModelsStatus.collectAsState()
+    val aiAttachments by viewModel.aiAttachments.collectAsState()
+    val aiIncludePageContext by viewModel.aiIncludePageContext.collectAsState()
+    val menuItems by viewModel.menuItems.collectAsState()
+    val userAgentDialog by viewModel.userAgentDialog.collectAsState()
+    val qrScannerDialog by viewModel.qrScannerDialog.collectAsState()
+    val addToHomeDialog by viewModel.addToHomeDialog.collectAsState()
+    val orientationDialog by viewModel.orientationDialog.collectAsState()
+    val textSizeDialog by viewModel.textSizeDialog.collectAsState()
+    val clearDataDialog by viewModel.clearDataDialog.collectAsState()
+    val customizeMenuDialog by viewModel.customizeMenuDialog.collectAsState()
+    val autoScroll by viewModel.autoScroll.collectAsState()
+    val eyeCareEnabled by viewModel.eyeCareEnabled.collectAsState()
+    val extractedLinks by viewModel.extractedLinks.collectAsState()
+    val pageScreenshot by viewModel.pageScreenshot.collectAsState()
+
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
+    val cs = MaterialTheme.colorScheme
+
+    LaunchedEffect(orientationMode) {
+        activity?.requestedOrientation = orientationMode.androidOrientation
+    }
+
+    LaunchedEffect(isFullscreenBrowser) {
+        val win = activity?.window ?: return@LaunchedEffect
+        val ctrl = WindowCompat.getInsetsController(win, view)
+        if (isFullscreenBrowser) {
+            ctrl.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            ctrl.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            ctrl.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
+    DisposableEffect(Unit) {
+        viewModel.resumeWebViews()
+        onDispose {
+            viewModel.pauseWebViews()
+        }
+    }
+
+    LaunchedEffect(
+        cs.background,
+        cs.surfaceContainerLow,
+        cs.surfaceContainerHigh,
+        cs.onBackground,
+        cs.onSurfaceVariant,
+        cs.primary,
+        cs.onPrimary,
+        cs.outlineVariant,
+        isDarkTheme
+    ) {
+        viewModel.updateThemeHex(
+            ThemeHexSpec(
+                bgHex = cs.background.toBareHex6(),
+                surfaceHex = cs.surfaceContainerLow.toBareHex6(),
+                surface2Hex = cs.surfaceContainerHigh.toBareHex6(),
+                textHex = cs.onBackground.toBareHex6(),
+                mutedHex = cs.onSurfaceVariant.toBareHex6(),
+                accentHex = cs.primary.toBareHex6(),
+                onAccentHex = cs.onPrimary.toBareHex6(),
+                lineHex = cs.outlineVariant.toBareHex6(),
+                isDark = isDarkTheme
+            )
+        )
+    }
+
+    LaunchedEffect(isDarkTheme) {
+        val win = activity?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(win, view).apply {
+            isAppearanceLightStatusBars = !isDarkTheme
+            isAppearanceLightNavigationBars = !isDarkTheme
+        }
+    }
+
+    var lastBackAt by remember { mutableLongStateOf(0L) }
+    BackHandler {
+        when {
+            fullscreenView != null -> viewModel.exitFullscreenVideo()
+            markAdActive -> viewModel.stopMarkAsAd()
+            isFullscreenBrowser -> viewModel.exitFullscreenBrowser()
+            findVisible -> viewModel.closeFind()
+            isUrlFocused -> {
+                focusManager.clearFocus()
+                viewModel.onAddressFocusChanged(false)
+            }
+            overlay != BrowserOverlay.NONE -> viewModel.setOverlay(BrowserOverlay.NONE)
+            viewModel.goBack() -> Unit
+            else -> {
+                val now = System.currentTimeMillis()
+                if (now - lastBackAt < 2000L) {
+                    viewModel.saveSession()
+                    activity?.finish()
+                } else {
+                    lastBackAt = now
+                    Toast.makeText(context, Lang.t("বের হতে আবার Back চাপুন"), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    // Main Browser Layout (docked bars placed directly in Column flow so zero gap can occur)
+    val density = LocalDensity.current
+    var topBarHeightPx by remember { mutableIntStateOf(0) }
+    var floatingTopCardHeightPx by remember { mutableIntStateOf(0) }
+    var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+
+    val onHomePage = viewModel.isHomeUrl(activeTab?.url)
+    val topAutoHides = hideBarsMode == HideBarsMode.BOTH || hideBarsMode == HideBarsMode.TOP_ONLY
+    val bottomAutoHides = hideBarsMode == HideBarsMode.BOTH || hideBarsMode == HideBarsMode.BOTTOM_ONLY
+    val topDocked = !topAutoHides || onHomePage
+    val bottomDocked = !bottomAutoHides || onHomePage
+
+    val effectiveTopVisible = !isFullscreenBrowser &&
+        (onHomePage || topBarVisible || findVisible || isUrlFocused || activeTab?.isLoading == true)
+    val effectiveBottomVisible = !isFullscreenBrowser && !findVisible && (onHomePage || bottomBarVisible)
+
+    val topFractionState = animateFloatAsState(
+        targetValue = if (effectiveTopVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        label = "top_bar_slide"
+    )
+    val bottomFractionState = animateFloatAsState(
+        targetValue = if (effectiveBottomVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        label = "bottom_bar_slide"
+    )
+
+    val floatingTopCardHeightDp = with(density) { floatingTopCardHeightPx.toDp() }
+    val isAiOpen = overlay == BrowserOverlay.AI_ASSISTANT
+    val isAiReady = !aiConfig.customProvider.requiresApiKey || aiConfig.customApiKey.isNotBlank()
+
+    val topBarBody: @Composable () -> Unit = {
+        if (findVisible) {
+            FindInPageBar(
+                query = findQuery,
+                matchText = findMatchText,
+                onQueryChange = viewModel::updateFindQuery,
+                onPrev = { viewModel.stepFind(false) },
+                onNext = { viewModel.stepFind(true) },
+                onClose = viewModel::closeFind
+            )
+        } else {
+            TopAddressBar(
+                tab = activeTab,
+                addressText = addressText,
+                isFocused = isUrlFocused,
+                knownUpdateVersion = knownUpdate?.version,
+                isEn = isEn,
+                onFocusChanged = viewModel::onAddressFocusChanged,
+                onAddressChange = viewModel::onAddressChanged,
+                onSubmit = {
+                    focusManager.clearFocus()
+                    viewModel.go(addressText)
+                },
+                onSecurityClick = { viewModel.setSiteSecurityVisible(true) },
+                onTubeClick = { viewModel.startYouTubeDownload(activeTab?.url.orEmpty()) },
+                onUpdateClick = { viewModel.openUpdatePromptFromPill() },
+                onMediaDownloadClick = { viewModel.requestDownloadMedia() },
+                onReloadStopClick = { viewModel.reloadOrStop() }
+            )
+        }
+    }
+
+    val bottomBarBody: @Composable () -> Unit = {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (bottomDocked) {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = cs.outlineVariant.copy(alpha = 0.45f)
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                IconButton(
+                    onClick = { viewModel.goBack() },
+                    enabled = activeTab?.canGoBack == true,
+                    modifier = Modifier.testTag("nav_back_button")
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_back),
+                        contentDescription = stringResource(R.string.cd_back),
+                        tint = if (activeTab?.canGoBack == true) cs.onSurface else cs.onSurface.copy(alpha = 0.28f),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { viewModel.goForward() },
+                    enabled = activeTab?.canGoForward == true,
+                    modifier = Modifier.testTag("nav_forward_button")
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_arrow_forward),
+                        contentDescription = stringResource(R.string.cd_forward),
+                        tint = if (activeTab?.canGoForward == true) cs.onSurface else cs.onSurface.copy(alpha = 0.28f),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+
+                if (showBottomAiButton) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 52.dp, height = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .testTag("nav_ai_button")
+                            .clickable {
+                                if (isAiOpen) viewModel.setOverlay(BrowserOverlay.NONE)
+                                else viewModel.openAiAssistant()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(15.dp),
+                            color = if (isAiOpen) cs.tertiaryContainer else cs.primaryContainer.copy(alpha = 0.55f),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isAiOpen) cs.tertiary.copy(alpha = 0.65f) else cs.primary.copy(alpha = 0.30f)
+                            ),
+                            modifier = Modifier.size(width = 50.dp, height = 38.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_ai_assistant),
+                                        contentDescription = stringResource(R.string.cd_ai),
+                                        tint = if (isAiOpen) cs.onTertiaryContainer else cs.primary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "AI",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 0.2.sp,
+                                        color = if (isAiOpen) cs.onTertiaryContainer else cs.primary,
+                                        maxLines = 1
+                                    )
+                                }
+                                if (isAiReady && !isAiOpen) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 4.dp, end = 4.dp)
+                                            .size(5.dp)
+                                            .clip(CircleShape)
+                                            .background(cs.primary)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .testTag("nav_home_button")
+                        .clickable { viewModel.goHome() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(15.dp),
+                        color = if (onHomePage) cs.primaryContainer else cs.surfaceContainerHigh,
+                        modifier = Modifier.size(width = 46.dp, height = 38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_home),
+                                contentDescription = stringResource(R.string.cd_home),
+                                tint = if (onHomePage) cs.onPrimaryContainer else cs.onSurface,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("nav_tabs_button")
+                        .clickable { viewModel.setOverlay(BrowserOverlay.TABS) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        border = BorderStroke(
+                            2.dp,
+                            if (activeTab?.isIncognito == true) cs.tertiary else cs.onSurface
+                        ),
+                        color = if (activeTab?.isIncognito == true) cs.tertiaryContainer.copy(alpha = 0.45f) else Color.Transparent,
+                        modifier = Modifier.size(23.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = tabs.size.toString(),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (activeTab?.isIncognito == true) cs.tertiary else cs.onSurface
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .testTag("nav_menu_button")
+                        .clickable { viewModel.setOverlay(BrowserOverlay.MENU) },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_menu),
+                        contentDescription = stringResource(R.string.cd_menu),
+                        tint = cs.onSurface,
+                        modifier = Modifier.size(23.dp)
+                    )
+                    if (activeDownloads.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 10.dp, end = 10.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(cs.primary)
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(cs.background)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Docked Top Bar (flush Chrome Android 56dp toolbar directly above WebView)
+            if (!isFullscreenBrowser && topDocked) {
+                Surface(
+                    shape = RectangleShape,
+                    color = cs.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(56.dp)
+                    ) {
+                        topBarBody()
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = cs.outlineVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                        if (activeTab?.isLoading == true) {
+                            LinearProgressIndicator(
+                                progress = { (activeTab.progress.coerceIn(5, 100)) / 100f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp)
+                                    .align(Alignment.BottomCenter),
+                                color = cs.primary,
+                                trackColor = cs.surfaceContainerHighest.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // WebView & Page Overlay Layer
+            val consumedWebViewInsets = if (isFullscreenBrowser) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                WindowInsets.statusBars
+                    .union(WindowInsets.displayCutout)
+                    .union(WindowInsets.navigationBars)
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .then(if (!isFullscreenBrowser && !topDocked) Modifier.statusBarsPadding() else Modifier)
+                    .then(if (!isFullscreenBrowser && !bottomDocked) Modifier.navigationBarsPadding() else Modifier)
+                    .consumeWindowInsets(consumedWebViewInsets)
+                    .imePadding()
+            ) {
+                // Active WebView Host
+                val hostContext = activity ?: context
+                if (activeTabId.isNotEmpty()) {
+                    AndroidView(
+                        factory = {
+                            InsetBlockingFrameLayout(hostContext).apply {
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            }
+                        },
+                        update = { container ->
+                            @Suppress("UNUSED_VARIABLE")
+                            val epoch = webViewEpoch
+                            val webView = viewModel.getOrCreateWebView(hostContext, activeTabId)
+                            webView.fitsSystemWindows = false
+                            webView.setPadding(0, 0, 0, 0)
+                            ViewCompat.setOnApplyWindowInsetsListener(webView) { _, _ -> WindowInsetsCompat.CONSUMED }
+                            if (container.childCount != 1 || container.getChildAt(0) !== webView) {
+                                (webView.parent as? ViewGroup)?.removeView(webView)
+                                container.removeAllViews()
+                                container.addView(
+                                    webView,
+                                    FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
+                                    )
+                                )
+                            }
+                            webView.onResume()
+                        },
+                        onRelease = { container ->
+                            container.removeAllViews()
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+
+                // Warm Eye-Care Comfort Tint Overlay (non-touch-blocking)
+                if (eyeCareEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x28FF9E2C))
+                    )
+                }
+
+                // Live Search Suggestions Dropdown + Quick Search Engine Switcher
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = isUrlFocused && suggestions.isNotEmpty(),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(
+                            top = if (!topDocked && floatingTopCardHeightPx > 0) floatingTopCardHeightDp + 10.dp else 6.dp,
+                            start = 12.dp,
+                            end = 12.dp
+                        )
+                ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.surfaceContainerHigh,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 600.dp)
+                ) {
+                    Column {
+                        LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
+                            items(suggestions) { item ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            focusManager.clearFocus()
+                                            viewModel.go(item.target)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    val iconRes = when (item.kind) {
+                                        "star" -> R.drawable.ic_star
+                                        "history" -> R.drawable.ic_history
+                                        "public" -> R.drawable.ic_public
+                                        else -> R.drawable.ic_search
+                                    }
+                                    Icon(painterResource(iconRes), contentDescription = null, tint = cs.primary, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(item.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+                                        if (!item.subtitle.isNullOrEmpty()) {
+                                            Text(
+                                                item.subtitle,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = cs.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                                HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.5f))
+                            }
+                        }
+
+                        if (addressText.trim().isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                listOf(
+                                    "google_ai" to "Google AI",
+                                    "google" to "Google",
+                                    "duckduckgo" to "DuckDuckGo",
+                                    "bing" to "Bing",
+                                    "startpage" to "Startpage",
+                                    "brave" to "Brave"
+                                ).forEach { (id, label) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = cs.surfaceContainerLowest,
+                                        border = BorderStroke(1.dp, cs.outlineVariant),
+                                        modifier = Modifier.clickable {
+                                            focusManager.clearFocus()
+                                            viewModel.searchWithEngine(addressText, id)
+                                        }
+                                    ) {
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = cs.primary,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Autofill Floating Pill
+            autofillPrompt?.let { prompt ->
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = cs.primaryContainer,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_key), contentDescription = null, tint = cs.onPrimaryContainer, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = if (prompt.user.isNotEmpty()) prompt.user else prompt.host,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = cs.onPrimaryContainer,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        FilledTonalButton(
+                            onClick = { viewModel.applyAutofill(prompt) },
+                            modifier = Modifier.testTag("autofill_use_button")
+                        ) {
+                            Text(Lang.t("বসান"))
+                        }
+                        IconButton(onClick = { viewModel.dismissAutofill() }, modifier = Modifier.size(32.dp)) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close), modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+
+            // Download Done Banner
+            doneBanner?.let { banner ->
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.secondaryContainer,
+                    shadowElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .widthIn(max = 540.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(Lang.t("ডাউনলোড সম্পন্ন"), style = MaterialTheme.typography.labelMedium, color = cs.onSecondaryContainer)
+                            Text(banner.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = cs.onSecondaryContainer)
+                        }
+                        TextButton(
+                            onClick = {
+                                viewModel.dismissDoneBanner()
+                                val m = banner.mime.lowercase(Locale.US)
+                                val isMedia = m.startsWith("video/") || m.startsWith("audio/") ||
+                                    banner.name.endsWith(".mp4", true) || banner.name.endsWith(".mp3", true)
+                                if (isMedia && banner.uriString.isNotEmpty()) {
+                                    viewModel.openPlayer(banner.uriString, banner.name)
+                                } else if (banner.uriString.isNotEmpty()) {
+                                    try {
+                                        val i = Intent(Intent.ACTION_VIEW).apply {
+                                            setDataAndType(Uri.parse(banner.uriString), banner.mime.ifEmpty { "*/*" })
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(i)
+                                    } catch (_: Exception) {
+                                        Toast.makeText(context, Lang.t("খোলার মতো অ্যাপ নেই"), Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        ) {
+                            Text(Lang.t("ওপেন"))
+                        }
+                        IconButton(onClick = viewModel::dismissDoneBanner) {
+                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close))
+                        }
+                    }
+                }
+            }
+            // Fullscreen Exit Pill
+            if (isFullscreenBrowser) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = cs.surfaceContainerHigh.copy(alpha = 0.92f),
+                    shadowElevation = 6.dp,
+                    border = BorderStroke(1.dp, cs.outlineVariant),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .testTag("exit_fullscreen_pill")
+                        .clickable { viewModel.exitFullscreenBrowser() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_fullscreen_exit),
+                            contentDescription = "Exit full-screen",
+                            tint = cs.onSurface,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "Exit full-screen",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = cs.onSurface
+                        )
+                    }
+                }
+            }
+
+            // Read Aloud Floating Mini-Player
+            if (readAloud.isActive) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.surfaceContainerHigh,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .widthIn(max = 560.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_read_aloud),
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = readAloud.title.ifBlank { "Read aloud" },
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Part ${readAloud.currentChunk} of ${readAloud.totalChunks}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = cs.primaryContainer,
+                            modifier = Modifier.clickable {
+                                val nextSpeed = when (readAloud.speed) {
+                                    1.0f -> 1.25f
+                                    1.25f -> 1.5f
+                                    1.5f -> 2.0f
+                                    else -> 1.0f
+                                }
+                                viewModel.setReadAloudSpeed(nextSpeed)
+                            }
+                        ) {
+                            Text(
+                                text = "${readAloud.speed}x",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                        IconButton(onClick = viewModel::toggleReadAloudPause) {
+                            Icon(
+                                painter = painterResource(if (readAloud.isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause),
+                                contentDescription = stringResource(R.string.cd_play_pause)
+                            )
+                        }
+                        IconButton(onClick = viewModel::stopReadAloud) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = stringResource(R.string.cd_close)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Auto-Scroll Hands-Free Floating Controller
+            if (autoScroll.isActive && !readAloud.isActive) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = cs.surfaceContainerHigh,
+                    shadowElevation = 8.dp,
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.75f)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .testTag("auto_scroll_bar")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyboard_arrow_down),
+                            contentDescription = null,
+                            tint = cs.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        listOf(0.5f to "0.5x", 1f to "1x", 2f to "2x", 3f to "3x").forEach { (spd, lbl) ->
+                            val selected = kotlin.math.abs(autoScroll.speedMultiplier - spd) < 0.05f
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) cs.primary else cs.surfaceContainer,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { viewModel.setAutoScrollSpeed(spd) }
+                            ) {
+                                Text(
+                                    text = lbl,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) cs.onPrimary else cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = viewModel::toggleAutoScrollPause,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("auto_scroll_pause_button")
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (autoScroll.isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause
+                                ),
+                                contentDescription = stringResource(R.string.cd_play_pause),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = viewModel::stopAutoScroll,
+                            modifier = Modifier
+                                .size(36.dp)
+                                .testTag("auto_scroll_stop_button")
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = stringResource(R.string.cd_close),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Mark as Ad Floating Banner / Selector Confirmation
+            if (markAdActive) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.errorContainer,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .widthIn(max = 560.dp)
+                ) {
+                    val rule = pendingAdRule
+                    if (rule != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Block this element on ${rule.host}?",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = cs.onErrorContainer
+                            )
+                            Text(
+                                text = rule.selector,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = cs.onErrorContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(onClick = viewModel::stopMarkAsAd) {
+                                    Text(Lang.t("বাতিল"), color = cs.onErrorContainer)
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Button(onClick = viewModel::confirmPendingAdRule) {
+                                    Text("Block")
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_ad_mark),
+                                contentDescription = null,
+                                tint = cs.onErrorContainer,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = "Tap any banner or element on the page to hide it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = viewModel::stopMarkAsAd) {
+                                Text("Done", color = cs.onErrorContainer)
+                            }
+                        }
+                    }
+                }
+            }
+            }
+
+            // Docked Bottom Bar (when auto-hide bottom bar is disabled or on Home)
+            if (!isFullscreenBrowser && !findVisible && bottomDocked) {
+                Surface(
+                    shape = RectangleShape,
+                    color = cs.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(modifier = Modifier.navigationBarsPadding()) {
+                        bottomBarBody()
+                    }
+                }
+            }
+        }
+
+        // Floating Top Bar (only when top auto-hide is enabled on web pages)
+        if (!isFullscreenBrowser && !topDocked) {
+            AnimatedTopBarContainer(
+                visible = true,
+                fractionState = topFractionState,
+                topBarHeightPx = topBarHeightPx,
+                onMeasuredHeight = { topBarHeightPx = it },
+                modifier = Modifier.align(Alignment.TopCenter)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = cs.surfaceContainerLowest.copy(alpha = 0.98f),
+                    tonalElevation = 2.dp,
+                    shadowElevation = 4.dp,
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onSizeChanged { floatingTopCardHeightPx = it.height }
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                    ) {
+                        topBarBody()
+                        if (activeTab?.isLoading == true) {
+                            LinearProgressIndicator(
+                                progress = { (activeTab.progress.coerceIn(5, 100)) / 100f },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp)
+                                    .height(2.dp)
+                                    .align(Alignment.BottomCenter),
+                                color = cs.primary,
+                                trackColor = Color.Transparent
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Floating Bottom Bar (when bottom auto-hide is enabled on web pages)
+        if (!isFullscreenBrowser && !findVisible && !bottomDocked) {
+            AnimatedBottomBarContainer(
+                visible = true,
+                fractionState = bottomFractionState,
+                bottomBarHeightPx = bottomBarHeightPx,
+                onMeasuredHeight = { bottomBarHeightPx = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+            ) {
+                bottomBarBody()
+            }
+        }
+    }
+
+    // Overlays
+    when (overlay) {
+        BrowserOverlay.TABS -> TabSwitcherOverlay(
+            tabs = tabs,
+            activeTabId = activeTabId,
+            canReopenClosedTab = closedTabs.isNotEmpty(),
+            onSelectTab = viewModel::selectTab,
+            onCloseTab = viewModel::closeTab,
+            onNewTab = { incognito -> viewModel.openTab(null, incognito) },
+            onReopenClosedTab = viewModel::reopenLastClosedTab,
+            onCloseAll = viewModel::closeAllTabs,
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        BrowserOverlay.MENU -> {
+            val isRealPage = activeTab?.url?.let { it.startsWith("http://") || it.startsWith("https://") } == true
+            MainMenuSheet(
+                profileVersion = profileVersion,
+                menuItems = menuItems,
+                isRealPage = isRealPage,
+                isDarkTheme = isDarkTheme,
+                isIncognito = activeTab?.isIncognito == true,
+                isBookmarked = activeTab?.url?.let { u -> bookmarks.any { it.url == u } } == true,
+                desktopMode = desktopMode,
+                isFullscreen = isFullscreenBrowser,
+                imagesEnabled = imagesEnabled,
+                adBlockEnabled = adBlockEnabled,
+                readAloudActive = readAloud.isActive,
+                markAdActive = markAdActive,
+                autoScrollActive = autoScroll.isActive,
+                eyeCareActive = eyeCareEnabled,
+                isAiReady = !aiConfig.customProvider.requiresApiKey || aiConfig.customApiKey.isNotBlank(),
+                canReopenClosedTab = closedTabs.isNotEmpty(),
+                activeDownloadCount = activeDownloads.size,
+                onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
+                onOpenProfile = onOpenProfile,
+                onExitApp = {
+                    viewModel.saveSession()
+                    activity?.finish()
+                },
+                onTool = { tool -> viewModel.runBrowserTool(tool, activity) },
+                onAction = { action ->
+                    when (action) {
+                        MenuActionId.NIGHT_MODE -> viewModel.toggleNightMode()
+                        MenuActionId.BOOKMARKS -> viewModel.setOverlay(BrowserOverlay.BOOKMARKS)
+                        MenuActionId.HISTORY -> viewModel.setOverlay(BrowserOverlay.HISTORY)
+                        MenuActionId.DOWNLOADS -> viewModel.setOverlay(BrowserOverlay.DOWNLOADS)
+                        MenuActionId.INCOGNITO -> viewModel.openTab(null, incognito = true)
+                        MenuActionId.SHARE -> viewModel.shareCurrentPage(context)
+                        MenuActionId.ADD_BOOKMARK -> viewModel.toggleBookmark()
+                        MenuActionId.DESKTOP_SITE -> viewModel.toggleDesktopMode()
+                        MenuActionId.SETTINGS -> onOpenSettings()
+                        MenuActionId.FIND_IN_PAGE -> viewModel.openFindInPage()
+                        MenuActionId.SAVE_PAGE -> viewModel.savePageOffline(context)
+                        MenuActionId.SAVED_PAGES -> viewModel.openSavedPagesOverlay()
+                        MenuActionId.TRANSLATE -> viewModel.setTranslateSheet(true)
+                        MenuActionId.VIEW_SOURCE -> viewModel.openPageSource()
+                        MenuActionId.FULLSCREEN -> viewModel.toggleFullscreenBrowser()
+                        MenuActionId.SHOW_IMAGES -> viewModel.toggleImagesPref()
+                        MenuActionId.RESOURCE_SNIFFER -> viewModel.openResourceSniffer()
+                        MenuActionId.USER_AGENT -> viewModel.setUserAgentDialog(true)
+                        MenuActionId.NETWORK_LOG -> viewModel.setOverlay(BrowserOverlay.NETWORK_LOG)
+                        MenuActionId.SCAN_QR -> viewModel.setQrScannerDialog(true)
+                        MenuActionId.ADD_TO_HOME -> viewModel.setAddToHomeDialog(true)
+                        MenuActionId.READ_ALOUD -> {
+                            if (readAloud.isActive) viewModel.stopReadAloud() else viewModel.startReadAloud()
+                        }
+                        MenuActionId.AI_ASSISTANT -> viewModel.openAiAssistant()
+                        MenuActionId.ORIENTATION -> viewModel.setOrientationDialog(true)
+                        MenuActionId.AD_BLOCKING -> viewModel.toggleAdBlockPref()
+                        MenuActionId.MARK_AS_AD -> {
+                            if (markAdActive) viewModel.stopMarkAsAd() else viewModel.startMarkAsAd()
+                        }
+                        MenuActionId.TEXT_SIZE -> viewModel.setTextSizeDialog(true)
+                        MenuActionId.CLEAR_DATA -> viewModel.setClearDataDialog(true)
+                        MenuActionId.CUSTOMIZE_MENU -> viewModel.setCustomizeMenuDialog(true)
+                    }
+                }
+            )
+        }
+
+        BrowserOverlay.READER -> readerData?.let { reader ->
+            ReaderOverlay(
+                data = reader,
+                onShare = { viewModel.shareCurrentPage(context, reader.url) },
+                onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+            )
+        }
+
+        BrowserOverlay.BOOKMARKS -> BookmarksSheet(
+            items = bookmarks,
+            onOpenUrl = { u ->
+                viewModel.setOverlay(BrowserOverlay.NONE)
+                viewModel.go(u)
+            },
+            onDelete = viewModel::removeBookmark,
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        BrowserOverlay.HISTORY -> HistorySheet(
+            items = history,
+            onOpenUrl = { u ->
+                viewModel.setOverlay(BrowserOverlay.NONE)
+                viewModel.go(u)
+            },
+            onDeleteItem = viewModel::removeHistoryItem,
+            onClearAll = viewModel::clearHistory,
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        BrowserOverlay.DOWNLOADS -> DownloadsSheet(
+            active = activeDownloads,
+            records = downloadHistory,
+            onTogglePauseActive = viewModel::togglePauseDownload,
+            onCancelActive = viewModel::cancelDownload,
+            onDeleteRecord = viewModel::removeDownloadRecord,
+            onPlayMedia = { uri, name ->
+                viewModel.setOverlay(BrowserOverlay.NONE)
+                viewModel.openPlayer(uri, name)
+            },
+            onClearRecords = { PrefsStore.clearDownloads(context) },
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        BrowserOverlay.SAVED_PAGES -> SavedPagesSheet(
+            pages = savedPages,
+            onOpen = viewModel::openSavedOfflinePage,
+            onShare = { page -> viewModel.shareSavedOfflinePage(context, page) },
+            onDelete = viewModel::deleteSavedOfflinePage,
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        BrowserOverlay.RESOURCE_SNIFFER -> ResourceSnifferSheet(
+            items = sniffedResources,
+            onPlay = { res ->
+                viewModel.setOverlay(BrowserOverlay.NONE)
+                viewModel.openPlayer(res.url, res.label)
+            },
+            onDownload = { res ->
+                viewModel.setOverlay(BrowserOverlay.NONE)
+                viewModel.askDownload(res.url, null, null, viewModel.mediaMime(res.url, res.kind), 0L)
+            },
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        BrowserOverlay.NETWORK_LOG -> NetworkLogSheet(
+            logs = networkLogs,
+            onClear = viewModel::clearNetworkLogs,
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        BrowserOverlay.AI_ASSISTANT -> AiAssistantSheet(
+            pageTitle = activeTab?.title.orEmpty(),
+            pageUrl = activeTab?.url.orEmpty(),
+            chatSessions = aiChatSessions,
+            activeChatId = activeAiChatId,
+            messages = aiMessages,
+            streamingText = aiStreamingText,
+            isLoading = aiLoading,
+            aiConfig = aiConfig,
+            availableModels = aiAvailableModels,
+            modelsLoading = aiModelsLoading,
+            modelsStatus = aiModelsStatus,
+            attachments = aiAttachments,
+            includePageContext = aiIncludePageContext,
+            getSavedProviderCreds = viewModel::savedProviderCredentials,
+            onNewChat = viewModel::startNewAiChat,
+            onSelectChat = viewModel::selectAiChat,
+            onDeleteChat = viewModel::deleteAiChat,
+            onSelectModel = viewModel::selectAiModel,
+            onSelectThinkingLevel = viewModel::setAiThinkingLevel,
+            onTogglePageContext = viewModel::setAiIncludePageContext,
+            onRefreshModels = { viewModel.refreshAiModels() },
+            onAddAttachments = viewModel::addAiAttachments,
+            onRemoveAttachment = viewModel::removeAiAttachment,
+            onSaveCustomConfig = viewModel::saveCustomApiConfig,
+            onOpenFreeApiProvider = viewModel::openFreeApiProviderPage,
+            onSendPrompt = viewModel::sendAiPrompt,
+            onClear = viewModel::clearAiMessages,
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+        )
+
+        else -> Unit
+    }
+
+    // Fullscreen HTML5 Video
+    fullscreenView?.let { custom ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            AndroidView(
+                factory = {
+                    FrameLayout(context).apply {
+                        (custom.parent as? ViewGroup)?.removeView(custom)
+                        addView(
+                            custom,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+
+    // Dialogs & Pickers
+    if (siteSecurityVisible) {
+        SiteSecuritySheet(
+            url = activeTab?.url.orEmpty(),
+            isIncognito = activeTab?.isIncognito == true,
+            blockedAdsOnTab = activeTab?.blockedAds ?: 0,
+            sessionBlockedAds = sessionBlockedAds,
+            adBlockEnabled = adBlockEnabled,
+            jsEnabled = jsEnabled,
+            imagesEnabled = imagesEnabled,
+            desktopMode = desktopMode,
+            onToggleAdBlock = viewModel::toggleAdBlockPref,
+            onToggleJs = viewModel::toggleJsPref,
+            onToggleImages = viewModel::toggleImagesPref,
+            onToggleDesktop = viewModel::toggleDesktopMode,
+            onOpenReader = viewModel::openReaderMode,
+            onOpenSource = viewModel::openPageSource,
+            onSaveOffline = { viewModel.savePageOffline(context) },
+            onClearSiteCookies = { viewModel.clearSiteCookies(activeTab?.url.orEmpty()) },
+            onDismiss = { viewModel.setSiteSecurityVisible(false) }
+        )
+    }
+
+    pageSourceText?.let { (url, src) ->
+        PageSourceDialog(
+            url = url,
+            source = src,
+            onDismiss = viewModel::dismissPageSource
+        )
+    }
+
+    pendingSsl?.let { ssl ->
+        SslWarningDialog(
+            warning = ssl,
+            onContinue = { viewModel.resolveSslWarning(true) },
+            onBack = { viewModel.resolveSslWarning(false) }
+        )
+    }
+
+    linkSheet?.let { sheet ->
+        LinkContextSheet(
+            data = sheet,
+            onOpenNewTab = { url, priv -> viewModel.openTab(url, priv) },
+            onDownload = { url -> viewModel.askDownload(url, null, null, viewModel.mediaMime(url, null), 0L) },
+            onShare = { url -> viewModel.shareCurrentPage(context, url) },
+            onDismiss = viewModel::dismissLinkSheet
+        )
+    }
+
+    mediaPicker?.let { items ->
+        MediaPickerDialog(
+            title = Lang.t("মিডিয়া বাছুন"),
+            items = items,
+            onSelect = { m ->
+                viewModel.dismissMediaPicker()
+                viewModel.askDownload(m.url, null, null, viewModel.mediaMime(m.url, m.kind), 0L)
+            },
+            onDismiss = viewModel::dismissMediaPicker
+        )
+    }
+
+    videoPlayerPicker?.let { items ->
+        MediaPickerDialog(
+            title = Lang.t("ভিডিও বাছুন"),
+            items = items,
+            onSelect = { m ->
+                viewModel.dismissVideoPlayerPicker()
+                viewModel.openPlayer(m.url, m.label)
+            },
+            onDismiss = viewModel::dismissVideoPlayerPicker
+        )
+    }
+
+    tubePicker?.let { data ->
+        TubePickerDialog(
+            data = data,
+            tubeInstalled = viewModel.isTubeHelperInstalled(),
+            onPickQuality = { idx -> viewModel.startTubeMuxer(activity, data, idx) },
+            onHelperApp = { viewModel.launchOrDownloadTubeHelper(data.pageUrl) },
+            onShare = { viewModel.shareCurrentPage(context, data.pageUrl) },
+            onDismiss = viewModel::dismissTubePicker
+        )
+    }
+
+    downloadPicker?.let { picker ->
+        DownloadManagerPickerDialog(
+            data = picker,
+            onChoose = { pkg -> viewModel.chooseDownloadTarget(picker, pkg) },
+            onDismiss = viewModel::dismissDownloadPicker
+        )
+    }
+
+    saveCredPrompt?.let { prompt ->
+        SavePasswordDialog(
+            prompt = prompt,
+            onSave = { viewModel.resolveSaveCredPrompt(true) },
+            onDismiss = { viewModel.resolveSaveCredPrompt(false) }
+        )
+    }
+
+    siteEditor?.let { (isAdd, site) ->
+        SiteEditorDialog(
+            isAdd = isAdd,
+            initial = site,
+            onSave = viewModel::saveSiteFromEditor,
+            onDismiss = viewModel::closeSiteEditor
+        )
+    }
+
+    if (translateSheet) {
+        TranslateOptionsDialog(
+            onTranslateNow = { viewModel.injectTranslate(forceRun = true) },
+            onOriginal = viewModel::revertTranslation,
+            onPickLanguage = { viewModel.setLangPickerSheet(true) },
+            onDismiss = { viewModel.setTranslateSheet(false) }
+        )
+    }
+
+    if (langPickerSheet) {
+        TranslateLanguagePickerDialog(
+            onPicked = {
+                viewModel.setLangPickerSheet(false)
+                viewModel.injectTranslate(forceRun = true)
+            },
+            onDismiss = { viewModel.setLangPickerSheet(false) }
+        )
+    }
+
+    updatePrompt?.let { up ->
+        UpdateAvailableDialog(
+            data = up,
+            onDownload = { data ->
+                viewModel.dismissUpdatePrompt()
+                if (data.apkUrl != null) {
+                    viewModel.askDownload(data.apkUrl, null, null, "application/vnd.android.package-archive", 0L)
+                } else {
+                    val target = data.releaseUrl.ifEmpty { Updater.RELEASES }
+                    try {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(target)))
+                    } catch (_: Exception) {}
+                }
+            },
+            onDismiss = viewModel::dismissUpdatePrompt
+        )
+    }
+
+    networkCheckText?.let { text ->
+        NetworkCheckDialog(
+            text = text,
+            onDismiss = viewModel::dismissNetworkCheck
+        )
+    }
+
+    if (aboutDialog) {
+        AboutDialog(
+            onCheckUpdates = { viewModel.checkUpdates(manual = true) },
+            onNetworkCheck = viewModel::runNetworkCheck,
+            onDismiss = { viewModel.setAboutDialog(false) }
+        )
+    }
+
+    if (userAgentDialog) {
+        UserAgentDialog(
+            currentPreset = userAgentPreset,
+            customUa = customUserAgent,
+            onSelect = viewModel::applyUserAgent,
+            onDismiss = { viewModel.setUserAgentDialog(false) }
+        )
+    }
+
+    if (qrScannerDialog) {
+        QrScannerDialog(
+            onResult = viewModel::handleQrResult,
+            onDismiss = { viewModel.setQrScannerDialog(false) }
+        )
+    }
+
+    if (addToHomeDialog) {
+        AddToHomeChoiceDialog(
+            onPinToLauncher = viewModel::pinToAndroidHomeScreen,
+            onAddToCryndalGrid = viewModel::addCurrentToHome,
+            onDismiss = { viewModel.setAddToHomeDialog(false) }
+        )
+    }
+
+    if (orientationDialog) {
+        OrientationDialog(
+            current = orientationMode,
+            onSelect = viewModel::setOrientationMode,
+            onDismiss = { viewModel.setOrientationDialog(false) }
+        )
+    }
+
+    if (textSizeDialog) {
+        TextSizeDialog(
+            currentZoom = textZoom,
+            onChangeZoom = viewModel::setTextZoom,
+            onDismiss = { viewModel.setTextSizeDialog(false) }
+        )
+    }
+
+    if (clearDataDialog) {
+        ClearDataDialog(
+            onClear = viewModel::clearSelectedData,
+            onDismiss = { viewModel.setClearDataDialog(false) }
+        )
+    }
+
+    if (customizeMenuDialog) {
+        CustomizeMenuDialog(
+            items = menuItems,
+            onSave = viewModel::saveMenuConfig,
+            onReset = viewModel::resetMenuConfig,
+            onDismiss = { viewModel.setCustomizeMenuDialog(false) }
+        )
+    }
+
+    pageQrUrl?.let { qrUrl ->
+        PageQrDialog(
+            url = qrUrl,
+            onShare = { u -> viewModel.shareCurrentPage(context, u) },
+            onDismiss = viewModel::dismissPageQr
+        )
+    }
+
+    pageStats?.let { stats ->
+        PageStatsDialog(
+            stats = stats,
+            onDismiss = viewModel::dismissPageStats
+        )
+    }
+
+    extractedLinks?.let { links ->
+        ExtractedLinksSheet(
+            links = links,
+            onOpenInNewTab = { url ->
+                viewModel.dismissExtractedLinks()
+                viewModel.openTab(url, activeTab?.isIncognito == true)
+            },
+            onDismiss = viewModel::dismissExtractedLinks
+        )
+    }
+
+    pageScreenshot?.let { (shotTitle, shotBitmap) ->
+        PageScreenshotDialog(
+            title = shotTitle,
+            bitmap = shotBitmap,
+            onSaveToGallery = { viewModel.saveScreenshotToGallery(shotBitmap) },
+            onShare = { viewModel.shareScreenshot(context, shotBitmap) },
+            onDismiss = viewModel::dismissPageScreenshot
+        )
+    }
+}
+
+@Composable
+private fun TopAddressBar(
+    tab: TabSnapshot?,
+    addressText: String,
+    isFocused: Boolean,
+    knownUpdateVersion: String?,
+    isEn: Boolean,
+    onFocusChanged: (Boolean) -> Unit,
+    onAddressChange: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onSecurityClick: () -> Unit,
+    onTubeClick: () -> Unit,
+    onUpdateClick: () -> Unit,
+    onMediaDownloadClick: () -> Unit,
+    onReloadStopClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val url = tab?.url.orEmpty()
+    val isIncognito = tab?.isIncognito == true
+    val blockedCount = tab?.blockedAds ?: 0
+    val isReal = url.startsWith("http://") || url.startsWith("https://")
+    val isHttps = url.startsWith("https://")
+    val isYt = Tube.isYouTube(url)
+    val isYtVideo = isYt && Tube.videoId(url) != null
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = when {
+                isIncognito -> cs.tertiaryContainer.copy(alpha = 0.55f)
+                isFocused -> cs.surfaceContainerLowest
+                else -> cs.surfaceContainer
+            },
+            border = BorderStroke(
+                width = if (isFocused) 1.5.dp else 1.dp,
+                color = when {
+                    isFocused -> cs.primary
+                    isIncognito -> cs.tertiary.copy(alpha = 0.5f)
+                    else -> cs.outlineVariant.copy(alpha = 0.55f)
+                }
+            ),
+            tonalElevation = if (isFocused) 2.dp else 0.dp,
+            modifier = Modifier
+                .weight(1f)
+                .height(40.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 5.dp, end = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 34.dp, height = 40.dp)
+                        .testTag("security_icon_button")
+                        .clickable(onClick = onSecurityClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = when {
+                            isIncognito -> cs.tertiaryContainer
+                            isHttps -> cs.primaryContainer
+                            isReal -> cs.errorContainer.copy(alpha = 0.65f)
+                            else -> cs.surfaceContainerHigh
+                        },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            val iconRes = when {
+                                isIncognito -> R.drawable.ic_privacy_tip
+                                isHttps -> R.drawable.ic_lock
+                                else -> R.drawable.ic_public
+                            }
+                            Icon(
+                                painter = painterResource(iconRes),
+                                contentDescription = stringResource(R.string.cd_security),
+                                tint = when {
+                                    isIncognito -> cs.onTertiaryContainer
+                                    isHttps -> cs.onPrimaryContainer
+                                    isReal -> cs.onErrorContainer
+                                    else -> cs.onSurfaceVariant
+                                },
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (addressText.isEmpty()) {
+                        Text(
+                            text = if (isEn) "Search or enter URL" else Lang.t("লিখুন বা সার্চ করুন"),
+                            color = cs.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = addressText,
+                        onValueChange = onAddressChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = cs.onSurface,
+                            fontFamily = if (isFocused) JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
+                            fontWeight = if (isFocused) FontWeight.Normal else FontWeight.Medium,
+                            fontSize = 14.sp
+                        ),
+                        cursorBrush = SolidColor(cs.primary),
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Go,
+                            keyboardType = KeyboardType.Uri
+                        ),
+                        keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("url_input")
+                            .onFocusChanged { onFocusChanged(it.isFocused) }
+                    )
+                }
+
+                if (!isFocused && blockedCount > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = cs.secondaryContainer.copy(alpha = 0.9f),
+                        modifier = Modifier
+                            .padding(end = 3.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onSecurityClick)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_shield),
+                                contentDescription = null,
+                                tint = cs.onSecondaryContainer,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = blockedCount.toString(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSecondaryContainer,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                if (isFocused && addressText.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onAddressChange("") },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_close),
+                            contentDescription = stringResource(R.string.cd_clear),
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                } else if (isReal) {
+                    IconButton(
+                        onClick = onReloadStopClick,
+                        modifier = Modifier
+                            .size(32.dp)
+                            .testTag("reload_stop_button")
+                    ) {
+                        Icon(
+                            painter = painterResource(if (tab?.isLoading == true) R.drawable.ic_close else R.drawable.ic_refresh),
+                            contentDescription = if (tab?.isLoading == true) stringResource(R.string.cd_stop) else stringResource(R.string.cd_reload),
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (isYt) {
+            Surface(
+                shape = RoundedCornerShape(19.dp),
+                color = cs.primary,
+                shadowElevation = 1.dp,
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(19.dp))
+                    .testTag("tube_pill_button")
+                    .clickable(onClick = onTubeClick)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_download),
+                        contentDescription = null,
+                        tint = cs.onPrimary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
+                        text = if (isYtVideo) Lang.t("ভিডিও") else Lang.t("ডাউনলোড"),
+                        color = cs.onPrimary,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        } else if (isReal) {
+            Box(
+                modifier = Modifier
+                    .size(width = 40.dp, height = 48.dp)
+                    .testTag("toolbar_download_button")
+                    .clickable(onClick = onMediaDownloadClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = cs.primaryContainer.copy(alpha = 0.85f),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = Lang.t("ডাউনলোড"),
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        if (knownUpdateVersion != null && !isFocused) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = cs.tertiaryContainer,
+                border = BorderStroke(1.dp, cs.tertiary.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .testTag("update_pill_button")
+                    .clickable(onClick = onUpdateClick)
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 9.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "↑ $knownUpdateVersion",
+                        color = cs.onTertiaryContainer,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FindInPageBar(
+    query: String,
+    matchText: String,
+    onQueryChange: (String) -> Unit,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    onClose: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = cs.surfaceContainerHigh,
+            modifier = Modifier
+                .weight(1f)
+                .height(40.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(painterResource(R.drawable.ic_search), contentDescription = null, modifier = Modifier.size(17.dp), tint = cs.onSurfaceVariant)
+                Spacer(modifier = Modifier.width(8.dp))
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(Lang.t("পেজে খুঁজুন"), color = cs.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(color = cs.onSurface, fontSize = 14.sp),
+                        cursorBrush = SolidColor(cs.primary),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("find_in_page_input")
+                    )
+                }
+                if (matchText.isNotEmpty()) {
+                    Text(matchText, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                }
+            }
+        }
+        IconButton(onClick = onPrev, modifier = Modifier.size(40.dp, 48.dp).testTag("find_prev_button")) {
+            Icon(painterResource(R.drawable.ic_keyboard_arrow_up), contentDescription = Lang.t("আগের"))
+        }
+        IconButton(onClick = onNext, modifier = Modifier.size(40.dp, 48.dp).testTag("find_next_button")) {
+            Icon(painterResource(R.drawable.ic_keyboard_arrow_down), contentDescription = Lang.t("পরের"))
+        }
+        IconButton(onClick = onClose, modifier = Modifier.size(40.dp, 48.dp).testTag("find_close_button")) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close))
+        }
+    }
+}
+
+@Composable
+private fun AnimatedTopBarContainer(
+    visible: Boolean,
+    fractionState: State<Float>,
+    topBarHeightPx: Int,
+    onMeasuredHeight: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val shouldCompose by remember { derivedStateOf { fractionState.value > 0.01f } }
+    if (!visible || !shouldCompose) return
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { onMeasuredHeight(it.height) }
+            .graphicsLayer {
+                val f = fractionState.value
+                translationY = -(1f - f) * (topBarHeightPx + 32f)
+                alpha = f
+            }
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun AnimatedBottomBarContainer(
+    visible: Boolean,
+    fractionState: State<Float>,
+    bottomBarHeightPx: Int,
+    onMeasuredHeight: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    val shouldCompose by remember { derivedStateOf { fractionState.value > 0.01f } }
+    if (!visible || !shouldCompose) return
+    val cs = MaterialTheme.colorScheme
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { onMeasuredHeight(it.height) }
+            .graphicsLayer {
+                val f = fractionState.value
+                translationY = (1f - f) * (bottomBarHeightPx + 32f)
+                alpha = f
+            }
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = cs.surfaceContainerLow.copy(alpha = 0.98f),
+            tonalElevation = 3.dp,
+            shadowElevation = 4.dp,
+            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            content()
+        }
+    }
+}
+
+private class InsetBlockingFrameLayout(context: Context) : FrameLayout(context) {
+    init {
+        fitsSystemWindows = false
+        setPadding(0, 0, 0, 0)
+        ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> WindowInsetsCompat.CONSUMED }
+    }
+
+    override fun dispatchApplyWindowInsets(insets: PlatformWindowInsets): PlatformWindowInsets {
+        return consumedPlatformInsets(insets)
+    }
+
+    override fun onApplyWindowInsets(insets: PlatformWindowInsets): PlatformWindowInsets {
+        return consumedPlatformInsets(insets)
+    }
+
+    private fun consumedPlatformInsets(insets: PlatformWindowInsets): PlatformWindowInsets {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            PlatformWindowInsets.CONSUMED
+        } else {
+            @Suppress("DEPRECATION")
+            insets.consumeSystemWindowInsets()
+        }
+    }
+}
