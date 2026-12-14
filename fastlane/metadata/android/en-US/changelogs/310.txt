@@ -1,0 +1,15 @@
+3.1.0
+
+- Extensions screen: install userscripts from Tampermonkey, GreasyFork or a
+  URL, import an extension .zip, and turn each one on or off.
+- Ten built-in addons: cookie banner auto-reject, YouTube ad and sponsor skip,
+  return YouTube dislike, tracking and redirect cleaner, unlock copy and paste,
+  promo and overlay remover, YouTube background and 4x speed, GitHub code
+  enhancer, AMOLED black booster, reading typography.
+- Full encrypted backup and restore (AES-256-GCM): pick settings, profile,
+  passwords, bookmarks, history, tabs and site logins one by one, then restore
+  them on another phone. Bug report sends the debug log.
+- JavaScript dialogs work: alert, confirm, prompt and leave-page warning, with
+  site permission requests and data: URL downloads.
+- Player opens straight from the media detector, and the app can ask to become
+  your default browser.

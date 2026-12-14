@@ -28,7 +28,7 @@
 
   <p>
     <a href="https://github.com/cryndal-software/cryndal-browser/releases">
-      <img src="https://img.shields.io/badge/Version-3.0%20Stable-0B57D0?style=flat-square" alt="Version 3.0 Stable" />
+      <img src="https://img.shields.io/badge/Version-3.1.0-0B57D0?style=flat-square" alt="Version 3.1.0" />
     </a>
     <a href="https://github.com/cryndal-software/cryndal-browser/actions/workflows/build.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/cryndal-software/cryndal-browser/build.yml?branch=main&style=flat-square&label=Build" alt="Build Status" />
@@ -59,7 +59,7 @@
 ---
 
 > [!TIP]
-> **Cryndal Browser v3.0 Stable (`versionCode 301`) is here!** Rebuilt from the ground up in **Kotlin**, **Jetpack Compose (Material Design 3)**, and **Gradle**, v3.0 delivers a faster, cleaner experience with a built-in AI assistant, categorized media detector, live tab previews, and Media3 playback — and installs smoothly over `v2.0.0` while keeping your data.
+> **Cryndal Browser v3.1.0 (`versionCode 310`) is here.** Userscripts and extensions, a full encrypted backup that can carry settings, bookmarks, history and site logins to a new phone, working JavaScript dialogs, and a player that opens straight from the media detector. It installs over 3.0 and keeps your data.
 
 ---
 
@@ -80,6 +80,8 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 - **Custom User-Agent & Data Saver**: Switch between Android Mobile, Desktop Chrome, Tablet, iPhone Safari, or custom User-Agent strings, plus quick toggles for JavaScript and image loading.
 - **Bilingual Experience**: Complete **English** and **Bengali (বাংলা)** interface with one-tap page translation.
 - **Customizable 3-Page Menu**: Reorder or toggle menu actions to fit your daily workflow.
+- **Userscripts & Addons**: install a `.user.js` from Tampermonkey, GreasyFork or any URL, import an extension `.zip`, and switch each one on or off. Ten built-in addons ship with the app, such as cookie banner auto-reject, YouTube ad and sponsor skip, return YouTube dislike, tracking and redirect cleaner, unlock copy and paste, and an AMOLED black booster.
+- **JavaScript Dialogs & Permissions**: `alert`, `confirm`, `prompt` and the leave-page warning show as native dialogs, site permission requests are answered in-app, and `data:` URL downloads are saved.
 
 ### Media Player & Smart Downloads
 - **Built-in Media3 ExoPlayer**: Plays `MP4`, `WebM`, `MKV`, `MOV`, `MP3`, `M4A`, `HLS (.m3u8)`, and `DASH (.mpd)` streams with gesture controls (brightness, volume, seek), aspect ratio modes (`Fit`, `Fill`, `Stretch`), `0.5x`–`2.0x` playback speed, audio track switching, and hardware/software decoder fallback.
@@ -91,7 +93,8 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 - **Built-in Ad & Tracker Blocker**: Blocks known advertising and tracking domains (`adblock.txt`), includes a **Site Panel** with a live blocked-ad counter and per-site switches, plus an interactive **Mark as Ad** selector to hide unwanted page elements.
 - **Inspector Tools**: Live **Network Log** (showing allowed vs. blocked requests) and **Resource Sniffer** for inspecting page assets.
 - **SSL Certificate Warnings**: Alerts you before loading sites with untrusted or invalid certificates.
-- **Encrypted Password Vault & Autofill**: Credentials are encrypted locally using the **Android Keystore**, protected behind **Biometric / Device Lock** authentication, with one-tap login autofill, Chrome CSV import, and passphrase-encrypted full backups.
+- **Encrypted Password Vault & Autofill**: Credentials are encrypted locally using the **Android Keystore**, protected behind **Biometric / Device Lock** authentication, with one-tap login autofill and passphrase-encrypted full backups.
+- **Full Encrypted Backup**: One AES-256-GCM backup file, with each part chosen by you: settings, profile, passwords, bookmarks, history, tabs and site logins. Open it on a new phone to restore.
 - **One-Tap Data Clear**: Wipe history, cookies, cache, and site data directly from Settings.
 
 ### Productivity & BYOK AI Assistant
