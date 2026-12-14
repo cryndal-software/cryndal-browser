@@ -38,8 +38,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +84,7 @@ import com.cryndal.browser.BuildConfig
 import com.cryndal.browser.MainActivity
 import com.cryndal.browser.R
 import com.cryndal.browser.core.AdBlock
+import com.cryndal.browser.core.ApkProvider
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
@@ -90,6 +95,7 @@ import com.cryndal.browser.media.DownloadApps
 import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.Updater
 import com.cryndal.browser.security.Backup
+import com.cryndal.browser.security.BackupOptions
 import com.cryndal.browser.security.Creds
 import com.cryndal.browser.ui.browser.HideBarsMode
 import com.cryndal.browser.ui.browser.UpdateAvailableDialog
@@ -109,7 +115,9 @@ import java.util.Locale
 fun SettingsScreen(
     onBack: () -> Unit,
     onOpenPasswords: () -> Unit,
-    onSettingsChanged: () -> Unit
+    onSettingsChanged: () -> Unit,
+    onPrepareBackup: () -> Unit = {},
+    onBackupRestored: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -170,9 +178,16 @@ fun SettingsScreen(
     var diagDialogText by remember { mutableStateOf<String?>(null) }
     var pendingUpdatePrompt by remember { mutableStateOf<UpdatePromptData?>(null) }
 
+    var showCreateBackupDialog by remember { mutableStateOf(false) }
+    var backupOptions by remember { mutableStateOf(BackupOptions()) }
+    var pendingSavePass by remember { mutableStateOf("") }
+    var pendingSaveOptions by remember { mutableStateOf(BackupOptions()) }
     var pendingPassphraseFor by remember { mutableStateOf<String?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var backupPass by remember { mutableStateOf("") }
+    var showBugReportDialog by remember { mutableStateOf(false) }
+    var bugReportNote by remember { mutableStateOf("") }
+    var bugAttachLog by remember { mutableStateOf(true) }
 
     fun openExternal(url: String) {
         try {
@@ -192,10 +207,24 @@ fun SettingsScreen(
     val createBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        if (uri != null) {
-            pendingRestoreUri = uri
-            backupPass = ""
-            pendingPassphraseFor = "save"
+        val passToUse = pendingSavePass
+        val optsToUse = pendingSaveOptions
+        pendingSavePass = ""
+        if (uri != null && passToUse.length >= 6) {
+            Thread {
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        Backup.save(context, out, passToUse, optsToUse)
+                    }
+                    activity?.runOnUiThread {
+                        Toast.makeText(context, Lang.t("ব্যাকআপ সেভ হয়েছে"), Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Exception) {
+                    activity?.runOnUiThread {
+                        Toast.makeText(context, Lang.t("ব্যাকআপ করা যায়নি"), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
         }
     }
 
@@ -550,15 +579,19 @@ fun SettingsScreen(
                         SettingsRow(
                             iconRes = R.drawable.ic_backup,
                             title = Lang.t("সব কিছু ব্যাকআপ নিন"),
-                            subtitle = Lang.t("প্রোফাইল নাম, ছবি, পাসওয়ার্ড, বুকমার্ক ও ইতিহাস"),
+                            subtitle = Lang.t("কী কী ব্যাকআপ নেবেন তা বাছুন (সেটিংস, পাসওয়ার্ড, ট্যাব, লগইন)"),
                             tag = "settings_backup_all_row",
-                            onClick = { createBackupLauncher.launch("cryndal-backup.cryndal") }
+                            onClick = {
+                                backupOptions = BackupOptions()
+                                backupPass = ""
+                                showCreateBackupDialog = true
+                            }
                         )
                         SectionDivider()
                         SettingsRow(
                             iconRes = R.drawable.ic_restore,
                             title = Lang.t("ব্যাকআপ ফিরিয়ে আনুন"),
-                            subtitle = Lang.t("প্রোফাইল ও ব্রাউজারের সব তথ্য ফিরিয়ে আনুন"),
+                            subtitle = Lang.t("নতুন ফোনে সব ডেটা, সেটিংস ও সাইট লগইনসহ ফিরিয়ে আনুন"),
                             tag = "settings_restore_all_row",
                             onClick = { openBackupLauncher.launch(arrayOf("*/*")) }
                         )
@@ -586,6 +619,19 @@ fun SettingsScreen(
                                         Toast.makeText(context, Lang.t("লগ সেভ করা যায়নি"), Toast.LENGTH_SHORT).show()
                                     }
                                 }
+                            }
+                        )
+                        SectionDivider()
+                        SettingsRow(
+                            iconRes = R.drawable.ic_bug_report,
+                            title = Lang.t("বাগ রিপোর্ট করুন"),
+                            subtitle = "report.cryndal@gmail.com",
+                            tag = "settings_bug_report_row",
+                            trailingChevron = true,
+                            onClick = {
+                                bugReportNote = ""
+                                bugAttachLog = true
+                                showBugReportDialog = true
                             }
                         )
                         SectionDivider()
@@ -1076,55 +1122,117 @@ fun SettingsScreen(
         )
     }
 
+    if (showCreateBackupDialog) {
+        BackupCreateDialog(
+            options = backupOptions,
+            onOptionsChange = { backupOptions = it },
+            passphrase = backupPass,
+            onPassphraseChange = { backupPass = it },
+            onDismiss = { showCreateBackupDialog = false },
+            onConfirm = {
+                pendingSavePass = backupPass
+                pendingSaveOptions = backupOptions
+                showCreateBackupDialog = false
+                onPrepareBackup()
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                createBackupLauncher.launch("cryndal-backup-$stamp.cryndal")
+            }
+        )
+    }
+
     if (pendingPassphraseFor != null && pendingRestoreUri != null) {
         val mode = pendingPassphraseFor!!
         val uri = pendingRestoreUri!!
+        val minLen = if (mode == "save") 6 else 4
         AlertDialog(
             onDismissRequest = { pendingPassphraseFor = null },
             title = { Text(if (mode == "save") Lang.t("সব কিছু ব্যাকআপ নিন") else Lang.t("ব্যাকআপ ফিরিয়ে আনুন")) },
             text = {
-                Column {
-                    Text(
-                        text = Lang.t("ব্যাকআপ ফাইলে প্রোফাইল নাম ও ছবি, সেটিংস, বুকমার্ক, ইতিহাস আর পাসওয়ার্ড সব থাকে, পাসফ্রেজ দিয়ে এনক্রিপ্ট করা।"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = cs.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.primaryContainer.copy(alpha = 0.42f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = Lang.t("AES-256-GCM এনক্রিপ্টেড সম্পূর্ণ ব্যাকআপ"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.primary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = Lang.t("এতে আপনার সব সেটিংস, প্রোফাইল, পাসওয়ার্ড, বুকমার্ক, ইতিহাস, স্পিড ডায়াল, খোলা ট্যাব, এআই চ্যাট, সেভ করা পেজ ও ওয়েবসাইট লগইন সেশন (কুকি) সুরক্ষিত থাকবে।"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurface
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = Lang.t("পরামর্শ: শক্তিশালী পাসফ্রেজ দিন, পাসফ্রেজ মনে রাখুন এবং এই ব্যাকআপ ফাইলটি কখনো কারো সাথে শেয়ার করবেন না—এতে আপনার লগইন সেশন ও পাসওয়ার্ড রয়েছে।"),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.error
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = backupPass,
                         onValueChange = { backupPass = it },
-                        label = { Text(Lang.t("পাসফ্রেজ (কমপক্ষে ৪ অক্ষর)")) },
+                        label = {
+                            Text(
+                                if (mode == "save") Lang.t("পাসফ্রেজ (কমপক্ষে ৬ অক্ষর)")
+                                else Lang.t("পাসফ্রেজ (কমপক্ষে ৪ অক্ষর)")
+                            )
+                        },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("backup_passphrase_input")
                     )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (backupPass.length < 4) {
-                            Toast.makeText(context, Lang.t("কমপক্ষে ৪ অক্ষর লিখুন"), Toast.LENGTH_SHORT).show()
+                        if (backupPass.length < minLen) {
+                            Toast.makeText(
+                                context,
+                                if (mode == "save") Lang.t("কমপক্ষে ৬ অক্ষরের শক্তিশালী পাসফ্রেজ লিখুন")
+                                else Lang.t("কমপক্ষে ৪ অক্ষর লিখুন"),
+                                Toast.LENGTH_SHORT
+                            ).show()
                             return@TextButton
                         }
+                        if (mode == "save") {
+                            onPrepareBackup()
+                        }
+                        val passToUse = backupPass
                         pendingPassphraseFor = null
                         Thread {
                             try {
                                 if (mode == "save") {
                                     context.contentResolver.openOutputStream(uri)?.use { out ->
-                                        Backup.save(context, out, backupPass)
+                                        Backup.save(context, out, passToUse)
                                     }
                                     activity?.runOnUiThread {
                                         Toast.makeText(context, Lang.t("ব্যাকআপ সেভ হয়েছে"), Toast.LENGTH_SHORT).show()
                                     }
                                 } else {
                                     val counts = context.contentResolver.openInputStream(uri)?.use { input ->
-                                        Backup.restore(context, input, backupPass)
-                                    } ?: intArrayOf(0, 0, 0)
+                                        Backup.restore(context, input, passToUse)
+                                    } ?: intArrayOf(0, 0, 0, 0, 0)
                                     activity?.runOnUiThread {
+                                        onBackupRestored()
+                                        val pw = counts.getOrElse(0) { 0 }
+                                        val bm = counts.getOrElse(1) { 0 }
+                                        val tabs = counts.getOrElse(3) { 0 }
+                                        val logins = counts.getOrElse(4) { 0 }
                                         Toast.makeText(
                                             context,
-                                            "${Lang.t("ব্যাকআপ ফিরিয়ে আনা হয়েছে")} (${counts[0]}, ${counts[1]}, ${counts[2]})",
+                                            "${Lang.t("ব্যাকআপ ফিরিয়ে আনা হয়েছে")} ($pw ${Lang.t("পাসওয়ার্ড")}, $bm ${Lang.t("বুকমার্ক")}, $tabs ${Lang.t("ট্যাব")}, $logins ${Lang.t("সাইট লগইন")})",
                                             Toast.LENGTH_LONG
                                         ).show()
                                         val restart = Intent(context, MainActivity::class.java).apply {
@@ -1151,6 +1259,129 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { pendingPassphraseFor = null }) { Text(Lang.t("বাতিল")) }
+            }
+        )
+    }
+
+    if (showBugReportDialog) {
+        val logFile = remember(showBugReportDialog) { Trace.file(context) }
+        val hasLog = logFile != null && logFile.exists() && logFile.length() > 0L
+        AlertDialog(
+            onDismissRequest = { showBugReportDialog = false },
+            title = { Text(Lang.t("বাগ রিপোর্ট করুন")) },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = cs.secondaryContainer.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "report.cryndal@gmail.com",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.onSecondaryContainer
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = Lang.t("অ্যাপে কোনো সমস্যা, বাগ বা ক্র্যাশ দেখলে নিচে লিখে ইমেইল পাঠান। ডিভাইস ও ব্রাউজারের তথ্য স্বয়ংক্রিয়ভাবে যুক্ত হবে।"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = bugReportNote,
+                        onValueChange = { bugReportNote = it },
+                        label = { Text(Lang.t("সমস্যার বিবরণ লিখুন")) },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("bug_report_note_input")
+                    )
+                    if (hasLog) {
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { bugAttachLog = !bugAttachLog }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = bugAttachLog,
+                                onCheckedChange = { bugAttachLog = it }
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = Lang.t("ডিবাগ লগ যুক্ত করুন"),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val wvVer = try {
+                            context.packageManager.getPackageInfo("com.google.android.webview", 0).versionName ?: "?"
+                        } catch (_: Exception) {
+                            "?"
+                        }
+                        val note = bugReportNote.trim().ifEmpty { "(No description provided)" }
+                        val subject = "Cryndal Browser v${BuildConfig.VERSION_NAME} Bug Report"
+                        val body = buildString {
+                            appendLine(note)
+                            appendLine()
+                            appendLine("--- Diagnostics ---")
+                            appendLine("App: Cryndal Browser v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                            appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+                            appendLine("WebView: $wvVer")
+                        }
+                        val logUri: Uri? = if (bugAttachLog && hasLog && logFile != null) {
+                            ApkProvider.shared = logFile
+                            Uri.parse("content://${ApkProvider.AUTHORITY}/cryndal-bug-report-log.txt")
+                        } else {
+                            null
+                        }
+                        showBugReportDialog = false
+                        try {
+                            val emailSelector = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"))
+                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                                selector = emailSelector
+                                putExtra(Intent.EXTRA_EMAIL, arrayOf("report.cryndal@gmail.com"))
+                                putExtra(Intent.EXTRA_SUBJECT, subject)
+                                putExtra(Intent.EXTRA_TEXT, body)
+                                if (logUri != null) {
+                                    putExtra(Intent.EXTRA_STREAM, logUri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                            }
+                            context.startActivity(Intent.createChooser(sendIntent, Lang.t("বাগ রিপোর্ট করুন")))
+                        } catch (_: Exception) {
+                            try {
+                                val mailtoUri = Uri.parse(
+                                    "mailto:report.cryndal@gmail.com?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}"
+                                )
+                                context.startActivity(Intent(Intent.ACTION_SENDTO, mailtoUri))
+                            } catch (_: Exception) {
+                                Toast.makeText(context, Lang.t("কোনো ইমেইল অ্যাপ পাওয়া যায়নি"), Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("bug_report_send_button")
+                ) {
+                    Text(Lang.t("ইমেইল পাঠান"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBugReportDialog = false }) { Text(Lang.t("বাতিল")) }
             }
         )
     }

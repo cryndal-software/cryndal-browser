@@ -39,6 +39,7 @@ class ApkProvider : ContentProvider() {
         return when {
             path.endsWith(".png") -> "image/png"
             path.endsWith(".jpg") || path.endsWith(".jpeg") -> "image/jpeg"
+            path.endsWith(".txt") || path.endsWith(".log") -> "text/plain"
             path.endsWith(".mht") || path.endsWith(".mhtml") -> "multipart/related"
             else -> "application/vnd.android.package-archive"
         }

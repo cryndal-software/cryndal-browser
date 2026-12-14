@@ -19,6 +19,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets as PlatformWindowInsets
+import android.webkit.WebView
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -28,6 +29,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,9 +51,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -55,6 +60,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -368,7 +374,7 @@ fun BrowserScreen(
     val density = LocalDensity.current
     var topBarHeightPx by remember { mutableIntStateOf(0) }
     var floatingTopCardHeightPx by remember { mutableIntStateOf(0) }
-    var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     val onHomePage = viewModel.isHomeUrl(activeTab?.url)
     val topAutoHides = hideBarsMode == HideBarsMode.BOTH || hideBarsMode == HideBarsMode.TOP_ONLY
@@ -378,7 +384,7 @@ fun BrowserScreen(
 
     val effectiveTopVisible = !isFullscreenBrowser &&
         (onHomePage || topBarVisible || findVisible || isUrlFocused || activeTab?.isLoading == true)
-    val effectiveBottomVisible = !isFullscreenBrowser && !findVisible && (onHomePage || bottomBarVisible)
+    val effectiveBottomVisible = !isFullscreenBrowser && !findVisible && !isImeVisible && (onHomePage || bottomBarVisible)
 
     val topFractionState = animateFloatAsState(
         targetValue = if (effectiveTopVisible) 1f else 0f,
@@ -387,14 +393,6 @@ fun BrowserScreen(
             stiffness = Spring.StiffnessMediumLow
         ),
         label = "top_bar_slide"
-    )
-    val bottomFractionState = animateFloatAsState(
-        targetValue = if (effectiveBottomVisible) 1f else 0f,
-        animationSpec = spring(
-            dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = Spring.StiffnessMediumLow
-        ),
-        label = "bottom_bar_slide"
     )
 
     val floatingTopCardHeightDp = with(density) { floatingTopCardHeightPx.toDp() }
@@ -437,12 +435,10 @@ fun BrowserScreen(
 
     val bottomBarBody: @Composable () -> Unit = {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (bottomDocked) {
-                HorizontalDivider(
-                    thickness = 1.dp,
-                    color = cs.outlineVariant.copy(alpha = 0.45f)
-                )
-            }
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = cs.outlineVariant.copy(alpha = 0.45f)
+            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -619,7 +615,17 @@ fun BrowserScreen(
             .fillMaxSize()
             .background(cs.background)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (!isFullscreenBrowser) {
+                        Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
             // Docked Top Bar (flush Chrome Android 56dp toolbar directly above WebView)
             if (!isFullscreenBrowser && topDocked) {
                 Surface(
@@ -661,15 +667,14 @@ fun BrowserScreen(
                 WindowInsets.statusBars
                     .union(WindowInsets.displayCutout)
                     .union(WindowInsets.navigationBars)
+                    .union(WindowInsets.ime)
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .then(if (!isFullscreenBrowser && !topDocked) Modifier.statusBarsPadding() else Modifier)
-                    .then(if (!isFullscreenBrowser && !bottomDocked) Modifier.navigationBarsPadding() else Modifier)
                     .consumeWindowInsets(consumedWebViewInsets)
-                    .imePadding()
             ) {
                 // Active WebView Host (isolated so progress/badge updates never recompose WebView)
                 val hostContext = activity ?: context
@@ -1255,15 +1260,37 @@ fun BrowserScreen(
             }
             }
 
-            // Docked Bottom Bar (when auto-hide bottom bar is disabled or on Home)
-            if (!isFullscreenBrowser && !findVisible && bottomDocked) {
-                Surface(
-                    shape = RectangleShape,
-                    color = cs.surfaceContainerLow,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(modifier = Modifier.navigationBarsPadding()) {
-                        bottomBarBody()
+            // Bottom Bar in Column flow so it never overlaps website bottom/login buttons
+            if (!isFullscreenBrowser && !findVisible) {
+                if (bottomDocked) {
+                    if (!isImeVisible) {
+                        Surface(
+                            shape = RectangleShape,
+                            color = cs.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            bottomBarBody()
+                        }
+                    }
+                } else {
+                    AnimatedVisibility(
+                        visible = effectiveBottomVisible,
+                        enter = expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = tween(180)
+                        ) + fadeIn(tween(150)),
+                        exit = shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = tween(160)
+                        ) + fadeOut(tween(130))
+                    ) {
+                        Surface(
+                            shape = RectangleShape,
+                            color = cs.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            bottomBarBody()
+                        }
                     }
                 }
             }
@@ -1308,19 +1335,6 @@ fun BrowserScreen(
                         }
                     }
                 }
-            }
-        }
-
-        // Floating Bottom Bar (when bottom auto-hide is enabled on web pages)
-        if (!isFullscreenBrowser && !findVisible && !bottomDocked) {
-            AnimatedBottomBarContainer(
-                visible = true,
-                fractionState = bottomFractionState,
-                bottomBarHeightPx = bottomBarHeightPx,
-                onMeasuredHeight = { bottomBarHeightPx = it },
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                bottomBarBody()
             }
         }
     }
@@ -1837,7 +1851,7 @@ private fun WebViewContainerHost(
     val cs = MaterialTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val triggerPx = remember(density) { with(density) { 84.dp.toPx() } }
+    val triggerPx = remember(density) { with(density) { 112.dp.toPx() } }
 
     var pullDistancePx by remember { mutableFloatStateOf(0f) }
     var triggeredHaptic by remember { mutableStateOf(false) }
@@ -2415,57 +2429,24 @@ private fun AnimatedTopBarContainer(
     }
 }
 
-@Composable
-private fun AnimatedBottomBarContainer(
-    visible: Boolean,
-    fractionState: State<Float>,
-    bottomBarHeightPx: Int,
-    onMeasuredHeight: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
-) {
-    val shouldCompose by remember { derivedStateOf { fractionState.value > 0.01f } }
-    if (!visible || !shouldCompose) return
-    val cs = MaterialTheme.colorScheme
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .onSizeChanged { onMeasuredHeight(it.height) }
-            .graphicsLayer {
-                val f = fractionState.value
-                translationY = (1f - f) * (bottomBarHeightPx + 32f)
-                alpha = f
-            }
-            .navigationBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 5.dp)
-    ) {
-        Surface(
-            shape = RoundedCornerShape(22.dp),
-            color = cs.surfaceContainerLow.copy(alpha = 0.98f),
-            tonalElevation = 3.dp,
-            shadowElevation = 4.dp,
-            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            content()
-        }
-    }
-}
-
 private class PullRefreshWebContainer(context: Context) : FrameLayout(context) {
     var pullEnabled: Boolean = true
-    var triggerPx: Float = 220f
-    var maxPullPx: Float = 320f
+    var triggerPx: Float = 280f
+    var maxPullPx: Float = 400f
     var onPullOffset: ((Float) -> Unit)? = null
     var onTriggeredRefresh: (() -> Unit)? = null
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val startPullPx = maxOf(touchSlop * 4.5f, context.resources.displayMetrics.density * 36f)
     private var downX = 0f
     private var downY = 0f
+    private var minYDuringGesture = 0f
+    private var downScrollY = 0
     private var lastPullPx = 0f
     private var dragging = false
     private var blockedByAngle = false
+    private var domCheckState = DOM_CLEAR
+    private var gestureToken = 0
 
     init {
         fitsSystemWindows = false
@@ -2487,18 +2468,74 @@ private class PullRefreshWebContainer(context: Context) : FrameLayout(context) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
                 downY = ev.y
-                dragging = false
-                blockedByAngle = canChildScrollUp()
+                minYDuringGesture = ev.y
                 lastPullPx = 0f
+                dragging = false
+                gestureToken++
+                val child = if (childCount > 0) getChildAt(0) else null
+                downScrollY = child?.scrollY ?: 0
+                blockedByAngle = canChildScrollUp()
+                if (!blockedByAngle && child is WebView && child.settings.javaScriptEnabled) {
+                    domCheckState = DOM_PENDING
+                    val token = gestureToken
+                    val px = ev.x
+                    val py = ev.y
+                    val js = "(function(px,py){try{" +
+                        "var dpr=window.devicePixelRatio||1;" +
+                        "var se=document.scrollingElement||document.documentElement;" +
+                        "if((window.scrollY||0)>2||(se&&se.scrollTop>2))return 1;" +
+                        "var el=document.elementFromPoint(px/dpr,py/dpr);" +
+                        "while(el&&el!==document.documentElement){" +
+                        "if(el.tagName==='IFRAME'||el.tagName==='CANVAS'||el.tagName==='VIDEO')return 2;" +
+                        "if(el.scrollTop>2)return 1;" +
+                        "var st=getComputedStyle(el);var oy=st.overflowY;" +
+                        "if((oy==='auto'||oy==='scroll'||oy==='overlay')&&el.scrollHeight>el.clientHeight+4){" +
+                        "if(el.scrollTop>1)return 1;" +
+                        "if(st.overscrollBehaviorY==='contain'||st.overscrollBehaviorY==='none')return 2;" +
+                        "}" +
+                        "if(st.touchAction==='none'||st.touchAction==='pan-x')return 2;" +
+                        "el=el.parentElement;" +
+                        "}" +
+                        "var b=document.body?getComputedStyle(document.body):null;" +
+                        "var de=getComputedStyle(document.documentElement);" +
+                        "if((b&&(b.overscrollBehaviorY==='contain'||b.overscrollBehaviorY==='none'))||" +
+                        "(de&&(de.overscrollBehaviorY==='contain'||de.overscrollBehaviorY==='none')))return 2;" +
+                        "return 0;}catch(e){return 0;}})($px,$py)"
+                    try {
+                        child.evaluateJavascript(js) { res ->
+                            if (gestureToken == token) {
+                                val trimmed = res?.trim()?.trim('"')
+                                domCheckState = if (trimmed == "0") DOM_CLEAR else DOM_BLOCKED
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        domCheckState = DOM_CLEAR
+                    }
+                } else {
+                    domCheckState = if (blockedByAngle) DOM_BLOCKED else DOM_CLEAR
+                }
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 resetDrag()
                 blockedByAngle = true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (ev.y < minYDuringGesture) minYDuringGesture = ev.y
                 if (blockedByAngle || ev.pointerCount > 1) return false
-                if (canChildScrollUp()) {
+                val curScrollY = if (childCount > 0) getChildAt(0).scrollY else 0
+                if (curScrollY != downScrollY || canChildScrollUp()) {
                     blockedByAngle = true
+                    return false
+                }
+                if (minYDuringGesture < downY - touchSlop) {
+                    blockedByAngle = true
+                    return false
+                }
+                if (domCheckState == DOM_BLOCKED) {
+                    blockedByAngle = true
+                    return false
+                }
+                if (domCheckState == DOM_PENDING) {
                     return false
                 }
                 val dx = ev.x - downX
@@ -2507,7 +2544,7 @@ private class PullRefreshWebContainer(context: Context) : FrameLayout(context) {
                     blockedByAngle = true
                     return false
                 }
-                if (dy > touchSlop * 2.2f && dy > kotlin.math.abs(dx) * 1.8f) {
+                if (dy > startPullPx && dy > kotlin.math.abs(dx) * 2.2f) {
                     dragging = true
                     return true
                 }
@@ -2524,8 +2561,8 @@ private class PullRefreshWebContainer(context: Context) : FrameLayout(context) {
         if (!dragging) return super.onTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                val dy = (ev.y - downY - touchSlop * 2.2f).coerceAtLeast(0f)
-                val damped = (dy * 0.48f).coerceAtMost(maxPullPx)
+                val dy = (ev.y - downY - startPullPx).coerceAtLeast(0f)
+                val damped = (dy * 0.42f).coerceAtMost(maxPullPx)
                 lastPullPx = damped
                 onPullOffset?.invoke(damped)
             }
@@ -2549,7 +2586,14 @@ private class PullRefreshWebContainer(context: Context) : FrameLayout(context) {
         }
         dragging = false
         blockedByAngle = false
+        domCheckState = DOM_CLEAR
         lastPullPx = 0f
+    }
+
+    companion object {
+        private const val DOM_PENDING = 0
+        private const val DOM_CLEAR = 1
+        private const val DOM_BLOCKED = 2
     }
 
     override fun dispatchApplyWindowInsets(insets: PlatformWindowInsets): PlatformWindowInsets {

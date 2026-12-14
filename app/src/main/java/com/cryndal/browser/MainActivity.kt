@@ -235,7 +235,9 @@ class MainActivity : ComponentActivity() {
                         SettingsScreen(
                             onBack = { navController.popBackStack() },
                             onOpenPasswords = { navController.navigate(PasswordsRoute) },
-                            onSettingsChanged = { viewModel.onSettingsUpdated() }
+                            onSettingsChanged = { viewModel.onSettingsUpdated() },
+                            onPrepareBackup = { viewModel.prepareForBackup() },
+                            onBackupRestored = { viewModel.markRestoredForRestart() }
                         )
                     }
 
@@ -243,7 +245,9 @@ class MainActivity : ComponentActivity() {
                         ProfileScreen(
                             onBack = { navController.popBackStack() },
                             onOpenPasswords = { navController.navigate(PasswordsRoute) },
-                            onProfileUpdated = { viewModel.onSettingsUpdated() }
+                            onProfileUpdated = { viewModel.onSettingsUpdated() },
+                            onPrepareBackup = { viewModel.prepareForBackup() },
+                            onBackupRestored = { viewModel.markRestoredForRestart() }
                         )
                     }
 

@@ -223,6 +223,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var customViewToken: Long = 0L
     private var lastPlayerOpenUrl: String = ""
     private var lastPlayerOpenAt: Long = 0L
+    private var skipNextSessionSaveOnPause: Boolean = false
 
     private val _tabs = MutableStateFlow<List<TabSnapshot>>(emptyList())
     val tabs: StateFlow<List<TabSnapshot>> = _tabs.asStateFlow()
@@ -2361,7 +2362,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun prepareForBackup() {
+        saveSession()
+        try {
+            CookieManager.getInstance().flush()
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun markRestoredForRestart() {
+        skipNextSessionSaveOnPause = true
+    }
+
     fun saveSession() {
+        if (skipNextSessionSaveOnPause) return
         try {
             val arr = JSONArray()
             var activeUrlIdx = 0

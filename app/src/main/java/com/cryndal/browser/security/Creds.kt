@@ -17,6 +17,7 @@ import android.util.Base64
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -24,8 +25,11 @@ import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.NoSuchAlgorithmException
 import java.security.SecureRandom
 import java.util.Locale
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -43,6 +47,7 @@ object Creds {
     private const val KS_ALIAS = "cryndal_vault_key"
     private const val MAX_ENTRIES = 2000
     private const val PBKDF2_ITER = 120000
+    private const val PBKDF2_ITER_V2 = 210000
     private const val PBKDF2_KEY_BITS = 256
     private const val GCM_TAG_BITS = 128
     private const val IV_BYTES = 12
@@ -386,24 +391,48 @@ object Creds {
         return arr
     }
 
+    private fun deriveBackupKey(passphrase: String, salt: ByteArray, kdf: String, iter: Int): Pair<SecretKeySpec, String> {
+        val chosen = if (kdf == "PBKDF2WithHmacSHA256" && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            "PBKDF2WithHmacSHA1"
+        } else {
+            kdf
+        }
+        val factory = try {
+            SecretKeyFactory.getInstance(chosen) to chosen
+        } catch (_: NoSuchAlgorithmException) {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1") to "PBKDF2WithHmacSHA1"
+        }
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iter, PBKDF2_KEY_BITS)
+        val raw = factory.first.generateSecret(spec)
+        return SecretKeySpec(raw.encoded, "AES") to factory.second
+    }
+
     internal fun writeWrapped(out: OutputStream, kind: String, payload: Any, passphrase: String) {
-        val json = payload.toString().toByteArray(StandardCharsets.UTF_8)
+        val rawJson = payload.toString().toByteArray(StandardCharsets.UTF_8)
+        val gzBuf = ByteArrayOutputStream()
+        GZIPOutputStream(gzBuf).use { it.write(rawJson) }
+        val plainBytes = gzBuf.toByteArray()
+
         val rnd = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also { rnd.nextBytes(it) }
         val iv = ByteArray(IV_BYTES).also { rnd.nextBytes(it) }
-        val fac = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-        val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITER, PBKDF2_KEY_BITS)
-        val raw = fac.generateSecret(spec)
-        val key = SecretKeySpec(raw.encoded, "AES")
+        val preferredKdf = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            "PBKDF2WithHmacSHA256"
+        } else {
+            "PBKDF2WithHmacSHA1"
+        }
+        val (key, actualKdf) = deriveBackupKey(passphrase, salt, preferredKdf, PBKDF2_ITER_V2)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-        val enc = cipher.doFinal(json)
+        val enc = cipher.doFinal(plainBytes)
         val wrap = JSONObject().apply {
             put("app", "cryndal-browser")
             put("kind", kind)
-            put("v", 1)
-            put("kdf", "PBKDF2WithHmacSHA1")
-            put("iter", PBKDF2_ITER)
+            put("v", 2)
+            put("cipher", "AES-256-GCM")
+            put("comp", "gzip")
+            put("kdf", actualKdf)
+            put("iter", PBKDF2_ITER_V2)
             put("salt", Base64.encodeToString(salt, Base64.NO_WRAP))
             put("iv", Base64.encodeToString(iv, Base64.NO_WRAP))
             put("data", Base64.encodeToString(enc, Base64.NO_WRAP))
@@ -423,21 +452,32 @@ object Creds {
         if (wrap.optString("app", "") != "cryndal-browser") {
             throw IllegalArgumentException("unknown backup format")
         }
-        val ver = wrap.opt("v")
-        if (ver !is Number || ver.toInt() != 1) {
+        val ver = (wrap.opt("v") as? Number)?.toInt() ?: 0
+        if (ver != 1 && ver != 2) {
             throw IllegalArgumentException("unknown backup format")
         }
         val salt = Base64.decode(wrap.optString("salt", ""), Base64.NO_WRAP)
         val iv = Base64.decode(wrap.optString("iv", ""), Base64.NO_WRAP)
         val enc = Base64.decode(wrap.optString("data", ""), Base64.NO_WRAP)
+        val kdf = wrap.optString("kdf", "PBKDF2WithHmacSHA1").ifBlank { "PBKDF2WithHmacSHA1" }
+        val iter = wrap.optInt("iter", if (ver == 2) PBKDF2_ITER_V2 else PBKDF2_ITER).coerceIn(10000, 1000000)
+        val comp = wrap.optString("comp", "")
         val decrypted: String = try {
-            val fac = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA1")
-            val spec = PBEKeySpec(passphrase.toCharArray(), salt, PBKDF2_ITER, PBKDF2_KEY_BITS)
-            val raw = fac.generateSecret(spec)
-            val key = SecretKeySpec(raw.encoded, "AES")
+            val (key, _) = deriveBackupKey(passphrase, salt, kdf, iter)
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
-            String(cipher.doFinal(enc), StandardCharsets.UTF_8)
+            val plain = cipher.doFinal(enc)
+            if (comp == "gzip") {
+                GZIPInputStream(ByteArrayInputStream(plain)).use { gz ->
+                    val outBytes = ByteArrayOutputStream()
+                    val gTmp = ByteArray(8192)
+                    var gn: Int
+                    while (gz.read(gTmp).also { gn = it } != -1) outBytes.write(gTmp, 0, gn)
+                    String(outBytes.toByteArray(), StandardCharsets.UTF_8)
+                }
+            } else {
+                String(plain, StandardCharsets.UTF_8)
+            }
         } catch (e: GeneralSecurityException) {
             throw GeneralSecurityException("wrong passphrase or corrupt backup file", e)
         }

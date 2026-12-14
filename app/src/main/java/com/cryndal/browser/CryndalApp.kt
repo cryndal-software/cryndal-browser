@@ -18,10 +18,12 @@ import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.Trace
+import com.cryndal.browser.security.Backup
 
 class CryndalApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        Backup.applyPendingWebViewRestore(this)
         Trace.init(this)
         Lang.init(PrefsStore.prefs(this))
         Thread { AdBlock.init(this) }.start()

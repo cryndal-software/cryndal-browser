@@ -8,6 +8,8 @@
 
 package com.cryndal.browser.ui.profile
 
+import android.app.Activity
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -69,12 +71,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cryndal.browser.MainActivity
 import com.cryndal.browser.R
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.security.Backup
+import com.cryndal.browser.security.BackupOptions
 import com.cryndal.browser.security.Creds
+import com.cryndal.browser.ui.settings.BackupCreateDialog
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.min
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,9 +90,12 @@ import kotlin.math.min
 fun ProfileScreen(
     onBack: () -> Unit,
     onOpenPasswords: () -> Unit,
-    onProfileUpdated: () -> Unit
+    onProfileUpdated: () -> Unit,
+    onPrepareBackup: () -> Unit = {},
+    onBackupRestored: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val prefs = remember { PrefsStore.prefs(context) }
     var name by remember {
         mutableStateOf(
@@ -100,7 +111,11 @@ fun ProfileScreen(
         )
     }
 
-    var pendingPassphraseMode by remember { mutableStateOf<String?>(null) } // "save" or "restore"
+    var showCreateBackupDialog by remember { mutableStateOf(false) }
+    var backupOptions by remember { mutableStateOf(BackupOptions()) }
+    var pendingSavePass by remember { mutableStateOf("") }
+    var pendingSaveOptions by remember { mutableStateOf(BackupOptions()) }
+    var pendingPassphraseMode by remember { mutableStateOf<String?>(null) } // "restore"
     var pendingBackupUri by remember { mutableStateOf<Uri?>(null) }
     var backupPass by remember { mutableStateOf("") }
 
@@ -137,10 +152,24 @@ fun ProfileScreen(
     val createBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
-        if (uri != null) {
-            pendingBackupUri = uri
-            backupPass = ""
-            pendingPassphraseMode = "save"
+        val passToUse = pendingSavePass
+        val optsToUse = pendingSaveOptions
+        pendingSavePass = ""
+        if (uri != null && passToUse.length >= 6) {
+            Thread {
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        Backup.save(context, out, passToUse, optsToUse)
+                    }
+                    activity?.runOnUiThread {
+                        Toast.makeText(context, Lang.t("ব্যাকআপ সেভ হয়েছে"), Toast.LENGTH_SHORT).show()
+                    }
+                } catch (_: Exception) {
+                    activity?.runOnUiThread {
+                        Toast.makeText(context, Lang.t("ব্যাকআপ করা যায়নি"), Toast.LENGTH_LONG).show()
+                    }
+                }
+            }.start()
         }
     }
 
@@ -356,7 +385,9 @@ fun ProfileScreen(
                                 .fillMaxWidth()
                                 .clickable {
                                     prefs.edit().putString("profile.name", name.trim()).remove("profile_name").apply()
-                                    createBackupLauncher.launch("cryndal-backup.cryndal")
+                                    backupOptions = BackupOptions()
+                                    backupPass = ""
+                                    showCreateBackupDialog = true
                                 }
                                 .padding(horizontal = 16.dp, vertical = 14.dp)
                                 .testTag("profile_backup_item"),
@@ -384,7 +415,7 @@ fun ProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = Lang.t("প্রোফাইল নাম, ছবি, পাসওয়ার্ড, বুকমার্ক ও ইতিহাস"),
+                                    text = Lang.t("কী কী ব্যাকআপ নেবেন তা বাছুন (সেটিংস, পাসওয়ার্ড, ট্যাব, লগইন)"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -431,7 +462,7 @@ fun ProfileScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = Lang.t("প্রোফাইল ও ব্রাউজারের সব তথ্য ফিরিয়ে আনুন"),
+                                    text = Lang.t("নতুন ফোনে সব ডেটা, সেটিংস ও সাইট লগইনসহ ফিরিয়ে আনুন"),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -448,79 +479,137 @@ fun ProfileScreen(
         }
     }
 
+    if (showCreateBackupDialog) {
+        BackupCreateDialog(
+            options = backupOptions,
+            onOptionsChange = { backupOptions = it },
+            passphrase = backupPass,
+            onPassphraseChange = { backupPass = it },
+            onDismiss = { showCreateBackupDialog = false },
+            onConfirm = {
+                pendingSavePass = backupPass
+                pendingSaveOptions = backupOptions
+                showCreateBackupDialog = false
+                onPrepareBackup()
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                createBackupLauncher.launch("cryndal-backup-$stamp.cryndal")
+            }
+        )
+    }
+
     val mode = pendingPassphraseMode
     val uri = pendingBackupUri
     if (mode != null && uri != null) {
+        val minLen = if (mode == "save") 6 else 4
+        val cs = MaterialTheme.colorScheme
         AlertDialog(
             onDismissRequest = { pendingPassphraseMode = null },
             title = { Text(if (mode == "save") Lang.t("সব কিছু ব্যাকআপ নিন") else Lang.t("ব্যাকআপ ফিরিয়ে আনুন")) },
             text = {
-                Column {
-                    Text(
-                        text = Lang.t("ব্যাকআপ ফাইলে প্রোফাইল নাম ও ছবি, সেটিংস, বুকমার্ক, ইতিহাস আর পাসওয়ার্ড সব থাকে, পাসফ্রেজ দিয়ে এনক্রিপ্ট করা।"),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = cs.primaryContainer.copy(alpha = 0.42f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = Lang.t("AES-256-GCM এনক্রিপ্টেড সম্পূর্ণ ব্যাকআপ"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = cs.primary
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = Lang.t("এতে আপনার সব সেটিংস, প্রোফাইল, পাসওয়ার্ড, বুকমার্ক, ইতিহাস, স্পিড ডায়াল, খোলা ট্যাব, এআই চ্যাট, সেভ করা পেজ ও ওয়েবসাইট লগইন সেশন (কুকি) সুরক্ষিত থাকবে।"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurface
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = Lang.t("পরামর্শ: শক্তিশালী পাসফ্রেজ দিন, পাসফ্রেজ মনে রাখুন এবং এই ব্যাকআপ ফাইলটি কখনো কারো সাথে শেয়ার করবেন না—এতে আপনার লগইন সেশন ও পাসওয়ার্ড রয়েছে।"),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.error
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
                         value = backupPass,
                         onValueChange = { backupPass = it },
-                        label = { Text(Lang.t("পাসফ্রেজ (কমপক্ষে ৪ অক্ষর)")) },
+                        label = {
+                            Text(
+                                if (mode == "save") Lang.t("পাসফ্রেজ (কমপক্ষে ৬ অক্ষর)")
+                                else Lang.t("পাসফ্রেজ (কমপক্ষে ৪ অক্ষর)")
+                            )
+                        },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_backup_passphrase_input")
                     )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (backupPass.length < 4) {
-                            Toast.makeText(context, Lang.t("কমপক্ষে ৪ অক্ষর লিখুন"), Toast.LENGTH_SHORT).show()
+                        if (backupPass.length < minLen) {
+                            Toast.makeText(
+                                context,
+                                if (mode == "save") Lang.t("কমপক্ষে ৬ অক্ষরের শক্তিশালী পাসফ্রেজ লিখুন")
+                                else Lang.t("কমপক্ষে ৪ অক্ষর লিখুন"),
+                                Toast.LENGTH_SHORT
+                            ).show()
                             return@TextButton
                         }
                         if (mode == "save") {
-                            val ok = try {
-                                context.contentResolver.openOutputStream(uri)?.use { out ->
-                                    Backup.save(context, out, backupPass)
-                                    true
-                                } ?: false
-                            } catch (_: Exception) {
-                                false
-                            }
-                            Toast.makeText(
-                                context,
-                                if (ok) Lang.t("ব্যাকআপ সেভ হয়েছে") else Lang.t("ব্যাকআপ করা যায়নি"),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            val counts = try {
-                                context.contentResolver.openInputStream(uri)?.use { input ->
-                                    Backup.restore(context, input, backupPass)
-                                }
-                            } catch (_: Exception) {
-                                null
-                            }
-                            if (counts != null) {
-                                name = prefs.getString("profile.name", "").orEmpty()
-                                    .ifEmpty { prefs.getString("profile_name", "").orEmpty() }
-                                avatarBitmap = Backup.existingAvatarFile(context)?.let {
-                                    BitmapFactory.decodeFile(it.absolutePath)
-                                }
-                                credCount = Creds.count(context)
-                                onProfileUpdated()
-                                val credsN = counts.getOrElse(0) { 0 }
-                                val bmsN = counts.getOrElse(1) { 0 }
-                                Toast.makeText(
-                                    context,
-                                    "${Lang.t("ব্যাকআপ ফিরিয়ে আনা হয়েছে")} ($credsN creds, $bmsN bookmarks)",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            } else {
-                                Toast.makeText(context, Lang.t("পাসফ্রেজ ভুল বা ফাইলটি পড়া যায়নি"), Toast.LENGTH_SHORT).show()
-                            }
+                            onPrepareBackup()
                         }
+                        val passToUse = backupPass
                         pendingPassphraseMode = null
+                        Thread {
+                            try {
+                                if (mode == "save") {
+                                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                                        Backup.save(context, out, passToUse)
+                                    }
+                                    activity?.runOnUiThread {
+                                        Toast.makeText(context, Lang.t("ব্যাকআপ সেভ হয়েছে"), Toast.LENGTH_SHORT).show()
+                                    }
+                                } else {
+                                    val counts = context.contentResolver.openInputStream(uri)?.use { input ->
+                                        Backup.restore(context, input, passToUse)
+                                    } ?: intArrayOf(0, 0, 0, 0, 0)
+                                    activity?.runOnUiThread {
+                                        onBackupRestored()
+                                        val pw = counts.getOrElse(0) { 0 }
+                                        val bm = counts.getOrElse(1) { 0 }
+                                        val tabs = counts.getOrElse(3) { 0 }
+                                        val logins = counts.getOrElse(4) { 0 }
+                                        Toast.makeText(
+                                            context,
+                                            "${Lang.t("ব্যাকআপ ফিরিয়ে আনা হয়েছে")} ($pw ${Lang.t("পাসওয়ার্ড")}, $bm ${Lang.t("বুকমার্ক")}, $tabs ${Lang.t("ট্যাব")}, $logins ${Lang.t("সাইট লগইন")})",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        val restart = Intent(context, MainActivity::class.java).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                                        }
+                                        context.startActivity(restart)
+                                    }
+                                }
+                            } catch (_: Exception) {
+                                activity?.runOnUiThread {
+                                    Toast.makeText(
+                                        context,
+                                        if (mode == "save") Lang.t("ব্যাকআপ করা যায়নি")
+                                        else Lang.t("পাসফ্রেজ ভুল বা ফাইলটি পড়া যায়নি"),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }.start()
                     }
                 ) {
                     Text(if (mode == "save") Lang.t("ব্যাকআপ নিন") else Lang.t("ফিরিয়ে আনুন"))
