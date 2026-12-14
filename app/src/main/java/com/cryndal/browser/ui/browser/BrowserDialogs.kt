@@ -17,6 +17,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.LruCache
 import android.webkit.CookieManager
+import android.webkit.PermissionRequest
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -2563,6 +2564,172 @@ fun PageScreenshotDialog(
         }
     )
 }
+
+@Composable
+fun JsWebDialog(
+    prompt: JsDialogPrompt,
+    onConfirm: (String?) -> Unit,
+    onCancel: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var inputValue by remember(prompt) { mutableStateOf(prompt.defaultValue) }
+    val hostLabel = remember(prompt.url) {
+        try {
+            Uri.parse(prompt.url).host?.takeIf { it.isNotBlank() } ?: prompt.url
+        } catch (_: Exception) {
+            prompt.url
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = {
+            Column {
+                Text(
+                    text = when (prompt.kind) {
+                        JsDialogKind.BEFORE_UNLOAD -> Lang.t("পেজ ছাড়তে চান?")
+                        JsDialogKind.PROMPT -> Lang.t("তথ্য দিন")
+                        JsDialogKind.CONFIRM -> Lang.t("নিশ্চিত করুন")
+                        JsDialogKind.ALERT -> Lang.t("বার্তা")
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (hostLabel.isNotBlank()) {
+                    Text(
+                        text = hostLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (prompt.message.isNotBlank()) {
+                    Text(
+                        text = prompt.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+                if (prompt.kind == JsDialogKind.PROMPT) {
+                    OutlinedTextField(
+                        value = inputValue,
+                        onValueChange = { inputValue = it },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("js_prompt_input")
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(if (prompt.kind == JsDialogKind.PROMPT) inputValue else null) },
+                modifier = Modifier.testTag("js_dialog_confirm")
+            ) {
+                Text(
+                    text = if (prompt.kind == JsDialogKind.BEFORE_UNLOAD) Lang.t("ছেড়ে যান")
+                    else Lang.t("ঠিক আছে")
+                )
+            }
+        },
+        dismissButton = if (prompt.kind != JsDialogKind.ALERT) {
+            {
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.testTag("js_dialog_cancel")
+                ) {
+                    Text(Lang.t("বাতিল"))
+                }
+            }
+        } else null
+    )
+}
+
+@Composable
+fun SitePermissionDialog(
+    prompt: SitePermissionPrompt,
+    onAllow: () -> Unit,
+    onDeny: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val originHost = remember(prompt.origin) {
+        try {
+            Uri.parse(prompt.origin).host?.takeIf { it.isNotBlank() } ?: prompt.origin
+        } catch (_: Exception) {
+            prompt.origin
+        }
+    }
+    val resourceLabels = remember(prompt.resources) {
+        prompt.resources.map { res ->
+            when (res) {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> Lang.t("মাইক্রোফোন")
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> Lang.t("ক্যামেরা")
+                PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> Lang.t("সুরক্ষিত মিডিয়া প্লেব্যাক")
+                PermissionRequest.RESOURCE_MIDI_SYSEX -> "MIDI"
+                else -> res
+            }
+        }.distinct()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDeny,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_shield),
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = Lang.t("সাইটের অনুমতি"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = originHost.ifBlank { Lang.t("এই সাইট") },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.primary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "${Lang.t("অনুরোধ করা হয়েছে")}: ${resourceLabels.joinToString(", ")}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onAllow,
+                modifier = Modifier.testTag("site_perm_allow")
+            ) {
+                Text(Lang.t("অনুমতি দিন"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDeny,
+                modifier = Modifier.testTag("site_perm_deny")
+            ) {
+                Text(Lang.t("বাতিল"))
+            }
+        }
+    )
+}
+
 
 
 

@@ -139,6 +139,7 @@ fun SettingsScreen(
     var textZoom by remember { mutableIntStateOf(prefs.getInt("zoom", 100)) }
     var openNewTab by remember { mutableStateOf(prefs.getBoolean("newtab", true)) }
     var restoreSession by remember { mutableStateOf(prefs.getBoolean("restore", true)) }
+    var pullToRefresh by remember { mutableStateOf(prefs.getBoolean("pull_refresh", true)) }
     var autoUpdateCheck by remember { mutableStateOf(prefs.getBoolean("auto_update_check", true)) }
     var isDefaultBrowser by remember { mutableStateOf(false) }
     var credCount by remember { mutableIntStateOf(0) }
@@ -511,6 +512,19 @@ fun SettingsScreen(
                             onCheckedChange = {
                                 restoreSession = it
                                 prefs.edit().putBoolean("restore", it).apply()
+                                onSettingsChanged()
+                            }
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            iconRes = R.drawable.ic_refresh,
+                            title = Lang.t("টেনে রিফ্রেশ"),
+                            subtitle = Lang.t("পেজের উপরে নিচে টানলে পেজ রিলোড হয়"),
+                            checked = pullToRefresh,
+                            tag = "settings_pull_refresh_switch",
+                            onCheckedChange = {
+                                pullToRefresh = it
+                                prefs.edit().putBoolean("pull_refresh", it).apply()
                                 onSettingsChanged()
                             }
                         )

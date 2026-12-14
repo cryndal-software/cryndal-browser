@@ -239,6 +239,51 @@ object Downloader {
         return file?.let { Uri.fromFile(it) }
     }
 
+    fun saveDataUrl(
+        context: Context,
+        dataUrl: String,
+        suggestedName: String?,
+        fallbackMime: String?
+    ) {
+        val appCtx = context.applicationContext
+        Lang.init(PrefsStore.prefs(appCtx))
+        Thread {
+            try {
+                val comma = dataUrl.indexOf(',')
+                if (comma < 0) return@Thread
+                val header = dataUrl.substring(5, comma)
+                val payload = dataUrl.substring(comma + 1)
+                val isBase64 = ";base64" in header.lowercase(Locale.US)
+                val parsedMime = header.substringBefore(';').trim().ifEmpty {
+                    fallbackMime.orEmpty().ifEmpty { "application/octet-stream" }
+                }
+                val bytes = if (isBase64) {
+                    android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                } else {
+                    URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
+                }
+                val name = suggestedName?.takeIf { it.isNotBlank() }
+                    ?: fileName("download", null, parsedMime)
+                val temp = File(appCtx.cacheDir, "dl_blob_${System.currentTimeMillis()}.tmp")
+                FileOutputStream(temp).use { it.write(bytes) }
+                val uri = publishFile(appCtx, temp, name, parsedMime)
+                temp.delete()
+                PrefsStore.addDownloadRecord(
+                    context = appCtx,
+                    name = name,
+                    uri = uri?.toString().orEmpty(),
+                    mime = parsedMime,
+                    size = bytes.size.toLong(),
+                    sourceUrl = ""
+                )
+                emitCompleted(name, uri, parsedMime, false)
+                toast(appCtx, Lang.t("ডাউনলোড সম্পন্ন") + ": " + name)
+            } catch (_: Exception) {
+                toast(appCtx, Lang.t("নেটওয়ার্ক সমস্যা, ফাইলটা নামানো যায়নি"))
+            }
+        }.start()
+    }
+
     fun start(
         context: Context,
         url: String,

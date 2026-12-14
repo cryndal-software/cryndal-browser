@@ -10,6 +10,9 @@ package com.cryndal.browser.ui.browser
 
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.WebView
 import com.cryndal.browser.media.DownloadApps
@@ -91,6 +94,33 @@ data class TubePickerData(
 data class PendingSslWarning(
     val url: String,
     val handler: SslErrorHandler
+)
+
+enum class JsDialogKind {
+    ALERT,
+    CONFIRM,
+    PROMPT,
+    BEFORE_UNLOAD
+}
+
+data class JsDialogPrompt(
+    val kind: JsDialogKind,
+    val url: String,
+    val message: String,
+    val defaultValue: String = "",
+    val jsResult: JsResult? = null,
+    val jsPromptResult: JsPromptResult? = null
+)
+
+data class SitePermissionPrompt(
+    val origin: String,
+    val resources: List<String>,
+    val request: PermissionRequest
+)
+
+data class UndoClosedTabBanner(
+    val url: String,
+    val title: String
 )
 
 data class UpdatePromptData(
@@ -233,6 +263,10 @@ data class TabHolder(
     var progress: Int = 0,
     @Volatile var blockedAds: Int = 0,
     var lastGood: String? = null,
+    var lastErrorUrl: String? = null,
+    var skipInitialLoad: Boolean = false,
+    var openerTabId: String? = null,
+    var openedWithoutGesture: Boolean = false,
     var webView: WebView? = null,
     var thumb: Bitmap? = null
 )

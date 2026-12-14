@@ -549,7 +549,23 @@ object Lang {
         "কোনো অডিও পাওয়া যায়নি" to "No audio files found on this page",
         "পেজ স্ক্রল করুন বা মিডিয়া চালু করে রিফ্রেশ চাপুন।" to "Scroll the page or start playback, then tap Rescan.",
         "প্লে" to "Play",
-        "সব ছবি ডাউনলোড" to "Download all"
+        "সব ছবি ডাউনলোড" to "Download all",
+        "টেনে রিফ্রেশ" to "Pull to refresh",
+        "পেজের উপরে নিচে টানলে পেজ রিলোড হয়" to "Swipe down from top of page to reload",
+        "ট্যাব বন্ধ হয়েছে" to "Tab closed",
+        "কপি" to "Copy",
+        "পেজ ছাড়তে চান?" to "Leave this page?",
+        "তথ্য দিন" to "Enter value",
+        "নিশ্চিত করুন" to "Confirm action",
+        "বার্তা" to "Page says",
+        "ছেড়ে যান" to "Leave",
+        "সাইটের অনুমতি" to "Site permission",
+        "এই সাইট" to "This site",
+        "অনুরোধ করা হয়েছে" to "Requests access to",
+        "অনুমতি দিন" to "Allow",
+        "মাইক্রোফোন" to "Microphone",
+        "ক্যামেরা" to "Camera",
+        "সুরক্ষিত মিডিয়া প্লেব্যাক" to "Protected media playback"
     )
 
     fun init(p: SharedPreferences?) {

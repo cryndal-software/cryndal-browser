@@ -169,31 +169,50 @@
     step();
   }
 
+  function pageDeclaresDarkScheme() {
+    try {
+      var cs = getComputedStyle(document.documentElement).colorScheme || '';
+      if (/dark/i.test(cs) && !/light\s+only/i.test(cs)) {
+        var b = document.body ? lum(getComputedStyle(document.body).backgroundColor) : 1;
+        var h = lum(getComputedStyle(document.documentElement).backgroundColor);
+        if (Math.min(b, h) < 0.28) return true;
+      }
+    } catch (e) { /* */ }
+    return false;
+  }
+
   var timer = null;
+  var mutHits = 0;
   function schedule() {
-    if (timer) return;
+    if (timer || mutHits > 8) return;
     timer = setTimeout(function () {
       timer = null;
+      mutHits++;
       if (FORCE) {
         scanChunked();
-      } else {
+      } else if (!pageDeclaresDarkScheme()) {
         siteAdapter();
         applyNativeDark();      // নতুন যোগ হওয়া স্টাইলশিটেও ডার্ক নিয়ম থাকতে পারে
       }
-    }, 500);
+    }, 900);
   }
 
   function watchDom() {
     if (!window.MutationObserver) return;
     try {
-      new MutationObserver(function (records) {
+      var mo = new MutationObserver(function (records) {
+        if (mutHits > 8) {
+          try { mo.disconnect(); } catch (e) {}
+          return;
+        }
         for (var i = 0; i < records.length; i++) {
           if (records[i].addedNodes && records[i].addedNodes.length) {
             schedule();
             return;
           }
         }
-      }).observe(document.documentElement, { childList: true, subtree: true });
+      });
+      mo.observe(document.documentElement, { childList: true, subtree: true });
     } catch (e) { /* */ }
   }
 
@@ -207,7 +226,7 @@
 
     if (v < 0.28) {
       // পেজ এখন কালো — হয় নিজের থিমে, নয়তো আগেই ছিল। উল্টানোর দরকার নেই।
-      watchDom();
+      if (!pageDeclaresDarkScheme()) watchDom();
       return;
     }
 
@@ -238,7 +257,7 @@
 
   function boot() {
     siteAdapter();
-    applyNativeDark();
+    if (!pageDeclaresDarkScheme()) applyNativeDark();
     // সাইটের নিজের নিয়ম বসানোর পর একটু দেরি করে রং মাপা, যাতে স্টাইল প্রয়োগ হয়ে যায়
     setTimeout(dark, 60);
   }

@@ -9,22 +9,27 @@
 package com.cryndal.browser.ui.browser
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.view.MotionEvent
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets as PlatformWindowInsets
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +62,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -73,8 +79,10 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,18 +93,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -171,7 +189,11 @@ fun BrowserScreen(
     val readerData by viewModel.readerData.collectAsState()
     val pageQrUrl by viewModel.pageQrUrl.collectAsState()
     val pageStats by viewModel.pageStats.collectAsState()
-    val profileVersion by viewModel.profileVersion.collectAsState()
+    val profileHeader by viewModel.profileHeader.collectAsState()
+    val pullToRefreshEnabled by viewModel.pullToRefreshEnabled.collectAsState()
+    val undoClosedBanner by viewModel.undoClosedBanner.collectAsState()
+    val jsDialogPrompt by viewModel.jsDialogPrompt.collectAsState()
+    val sitePermissionPrompt by viewModel.sitePermissionPrompt.collectAsState()
     val webViewEpoch by viewModel.webViewEpoch.collectAsState()
     val isFullscreenBrowser by viewModel.isFullscreenBrowser.collectAsState()
     val hideBarsMode by viewModel.hideBarsMode.collectAsState()
@@ -315,12 +337,18 @@ fun BrowserScreen(
 
     val topFractionState = animateFloatAsState(
         targetValue = if (effectiveTopVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "top_bar_slide"
     )
     val bottomFractionState = animateFloatAsState(
         targetValue = if (effectiveBottomVisible) 1f else 0f,
-        animationSpec = tween(durationMillis = 190, easing = FastOutSlowInEasing),
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "bottom_bar_slide"
     )
 
@@ -341,6 +369,7 @@ fun BrowserScreen(
         } else {
             TopAddressBar(
                 tab = activeTab,
+                tabCount = tabs.size,
                 addressText = addressText,
                 isFocused = isUrlFocused,
                 knownUpdateVersion = knownUpdate?.version,
@@ -351,6 +380,7 @@ fun BrowserScreen(
                     focusManager.clearFocus()
                     viewModel.go(addressText)
                 },
+                onSwitchTab = { delta -> viewModel.switchAdjacentTab(delta) },
                 onSecurityClick = { viewModel.setSiteSecurityVisible(true) },
                 onTubeClick = { viewModel.startYouTubeDownload(activeTab?.url.orEmpty()) },
                 onUpdateClick = { viewModel.openUpdatePromptFromPill() },
@@ -596,41 +626,16 @@ fun BrowserScreen(
                     .consumeWindowInsets(consumedWebViewInsets)
                     .imePadding()
             ) {
-                // Active WebView Host
+                // Active WebView Host (isolated so progress/badge updates never recompose WebView)
                 val hostContext = activity ?: context
                 if (activeTabId.isNotEmpty()) {
-                    AndroidView(
-                        factory = {
-                            InsetBlockingFrameLayout(hostContext).apply {
-                                layoutParams = ViewGroup.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            }
-                        },
-                        update = { container ->
-                            @Suppress("UNUSED_VARIABLE")
-                            val epoch = webViewEpoch
-                            val webView = viewModel.getOrCreateWebView(hostContext, activeTabId)
-                            webView.fitsSystemWindows = false
-                            webView.setPadding(0, 0, 0, 0)
-                            ViewCompat.setOnApplyWindowInsetsListener(webView) { _, _ -> WindowInsetsCompat.CONSUMED }
-                            if (container.childCount != 1 || container.getChildAt(0) !== webView) {
-                                (webView.parent as? ViewGroup)?.removeView(webView)
-                                container.removeAllViews()
-                                container.addView(
-                                    webView,
-                                    FrameLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                )
-                            }
-                            webView.onResume()
-                        },
-                        onRelease = { container ->
-                            container.removeAllViews()
-                        },
+                    WebViewContainerHost(
+                        hostContext = hostContext,
+                        activeTabId = activeTabId,
+                        webViewEpoch = webViewEpoch,
+                        pullToRefreshEnabled = pullToRefreshEnabled && !onHomePage && !isFullscreenBrowser && overlay == BrowserOverlay.NONE,
+                        onRefresh = viewModel::refreshActivePage,
+                        viewModel = viewModel,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -644,9 +649,13 @@ fun BrowserScreen(
                     )
                 }
 
-                // Live Search Suggestions Dropdown + Quick Search Engine Switcher
+                val isRealActivePage = activeTab?.url?.let {
+                    it.startsWith("http://") || it.startsWith("https://")
+                } == true
+
+                // Live Search Suggestions Dropdown + Current Page Quick Actions + Search Engine Switcher
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = isUrlFocused && suggestions.isNotEmpty(),
+                    visible = isUrlFocused && (suggestions.isNotEmpty() || isRealActivePage),
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(
@@ -664,6 +673,66 @@ fun BrowserScreen(
                         .widthIn(max = 600.dp)
                 ) {
                     Column {
+                        if (isRealActivePage && activeTab != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(cs.surfaceContainerHighest.copy(alpha = 0.55f))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = activeTab.title.ifBlank { viewModel.prettyUrl(activeTab.url) },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = viewModel.prettyUrl(activeTab.url),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cm.setPrimaryClip(ClipData.newPlainText("url", activeTab.url))
+                                        focusManager.clearFocus()
+                                        viewModel.onAddressFocusChanged(false)
+                                        Toast.makeText(context, Lang.t("লিংক কপি হয়েছে"), Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.testTag("omnibox_copy_url_button")
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_content_copy),
+                                        contentDescription = Lang.t("কপি"),
+                                        tint = cs.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        focusManager.clearFocus()
+                                        viewModel.onAddressFocusChanged(false)
+                                        viewModel.shareCurrentPage(context, activeTab.url)
+                                    },
+                                    modifier = Modifier.testTag("omnibox_share_url_button")
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_share),
+                                        contentDescription = Lang.t("শেয়ার"),
+                                        tint = cs.onSurfaceVariant,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+                        }
                         LazyColumn(modifier = Modifier.heightIn(max = 280.dp)) {
                             items(suggestions) { item ->
                                 Row(
@@ -1080,6 +1149,65 @@ fun BrowserScreen(
                     }
                 }
             }
+
+            // Floating Undo Closed Tab Banner (Chrome-style)
+            undoClosedBanner?.let { banner ->
+                if (!findVisible && !isFullscreenBrowser && overlay == BrowserOverlay.NONE &&
+                    !readAloud.isActive && !autoScroll.isActive && !markAdActive && doneBanner == null
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.inverseSurface,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .widthIn(max = 520.dp)
+                            .testTag("undo_closed_tab_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = Lang.t("ট্যাব বন্ধ হয়েছে"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.inverseOnSurface.copy(alpha = 0.78f)
+                                )
+                                Text(
+                                    text = banner.title,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.inverseOnSurface
+                                )
+                            }
+                            TextButton(
+                                onClick = viewModel::undoClosedTabBanner,
+                                modifier = Modifier.testTag("undo_closed_tab_action")
+                            ) {
+                                Text(
+                                    text = Lang.t("ফিরিয়ে আনুন"),
+                                    color = cs.inversePrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            IconButton(onClick = viewModel::dismissUndoClosedBanner) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.cd_close),
+                                    tint = cs.inverseOnSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             }
 
             // Docked Bottom Bar (when auto-hide bottom bar is disabled or on Home)
@@ -1169,7 +1297,7 @@ fun BrowserScreen(
         BrowserOverlay.MENU -> {
             val isRealPage = activeTab?.url?.let { it.startsWith("http://") || it.startsWith("https://") } == true
             MainMenuSheet(
-                profileVersion = profileVersion,
+                profileHeader = profileHeader,
                 menuItems = menuItems,
                 isRealPage = isRealPage,
                 isDarkTheme = isDarkTheme,
@@ -1616,11 +1744,152 @@ fun BrowserScreen(
             onDismiss = viewModel::dismissPageScreenshot
         )
     }
+
+    jsDialogPrompt?.let { prompt ->
+        JsWebDialog(
+            prompt = prompt,
+            onConfirm = { input -> viewModel.resolveJsDialog(true, input) },
+            onCancel = { viewModel.resolveJsDialog(false) }
+        )
+    }
+
+    sitePermissionPrompt?.let { prompt ->
+        SitePermissionDialog(
+            prompt = prompt,
+            onAllow = { viewModel.resolveSitePermission(true) },
+            onDeny = { viewModel.resolveSitePermission(false) }
+        )
+    }
+}
+
+@Composable
+private fun WebViewContainerHost(
+    hostContext: Context,
+    activeTabId: String,
+    webViewEpoch: Int,
+    pullToRefreshEnabled: Boolean,
+    onRefresh: () -> Unit,
+    viewModel: BrowserViewModel,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val triggerPx = remember(density) { with(density) { 84.dp.toPx() } }
+
+    var pullDistancePx by remember { mutableFloatStateOf(0f) }
+    var triggeredHaptic by remember { mutableStateOf(false) }
+    val animatedPullPx by animateFloatAsState(
+        targetValue = pullDistancePx,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "pull_refresh_offset"
+    )
+    val progress = (animatedPullPx / triggerPx).coerceIn(0f, 1.25f)
+
+    Box(modifier = modifier) {
+        AndroidView(
+            factory = {
+                PullRefreshWebContainer(hostContext).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                }
+            },
+            update = { container ->
+                @Suppress("UNUSED_VARIABLE")
+                val epoch = webViewEpoch
+                container.pullEnabled = pullToRefreshEnabled
+                container.maxPullPx = triggerPx * 1.45f
+                container.triggerPx = triggerPx
+                container.onPullOffset = { px ->
+                    pullDistancePx = px
+                    if (px >= triggerPx && !triggeredHaptic) {
+                        triggeredHaptic = true
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    } else if (px < triggerPx * 0.85f) {
+                        triggeredHaptic = false
+                    }
+                }
+                container.onTriggeredRefresh = {
+                    pullDistancePx = 0f
+                    triggeredHaptic = false
+                    onRefresh()
+                }
+                val webView = viewModel.getOrCreateWebView(hostContext, activeTabId)
+                webView.fitsSystemWindows = false
+                webView.setPadding(0, 0, 0, 0)
+                ViewCompat.setOnApplyWindowInsetsListener(webView) { _, _ -> WindowInsetsCompat.CONSUMED }
+                if (container.childCount != 1 || container.getChildAt(0) !== webView) {
+                    (webView.parent as? ViewGroup)?.removeView(webView)
+                    container.removeAllViews()
+                    container.addView(
+                        webView,
+                        FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                }
+                webView.onResume()
+            },
+            onRelease = { container ->
+                container.removeAllViews()
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+
+        if (animatedPullPx > 4f) {
+            val ready = progress >= 1f
+            Surface(
+                shape = CircleShape,
+                color = if (ready) cs.primaryContainer else cs.surfaceContainerHigh,
+                shadowElevation = 6.dp,
+                tonalElevation = 4.dp,
+                border = BorderStroke(1.dp, if (ready) cs.primary.copy(alpha = 0.45f) else cs.outlineVariant.copy(alpha = 0.5f)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .size(42.dp)
+                    .graphicsLayer {
+                        translationY = (animatedPullPx * 0.72f) - 24f
+                        val scale = (0.72f + progress * 0.28f).coerceIn(0.72f, 1.05f)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = (progress * 1.35f).coerceIn(0f, 1f)
+                    }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (ready) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.4.dp,
+                            color = cs.primary
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_refresh),
+                            contentDescription = Lang.t("রিলোড"),
+                            tint = cs.primary,
+                            modifier = Modifier
+                                .size(21.dp)
+                                .graphicsLayer {
+                                    rotationZ = progress * 270f
+                                }
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun TopAddressBar(
     tab: TabSnapshot?,
+    tabCount: Int,
     addressText: String,
     isFocused: Boolean,
     knownUpdateVersion: String?,
@@ -1628,6 +1897,7 @@ private fun TopAddressBar(
     onFocusChanged: (Boolean) -> Unit,
     onAddressChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onSwitchTab: (Int) -> Boolean,
     onSecurityClick: () -> Unit,
     onTubeClick: () -> Unit,
     onUpdateClick: () -> Unit,
@@ -1635,6 +1905,10 @@ private fun TopAddressBar(
     onReloadStopClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val swipeThresholdPx = remember(density) { with(density) { 46.dp.toPx() } }
+
     val url = tab?.url.orEmpty()
     val isIncognito = tab?.isIncognito == true
     val blockedCount = tab?.blockedAds ?: 0
@@ -1642,6 +1916,47 @@ private fun TopAddressBar(
     val isHttps = url.startsWith("https://")
     val isYt = Tube.isYouTube(url)
     val isYtVideo = isYt && Tube.videoId(url) != null
+
+    var textFieldValue by remember { mutableStateOf(TextFieldValue(addressText)) }
+    var wasFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(addressText) {
+        if (addressText != textFieldValue.text) {
+            textFieldValue = textFieldValue.copy(
+                text = addressText,
+                selection = if (isFocused) TextRange(addressText.length) else TextRange.Zero
+            )
+        }
+    }
+
+    val urlVisualTransformation = remember(isFocused, isReal, cs.onSurface, cs.onSurfaceVariant) {
+        if (isFocused || !isReal) {
+            VisualTransformation.None
+        } else {
+            VisualTransformation { original ->
+                val raw = original.text
+                val schemeIdx = raw.indexOf("://")
+                if (schemeIdx >= 0) {
+                    val hostStart = schemeIdx + 3
+                    val slashIdx = raw.indexOf('/', hostStart)
+                    val hostEnd = if (slashIdx > hostStart) slashIdx else raw.length
+                    val muted = cs.onSurfaceVariant.copy(alpha = 0.68f)
+                    val annotated = buildAnnotatedString {
+                        append(raw)
+                        addStyle(SpanStyle(color = muted), 0, hostStart)
+                        addStyle(SpanStyle(color = cs.onSurface, fontWeight = FontWeight.Medium), hostStart, hostEnd)
+                        if (hostEnd < raw.length) {
+                            addStyle(SpanStyle(color = muted), hostEnd, raw.length)
+                        }
+                    }
+                    TransformedText(annotated, OffsetMapping.Identity)
+                } else {
+                    TransformedText(original, OffsetMapping.Identity)
+                }
+            }
+        }
+    }
+
+    var pillSwipePx by remember { mutableFloatStateOf(0f) }
 
     Row(
         modifier = Modifier
@@ -1669,6 +1984,42 @@ private fun TopAddressBar(
             modifier = Modifier
                 .weight(1f)
                 .height(40.dp)
+                .graphicsLayer {
+                    translationX = (pillSwipePx * 0.25f).coerceIn(-28f, 28f)
+                }
+                .pointerInput(isFocused, tabCount) {
+                    if (isFocused || tabCount <= 1) return@pointerInput
+                    var accum = 0f
+                    var switched = false
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            accum = 0f
+                            switched = false
+                        },
+                        onDragEnd = {
+                            pillSwipePx = 0f
+                            accum = 0f
+                            switched = false
+                        },
+                        onDragCancel = {
+                            pillSwipePx = 0f
+                            accum = 0f
+                            switched = false
+                        },
+                        onHorizontalDrag = { _, dragAmount ->
+                            accum += dragAmount
+                            pillSwipePx = accum
+                            if (!switched && kotlin.math.abs(accum) >= swipeThresholdPx) {
+                                val delta = if (accum > 0f) -1 else 1
+                                if (onSwitchTab(delta)) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                switched = true
+                                pillSwipePx = 0f
+                            }
+                        }
+                    )
+                }
         ) {
             Row(
                 modifier = Modifier
@@ -1720,7 +2071,7 @@ private fun TopAddressBar(
                         .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    if (addressText.isEmpty()) {
+                    if (textFieldValue.text.isEmpty()) {
                         Text(
                             text = if (isEn) "Search or enter URL" else Lang.t("লিখুন বা সার্চ করুন"),
                             color = cs.onSurfaceVariant,
@@ -1731,9 +2082,15 @@ private fun TopAddressBar(
                         )
                     }
                     BasicTextField(
-                        value = addressText,
-                        onValueChange = onAddressChange,
+                        value = textFieldValue,
+                        onValueChange = { next ->
+                            textFieldValue = next
+                            if (next.text != addressText) {
+                                onAddressChange(next.text)
+                            }
+                        },
                         singleLine = true,
+                        visualTransformation = urlVisualTransformation,
                         textStyle = TextStyle(
                             color = cs.onSurface,
                             fontFamily = if (isFocused) JetBrainsMonoFamily else MaterialTheme.typography.bodyMedium.fontFamily,
@@ -1749,7 +2106,18 @@ private fun TopAddressBar(
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("url_input")
-                            .onFocusChanged { onFocusChanged(it.isFocused) }
+                            .onFocusChanged { focusState ->
+                                val now = focusState.isFocused
+                                if (now && !wasFocused) {
+                                    val t = textFieldValue.text
+                                    textFieldValue = textFieldValue.copy(
+                                        text = t,
+                                        selection = TextRange(0, t.length)
+                                    )
+                                }
+                                wasFocused = now
+                                onFocusChanged(now)
+                            }
                     )
                 }
 
@@ -2023,11 +2391,103 @@ private fun AnimatedBottomBarContainer(
     }
 }
 
-private class InsetBlockingFrameLayout(context: Context) : FrameLayout(context) {
+private class PullRefreshWebContainer(context: Context) : FrameLayout(context) {
+    var pullEnabled: Boolean = true
+    var triggerPx: Float = 220f
+    var maxPullPx: Float = 320f
+    var onPullOffset: ((Float) -> Unit)? = null
+    var onTriggeredRefresh: (() -> Unit)? = null
+
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private var downX = 0f
+    private var downY = 0f
+    private var lastPullPx = 0f
+    private var dragging = false
+    private var blockedByAngle = false
+
     init {
         fitsSystemWindows = false
         setPadding(0, 0, 0, 0)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, _ -> WindowInsetsCompat.CONSUMED }
+    }
+
+    private fun canChildScrollUp(): Boolean {
+        val child = if (childCount > 0) getChildAt(0) else return true
+        return child.scrollY > 2 || child.canScrollVertically(-1)
+    }
+
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (!pullEnabled) {
+            resetDrag()
+            return false
+        }
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = ev.x
+                downY = ev.y
+                dragging = false
+                blockedByAngle = canChildScrollUp()
+                lastPullPx = 0f
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                resetDrag()
+                blockedByAngle = true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (blockedByAngle || ev.pointerCount > 1) return false
+                if (canChildScrollUp()) {
+                    blockedByAngle = true
+                    return false
+                }
+                val dx = ev.x - downX
+                val dy = ev.y - downY
+                if (kotlin.math.abs(dx) > touchSlop && kotlin.math.abs(dx) * 1.6f > kotlin.math.abs(dy)) {
+                    blockedByAngle = true
+                    return false
+                }
+                if (dy > touchSlop * 2.2f && dy > kotlin.math.abs(dx) * 1.8f) {
+                    dragging = true
+                    return true
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                resetDrag()
+            }
+        }
+        return dragging
+    }
+
+    @Suppress("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (!dragging) return super.onTouchEvent(ev)
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                val dy = (ev.y - downY - touchSlop * 2.2f).coerceAtLeast(0f)
+                val damped = (dy * 0.48f).coerceAtMost(maxPullPx)
+                lastPullPx = damped
+                onPullOffset?.invoke(damped)
+            }
+            MotionEvent.ACTION_UP -> {
+                val fired = lastPullPx >= triggerPx
+                resetDrag()
+                if (fired) {
+                    onTriggeredRefresh?.invoke()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                resetDrag()
+            }
+        }
+        return true
+    }
+
+    private fun resetDrag() {
+        if (dragging || lastPullPx > 0f) {
+            onPullOffset?.invoke(0f)
+        }
+        dragging = false
+        blockedByAngle = false
+        lastPullPx = 0f
     }
 
     override fun dispatchApplyWindowInsets(insets: PlatformWindowInsets): PlatformWindowInsets {
@@ -2047,3 +2507,4 @@ private class InsetBlockingFrameLayout(context: Context) : FrameLayout(context) 
         }
     }
 }
+

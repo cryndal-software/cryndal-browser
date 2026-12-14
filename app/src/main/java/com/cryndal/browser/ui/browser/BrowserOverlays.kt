@@ -54,6 +54,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
@@ -158,6 +159,13 @@ fun TabSwitcherOverlay(
             it.title.lowercase(Locale.US).contains(q) || it.url.lowercase(Locale.US).contains(q)
         }
     }
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(activeTabId) {
+        val idx = visibleTabs.indexOfFirst { it.id == activeTabId }
+        if (idx >= 0) {
+            gridState.scrollToItem(idx)
+        }
+    }
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -236,6 +244,7 @@ fun TabSwitcherOverlay(
             Spacer(modifier = Modifier.height(10.dp))
 
             LazyVerticalGrid(
+                state = gridState,
                 columns = GridCells.Adaptive(minSize = 152.dp),
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 16.dp),
@@ -370,7 +379,7 @@ fun TabSwitcherOverlay(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainMenuSheet(
-    profileVersion: Int,
+    profileHeader: Pair<String, ImageBitmap?>,
     menuItems: List<MenuConfigItem>,
     isRealPage: Boolean,
     isDarkTheme: Boolean,
@@ -393,36 +402,8 @@ fun MainMenuSheet(
     onTool: (BrowserToolId) -> Unit,
     onAction: (MenuActionId) -> Unit
 ) {
-    val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
-    val profileHeader by produceState(
-        initialValue = Pair("", null as ImageBitmap?),
-        key1 = profileVersion
-    ) {
-        value = withContext(Dispatchers.IO) {
-            val p = PrefsStore.prefs(context)
-            val name = p.getString("profile.name", "").orEmpty()
-                .ifEmpty { p.getString("profile_name", "").orEmpty() }
-            val bmp = Backup.existingAvatarFile(context)?.let { file ->
-                try {
-                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    BitmapFactory.decodeFile(file.absolutePath, opts)
-                    val targetPx = 128
-                    var sample = 1
-                    while (opts.outWidth / sample > targetPx * 2 || opts.outHeight / sample > targetPx * 2) {
-                        sample *= 2
-                    }
-                    BitmapFactory.Options().apply { inSampleSize = sample }.let {
-                        BitmapFactory.decodeFile(file.absolutePath, it)?.asImageBitmap()
-                    }
-                } catch (_: Throwable) {
-                    null
-                }
-            }
-            name to bmp
-        }
-    }
     val profileName = profileHeader.first
     val avatarBitmap = profileHeader.second
 
