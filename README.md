@@ -1,5 +1,5 @@
 <!--
-  Copyright (c) 2026 Cryndal Software
+  Copyright © 2026 Cryndal Software
 
   This Source Code Form is subject to the terms of the Mozilla Public
   License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -200,7 +200,7 @@ cryndal-browser/
 Contributions, bug reports, and translations are welcome! Before opening a pull request:
 
 1. Read [`CONTRIBUTING.md`](CONTRIBUTING.md).
-2. Ensure every new or modified file includes the MPL-2.0 copyright header (`Copyright (c) 2026 Cryndal Software`).
+2. Ensure every new or modified file includes the MPL-2.0 copyright header (`Copyright © 2026 Cryndal Software`).
 3. Verify the project compiles cleanly with `./gradlew assembleDebug`.
 4. Never commit keystores, `keystore.properties`, or personal API keys.
 
