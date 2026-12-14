@@ -91,6 +91,7 @@ import com.cryndal.browser.core.Langs
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.RefreshRate
 import com.cryndal.browser.core.Trace
+import com.cryndal.browser.extensions.ExtensionsEngine
 import com.cryndal.browser.media.DownloadApps
 import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.Updater
@@ -117,7 +118,8 @@ fun SettingsScreen(
     onOpenPasswords: () -> Unit,
     onSettingsChanged: () -> Unit,
     onPrepareBackup: () -> Unit = {},
-    onBackupRestored: () -> Unit = {}
+    onBackupRestored: () -> Unit = {},
+    onOpenExtensions: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -153,8 +155,12 @@ fun SettingsScreen(
     var isDefaultBrowser by remember { mutableStateOf(false) }
     var credCount by remember { mutableIntStateOf(0) }
     var maxHz by remember { mutableFloatStateOf(0f) }
+    val enabledAddonIds by ExtensionsEngine.enabledAddons.collectAsState()
+    val installedScripts by ExtensionsEngine.userScripts.collectAsState()
+    val activeExtCount = enabledAddonIds.size + installedScripts.count { it.enabled }
 
     LaunchedEffect(Unit) {
+        ExtensionsEngine.init(context)
         val (def, cnt, hz) = withContext(Dispatchers.IO) {
             Triple(
                 BrowserRole.isDefault(context),
@@ -570,6 +576,15 @@ fun SettingsScreen(
                                 prefs.edit().putBoolean("video_player", it).apply()
                                 onSettingsChanged()
                             }
+                        )
+                        SectionDivider()
+                        SettingsRow(
+                            iconRes = R.drawable.ic_extension,
+                            title = Lang.t("এক্সটেনশন ও ইউজারস্ক্রিপ্ট"),
+                            subtitle = "$activeExtCount ${Lang.t("চালু")} · Tampermonkey / GreasyFork",
+                            tag = "settings_extensions_row",
+                            trailingChevron = true,
+                            onClick = onOpenExtensions
                         )
                     }
                 }

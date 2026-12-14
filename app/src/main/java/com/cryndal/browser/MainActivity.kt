@@ -44,12 +44,14 @@ import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.RefreshRate
 import com.cryndal.browser.media.Pot
 import com.cryndal.browser.ui.BrowserRoute
+import com.cryndal.browser.ui.ExtensionsRoute
 import com.cryndal.browser.ui.PasswordsRoute
 import com.cryndal.browser.ui.ProfileRoute
 import com.cryndal.browser.ui.SettingsRoute
 import com.cryndal.browser.ui.browser.BrowserScreen
 import com.cryndal.browser.ui.browser.BrowserViewModel
 import com.cryndal.browser.ui.browser.PendingDownloadPerm
+import com.cryndal.browser.ui.extensions.ExtensionsScreen
 import com.cryndal.browser.ui.passwords.PasswordsScreen
 import com.cryndal.browser.ui.player.PlayerActivity
 import com.cryndal.browser.ui.profile.ProfileScreen
@@ -227,7 +229,8 @@ class MainActivity : ComponentActivity() {
                             isDarkTheme = isDark,
                             onOpenSettings = { navController.navigate(SettingsRoute) },
                             onOpenProfile = { navController.navigate(ProfileRoute) },
-                            onOpenPasswords = { navController.navigate(PasswordsRoute) }
+                            onOpenPasswords = { navController.navigate(PasswordsRoute) },
+                            onOpenExtensions = { navController.navigate(ExtensionsRoute) }
                         )
                     }
 
@@ -237,7 +240,8 @@ class MainActivity : ComponentActivity() {
                             onOpenPasswords = { navController.navigate(PasswordsRoute) },
                             onSettingsChanged = { viewModel.onSettingsUpdated() },
                             onPrepareBackup = { viewModel.prepareForBackup() },
-                            onBackupRestored = { viewModel.markRestoredForRestart() }
+                            onBackupRestored = { viewModel.markRestoredForRestart() },
+                            onOpenExtensions = { navController.navigate(ExtensionsRoute) }
                         )
                     }
 
@@ -254,6 +258,14 @@ class MainActivity : ComponentActivity() {
                     composable<PasswordsRoute> {
                         PasswordsScreen(
                             onBack = { navController.popBackStack() }
+                        )
+                    }
+
+                    composable<ExtensionsRoute> {
+                        ExtensionsScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenUrlInBrowser = { url -> viewModel.openTab(url, incognito = false) },
+                            onExtensionsChanged = { viewModel.refreshExtensionsState() }
                         )
                     }
                 }

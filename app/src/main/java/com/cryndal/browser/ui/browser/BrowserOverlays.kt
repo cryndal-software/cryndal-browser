@@ -396,6 +396,7 @@ fun MainMenuSheet(
     isAiReady: Boolean,
     canReopenClosedTab: Boolean,
     activeDownloadCount: Int,
+    activeExtensionsCount: Int = 0,
     isDefaultBrowser: Boolean,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -605,6 +606,7 @@ fun MainMenuSheet(
                             markAdActive = markAdActive,
                             isAiReady = isAiReady,
                             activeDownloadCount = activeDownloadCount,
+                            activeExtensionsCount = activeExtensionsCount,
                             isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
@@ -626,6 +628,7 @@ fun MainMenuSheet(
                             markAdActive = markAdActive,
                             isAiReady = isAiReady,
                             activeDownloadCount = activeDownloadCount,
+                            activeExtensionsCount = activeExtensionsCount,
                             isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
@@ -1070,6 +1073,7 @@ private fun MenuGridRow(
     markAdActive: Boolean,
     isAiReady: Boolean,
     activeDownloadCount: Int,
+    activeExtensionsCount: Int,
     isDefaultBrowser: Boolean,
     modifier: Modifier = Modifier,
     onTileClick: (MenuActionId) -> Unit
@@ -1097,6 +1101,7 @@ private fun MenuGridRow(
                     markAdActive = markAdActive,
                     isAiReady = isAiReady,
                     activeDownloadCount = activeDownloadCount,
+                    activeExtensionsCount = activeExtensionsCount,
                     isDefaultBrowser = isDefaultBrowser
                 )
                 MenuGridTile(
@@ -1138,6 +1143,7 @@ private fun menuVisualFor(
     markAdActive: Boolean,
     isAiReady: Boolean,
     activeDownloadCount: Int,
+    activeExtensionsCount: Int,
     isDefaultBrowser: Boolean
 ): MenuTileVisual = when (id) {
     MenuActionId.NIGHT_MODE -> MenuTileVisual(R.drawable.ic_dark_mode, Lang.t("Night mode"), isDarkTheme, true)
@@ -1159,6 +1165,13 @@ private fun menuVisualFor(
         isRealPage
     )
     MenuActionId.DESKTOP_SITE -> MenuTileVisual(R.drawable.ic_desktop, Lang.t("ডেস্কটপ সাইট"), desktopMode, true)
+    MenuActionId.EXTENSIONS -> MenuTileVisual(
+        R.drawable.ic_extension,
+        Lang.t("এক্সটেনশন"),
+        activeExtensionsCount > 0,
+        true,
+        if (activeExtensionsCount > 0) activeExtensionsCount.toString() else null
+    )
     MenuActionId.SETTINGS -> MenuTileVisual(R.drawable.ic_settings, Lang.t("সেটিংস"), false, true)
 
     MenuActionId.FIND_IN_PAGE -> MenuTileVisual(R.drawable.ic_find_in_page, Lang.t("পেজে খুঁজুন"), false, true)

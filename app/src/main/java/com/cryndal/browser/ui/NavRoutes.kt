@@ -26,3 +26,6 @@ data object ProfileRoute
 
 @Serializable
 data object PasswordsRoute
+
+@Serializable
+data object ExtensionsRoute

@@ -138,6 +138,7 @@ import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.Tube
 import com.cryndal.browser.media.Updater
+import com.cryndal.browser.ui.extensions.PendingUserScriptInstallDialog
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
 import com.cryndal.browser.ui.theme.toBareHex6
 import java.util.Locale
@@ -148,7 +149,8 @@ fun BrowserScreen(
     isDarkTheme: Boolean,
     onOpenSettings: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenPasswords: () -> Unit
+    onOpenPasswords: () -> Unit,
+    onOpenExtensions: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -244,6 +246,8 @@ fun BrowserScreen(
     val eyeCareEnabled by viewModel.eyeCareEnabled.collectAsState()
     val extractedLinks by viewModel.extractedLinks.collectAsState()
     val pageScreenshot by viewModel.pageScreenshot.collectAsState()
+    val pendingScriptInstall by viewModel.pendingScriptInstall.collectAsState()
+    val activeExtensionsCount by viewModel.activeExtensionsCount.collectAsState()
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
     val cs = MaterialTheme.colorScheme
@@ -1373,6 +1377,7 @@ fun BrowserScreen(
                 isAiReady = !aiConfig.customProvider.requiresApiKey || aiConfig.customApiKey.isNotBlank(),
                 canReopenClosedTab = closedTabs.isNotEmpty(),
                 activeDownloadCount = activeDownloads.size,
+                activeExtensionsCount = activeExtensionsCount,
                 isDefaultBrowser = isDefaultBrowser,
                 onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
                 onOpenProfile = onOpenProfile,
@@ -1391,6 +1396,7 @@ fun BrowserScreen(
                         MenuActionId.SHARE -> viewModel.shareCurrentPage(context)
                         MenuActionId.ADD_BOOKMARK -> viewModel.toggleBookmark()
                         MenuActionId.DESKTOP_SITE -> viewModel.toggleDesktopMode()
+                        MenuActionId.EXTENSIONS -> onOpenExtensions()
                         MenuActionId.SETTINGS -> onOpenSettings()
                         MenuActionId.FIND_IN_PAGE -> viewModel.openFindInPage()
                         MenuActionId.SAVE_PAGE -> viewModel.savePageOffline(context)
@@ -1767,6 +1773,14 @@ fun BrowserScreen(
             onSave = viewModel::saveMenuConfig,
             onReset = viewModel::resetMenuConfig,
             onDismiss = { viewModel.setCustomizeMenuDialog(false) }
+        )
+    }
+
+    pendingScriptInstall?.let { pending ->
+        PendingUserScriptInstallDialog(
+            pending = pending,
+            onInstall = viewModel::confirmPendingUserScriptInstall,
+            onDismiss = viewModel::dismissPendingUserScriptInstall
         )
     }
 

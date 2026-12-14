@@ -604,7 +604,25 @@ object Lang {
         "খোলা ট্যাব ও এআই চ্যাট" to "Open Tabs & AI Chats",
         "বর্তমান ট্যাব, অফলাইন পেজ ও এআই চ্যাট" to "Active tabs, offline saved pages & AI conversations",
         "ওয়েবসাইট লগইন সেশন" to "Website Login Sessions",
-        "কুকি ও সেশন—নতুন ফোনে আবার লগইন লাগবে না" to "Cookies & sessions so you stay signed in on a new phone"
+        "কুকি ও সেশন—নতুন ফোনে আবার লগইন লাগবে না" to "Cookies & sessions so you stay signed in on a new phone",
+        "এক্সটেনশন" to "Extensions",
+        "এক্সটেনশন ও ইউজারস্ক্রিপ্ট" to "Extensions & Userscripts",
+        "অ্যাড-অন" to "Add-ons",
+        "ইউজারস্ক্রিপ্ট" to "Userscripts",
+        "ফাইল ইমপোর্ট (.js/.zip)" to "Import file (.js/.zip)",
+        "লিংক থেকে" to "From URL",
+        "নতুন স্ক্রিপ্ট" to "New script",
+        "এখনো কোনো ইউজারস্ক্রিপ্ট ইনস্টল করা নেই" to "No userscripts installed yet",
+        "লিংক থেকে ইউজারস্ক্রিপ্ট ইনস্টল" to "Install Userscript from URL",
+        "সরাসরি .user.js লিংক দিন (যেমন GreasyFork বা GitHub Raw লিংক)।" to "Enter a direct .user.js link (e.g. from GreasyFork or GitHub Raw).",
+        "ইনস্টল" to "Install",
+        "ইনস্টল হয়েছে" to "Installed",
+        "এক্সটেনশন ইনস্টল হয়েছে" to "Extension installed",
+        "কোড দেখুন/এডিট" to "View / Edit code",
+        "ইউজারস্ক্রিপ্ট ইনস্টল করবেন?" to "Install Userscript?",
+        "Tampermonkey / GreasyFork ও এক্সটেনশন (.zip)" to "Tampermonkey / GreasyFork & Web Extensions (.zip)",
+        "GreasyFork থেকে যেকোনো .user.js লিংকে ট্যাপ করলেই সরাসরি ইনস্টল হবে, অথবা ফাইল/লিংক থেকে অ্যাড করুন।" to "Tap any .user.js link on GreasyFork to install directly, or import a .user.js / unpacked .zip file.",
+        "লিংক থেকে স্ক্রিপ্ট আনা যায়নি" to "Could not fetch script from URL"
     )
 
     fun init(p: SharedPreferences?) {

@@ -221,11 +221,12 @@ enum class MenuActionId(val defaultTitle: String) {
     DOWNLOADS("Downloads"),
     INCOGNITO("Incognito mode"),
     SHARE("Share"),
-    ADD_BOOKMARK("Add bookmark"),
     DESKTOP_SITE("Desktop site"),
+    EXTENSIONS("Extensions"),
     SETTINGS("Settings"),
 
     // Page 2
+    ADD_BOOKMARK("Add bookmark"),
     FIND_IN_PAGE("Find in page"),
     SAVE_PAGE("Save"),
     SAVED_PAGES("Saved pages"),

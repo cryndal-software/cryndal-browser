@@ -95,6 +95,9 @@ import com.cryndal.browser.core.Favicon
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.extensions.ExtensionsEngine
+import com.cryndal.browser.extensions.PendingScriptInstall
+import com.cryndal.browser.extensions.RunAtPhase
 import com.cryndal.browser.media.DownloadApps
 import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.MediaCandidate
@@ -515,6 +518,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _pageScreenshot = MutableStateFlow<Pair<String, Bitmap>?>(null)
     val pageScreenshot: StateFlow<Pair<String, Bitmap>?> = _pageScreenshot.asStateFlow()
 
+    private val _pendingScriptInstall = MutableStateFlow<PendingScriptInstall?>(null)
+    val pendingScriptInstall: StateFlow<PendingScriptInstall?> = _pendingScriptInstall.asStateFlow()
+
+    private val _activeExtensionsCount = MutableStateFlow(0)
+    val activeExtensionsCount: StateFlow<Int> = _activeExtensionsCount.asStateFlow()
+
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 12)
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
@@ -551,6 +560,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _menuItems.value = loadMenuConfig()
         PrefsStore.refreshDownloads(appCtx)
         syncYouTubeTheme()
+        ExtensionsEngine.init(appCtx)
+        _activeExtensionsCount.value = ExtensionsEngine.activeCount(appCtx)
 
         viewModelScope.launch(Dispatchers.IO) {
             AdBlock.init(appCtx)
@@ -713,6 +724,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         refreshProfileHeader()
         reloadPrefsLists()
         syncYouTubeTheme()
+        refreshExtensionsState()
         holders.forEach { h ->
             h.webView?.let { wv ->
                 applyWebSettings(wv, h.url)
@@ -826,6 +838,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             addJavascriptInterface(PlayerBridge(this), "BBPlayer")
             addJavascriptInterface(AdMarkBridge(this), "BBAdMark")
             addJavascriptInterface(BlobDownloadBridge(), "BBBlob")
+            ExtensionsEngine.attachBridge(this) { newUrl ->
+                openTab(newUrl, h.isIncognito)
+            }
             if (!h.isIncognito) {
                 addJavascriptInterface(CredsBridge(this), "BBCreds")
             }
@@ -853,7 +868,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
             setDownloadListener { dlUrl, ua, cd, mime, len ->
                 if (!dlUrl.isNullOrEmpty()) {
-                    if (dlUrl.startsWith("data:", ignoreCase = true) || dlUrl.startsWith("blob:", ignoreCase = true)) {
+                    if (ExtensionsEngine.looksLikeUserScriptUrl(dlUrl)) {
+                        promptInstallUserScript(dlUrl)
+                    } else if (dlUrl.startsWith("data:", ignoreCase = true) || dlUrl.startsWith("blob:", ignoreCase = true)) {
                         handleBlobOrDataDownload(this, dlUrl, cd, mime)
                     } else {
                         askDownload(dlUrl, ua, cd, mime, len)
@@ -975,6 +992,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://") ||
                 u.startsWith("blob:") || u.startsWith("data:") || u == "about:blank"
             ) {
+                if (request?.isForMainFrame == true && ExtensionsEngine.looksLikeUserScriptUrl(u)) {
+                    promptInstallUserScript(u)
+                    return true
+                }
                 return false
             }
             if (u.startsWith("intent://")) {
@@ -1064,6 +1085,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             super.onPageCommitVisible(view, url)
             if (view != null && url != null && !isHomeUrl(url)) {
                 injectPlayer(view)
+                if (prefs.getBoolean("js", true)) {
+                    ExtensionsEngine.injectForPhase(appCtx, view, url, RunAtPhase.DOCUMENT_START)
+                }
             }
         }
 
@@ -1098,6 +1122,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 injectPlayer(view)
                 injectDark(view)
                 injectTranslate(view)
+                if (prefs.getBoolean("js", true)) {
+                    ExtensionsEngine.injectForPhase(appCtx, view, u, RunAtPhase.DOCUMENT_END)
+                    ExtensionsEngine.injectForPhase(appCtx, view, u, RunAtPhase.DOCUMENT_IDLE)
+                }
             }
             publishTabs()
             if (tab.id == _activeTabId.value) {
@@ -4287,6 +4315,59 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun resetMenuConfig() {
         prefs.edit().remove("menu_config_v2").remove("menu_config_v1").apply()
         _menuItems.value = MenuActionId.entries.map { MenuConfigItem(it, true) }
+    }
+
+    // ---- Extensions & Userscripts ----
+
+    fun refreshExtensionsState() {
+        ExtensionsEngine.reload(appCtx)
+        _activeExtensionsCount.value = ExtensionsEngine.activeCount(appCtx)
+    }
+
+    fun promptInstallUserScript(scriptUrl: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(scriptUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 12000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", uaMobile.ifBlank { "CryndalBrowser/3.0" })
+                }
+                if (conn.responseCode !in 200..299) {
+                    _toastEvents.tryEmit(Lang.t("লিংক থেকে স্ক্রিপ্ট আনা যায়নি"))
+                    return@launch
+                }
+                val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val parsed = ExtensionsEngine.parseUserScript(raw, scriptUrl)
+                _pendingScriptInstall.value = PendingScriptInstall(
+                    sourceUrl = scriptUrl,
+                    rawCode = raw,
+                    parsed = parsed
+                )
+            } catch (_: Exception) {
+                _toastEvents.tryEmit(Lang.t("লিংক থেকে স্ক্রিপ্ট আনা যায়নি"))
+            } finally {
+                conn?.disconnect()
+            }
+        }
+    }
+
+    fun confirmPendingUserScriptInstall() {
+        val pending = _pendingScriptInstall.value ?: return
+        _pendingScriptInstall.value = null
+        ExtensionsEngine.addOrUpdateUserScript(appCtx, pending.parsed)
+        _activeExtensionsCount.value = ExtensionsEngine.activeCount(appCtx)
+        _toastEvents.tryEmit("${Lang.t("ইনস্টল হয়েছে")}: ${pending.parsed.name}")
+        val wv = activeWebView()
+        val url = wv?.url.orEmpty()
+        if (wv != null && isRealPage(url) && prefs.getBoolean("js", true)) {
+            ExtensionsEngine.injectForPhase(appCtx, wv, url, pending.parsed.runAt)
+        }
+    }
+
+    fun dismissPendingUserScriptInstall() {
+        _pendingScriptInstall.value = null
     }
 
     // ---- Autofill & Vault ----

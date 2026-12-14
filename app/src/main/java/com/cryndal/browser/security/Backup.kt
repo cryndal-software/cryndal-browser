@@ -17,6 +17,7 @@ import android.util.Base64
 import android.webkit.CookieManager
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.extensions.ExtensionsEngine
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -121,6 +122,10 @@ object Backup {
             exportWebSessions(context, all, payload)
         }
 
+        if (options.settings) {
+            payload.put("extensions", ExtensionsEngine.exportBackupJson(context))
+        }
+
         Creds.writeWrapped(out, "full", payload, passphrase)
     }
 
@@ -219,6 +224,10 @@ object Backup {
         }
 
         val restoredCookies = restoreWebSessions(context, o)
+
+        o.optJSONObject("extensions")?.let { extJson ->
+            ExtensionsEngine.restoreBackupJson(context, extJson)
+        }
 
         return intArrayOf(
             passwords,
