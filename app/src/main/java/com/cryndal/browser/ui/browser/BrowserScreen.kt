@@ -22,6 +22,8 @@ import android.view.WindowInsets as PlatformWindowInsets
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -124,6 +126,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.cryndal.browser.R
+import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.media.Downloader
@@ -173,6 +176,8 @@ fun BrowserScreen(
     val knownUpdate by viewModel.knownUpdate.collectAsState()
     val networkCheckText by viewModel.networkCheckText.collectAsState()
     val aboutDialog by viewModel.aboutDialog.collectAsState()
+    val isDefaultBrowser by viewModel.isDefaultBrowser.collectAsState()
+    val defaultBrowserPromptVisible by viewModel.defaultBrowserPromptVisible.collectAsState()
     val findVisible by viewModel.findVisible.collectAsState()
     val findQuery by viewModel.findQuery.collectAsState()
     val findMatchText by viewModel.findMatchText.collectAsState()
@@ -236,6 +241,46 @@ fun BrowserScreen(
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
     val cs = MaterialTheme.colorScheme
+
+    val defaultBrowserLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        viewModel.refreshDefaultBrowserStatus(showResultToast = true)
+    }
+
+    fun launchDefaultBrowserSetup() {
+        if (BrowserRole.isDefault(context)) {
+            viewModel.refreshDefaultBrowserStatus()
+            Toast.makeText(
+                context,
+                Lang.t("ক্রিন্ডাল ব্রাউজার এখনই ডিফল্ট ব্রাউজার"),
+                Toast.LENGTH_SHORT
+            ).show()
+            return
+        }
+        val roleIntent = BrowserRole.requestIntent(context)
+        if (roleIntent != null) {
+            try {
+                defaultBrowserLauncher.launch(roleIntent)
+            } catch (_: Exception) {
+                Toast.makeText(
+                    context,
+                    Lang.t("এই ফোনে সেটিংস খোলা যায়নি"),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } else {
+            Toast.makeText(
+                context,
+                Lang.t("এই ফোনে সেটিংস খোলা যায়নি"),
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.checkDefaultBrowserOnStartup()
+    }
 
     LaunchedEffect(orientationMode) {
         activity?.requestedOrientation = orientationMode.androidOrientation
@@ -1314,6 +1359,7 @@ fun BrowserScreen(
                 isAiReady = !aiConfig.customProvider.requiresApiKey || aiConfig.customApiKey.isNotBlank(),
                 canReopenClosedTab = closedTabs.isNotEmpty(),
                 activeDownloadCount = activeDownloads.size,
+                isDefaultBrowser = isDefaultBrowser,
                 onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
                 onOpenProfile = onOpenProfile,
                 onExitApp = {
@@ -1355,6 +1401,7 @@ fun BrowserScreen(
                         }
                         MenuActionId.TEXT_SIZE -> viewModel.setTextSizeDialog(true)
                         MenuActionId.CLEAR_DATA -> viewModel.setClearDataDialog(true)
+                        MenuActionId.DEFAULT_BROWSER -> launchDefaultBrowserSetup()
                         MenuActionId.CUSTOMIZE_MENU -> viewModel.setCustomizeMenuDialog(true)
                     }
                 }
@@ -1758,6 +1805,21 @@ fun BrowserScreen(
             prompt = prompt,
             onAllow = { viewModel.resolveSitePermission(true) },
             onDeny = { viewModel.resolveSitePermission(false) }
+        )
+    }
+
+    if (defaultBrowserPromptVisible) {
+        DefaultBrowserPromptDialog(
+            onSetDefault = {
+                viewModel.dismissDefaultBrowserPrompt(neverAskAgain = false)
+                launchDefaultBrowserSetup()
+            },
+            onLater = {
+                viewModel.dismissDefaultBrowserPrompt(neverAskAgain = false)
+            },
+            onNeverAskAgain = {
+                viewModel.dismissDefaultBrowserPrompt(neverAskAgain = true)
+            }
         )
     }
 }

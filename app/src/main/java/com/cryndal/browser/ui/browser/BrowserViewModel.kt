@@ -63,6 +63,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.ContextCompat
@@ -88,6 +89,7 @@ import com.cryndal.browser.ai.CryndalAiRepository
 import com.cryndal.browser.ai.CustomApiProvider
 import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.ApkProvider
+import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.DownloadRecord
 import com.cryndal.browser.core.Favicon
 import com.cryndal.browser.core.Lang
@@ -118,6 +120,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -150,7 +153,8 @@ data class PlayerLaunchRequest(
     val title: String,
     val cookie: String,
     val referer: String,
-    val agent: String
+    val agent: String,
+    val audioUrl: String = ""
 )
 
 data class PendingDownloadPerm(
@@ -210,11 +214,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var lastUpdateShown: String? = null
     private var updateCheckedAt = 0L
     private var startupUpdateChecked = false
+    private var startupDefaultPromptChecked = false
     private var scrollDeltaAccum = 0
     private var lastBarToggleAtMs = 0L
 
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var customViewToken: Long = 0L
+    private var lastPlayerOpenUrl: String = ""
+    private var lastPlayerOpenAt: Long = 0L
 
     private val _tabs = MutableStateFlow<List<TabSnapshot>>(emptyList())
     val tabs: StateFlow<List<TabSnapshot>> = _tabs.asStateFlow()
@@ -308,6 +316,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _aboutDialog = MutableStateFlow(false)
     val aboutDialog: StateFlow<Boolean> = _aboutDialog.asStateFlow()
+
+    private val _isDefaultBrowser = MutableStateFlow(false)
+    val isDefaultBrowser: StateFlow<Boolean> = _isDefaultBrowser.asStateFlow()
+
+    private val _defaultBrowserPromptVisible = MutableStateFlow(false)
+    val defaultBrowserPromptVisible: StateFlow<Boolean> = _defaultBrowserPromptVisible.asStateFlow()
 
     private val _findVisible = MutableStateFlow(false)
     val findVisible: StateFlow<Boolean> = _findVisible.asStateFlow()
@@ -637,6 +651,45 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun refreshDefaultBrowserStatus(showResultToast: Boolean = false) {
+        viewModelScope.launch {
+            val isDef = withContext(Dispatchers.IO) { BrowserRole.isDefault(appCtx) }
+            _isDefaultBrowser.value = isDef
+            if (isDef) {
+                _defaultBrowserPromptVisible.value = false
+            }
+            if (showResultToast) {
+                _toastEvents.tryEmit(
+                    if (isDef) Lang.t("ডিফল্ট ব্রাউজার সেট হয়েছে")
+                    else Lang.t("ডিফল্ট ব্রাউজার সেট হয়নি")
+                )
+            }
+        }
+    }
+
+    fun checkDefaultBrowserOnStartup() {
+        if (startupDefaultPromptChecked) return
+        startupDefaultPromptChecked = true
+        viewModelScope.launch {
+            val isDef = withContext(Dispatchers.IO) { BrowserRole.isDefault(appCtx) }
+            _isDefaultBrowser.value = isDef
+            val suppressed = prefs.getBoolean("default_browser_prompt_suppress", false)
+            if (!isDef && !suppressed) {
+                delay(350L)
+                if (!_isDefaultBrowser.value) {
+                    _defaultBrowserPromptVisible.value = true
+                }
+            }
+        }
+    }
+
+    fun dismissDefaultBrowserPrompt(neverAskAgain: Boolean = false) {
+        _defaultBrowserPromptVisible.value = false
+        if (neverAskAgain) {
+            prefs.edit().putBoolean("default_browser_prompt_suppress", true).apply()
+        }
+    }
+
     fun onSettingsUpdated() {
         Lang.init(prefs)
         _themeMode.value = prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM
@@ -665,6 +718,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (isHomeUrl(h.url)) {
                     wv.loadUrl(homeUrl())
                     injectTheme(wv)
+                } else if (isRealPage(h.url)) {
+                    if (prefs.getBoolean("video_player", true)) {
+                        injectPlayer(wv)
+                    } else {
+                        wv.evaluateJavascript("window.__bbPlayerDisabled = 1;", null)
+                    }
                 }
             }
         }
@@ -763,14 +822,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             applyWebSettings(this, h.url)
             addJavascriptInterface(TranslateBridge(), "BBTranslate")
             addJavascriptInterface(HomeBridge(this), "BBHome")
-            addJavascriptInterface(PlayerBridge(), "BBPlayer")
+            addJavascriptInterface(PlayerBridge(this), "BBPlayer")
             addJavascriptInterface(AdMarkBridge(this), "BBAdMark")
             addJavascriptInterface(BlobDownloadBridge(), "BBBlob")
             if (!h.isIncognito) {
                 addJavascriptInterface(CredsBridge(this), "BBCreds")
             }
             setOnLongClickListener { v ->
-                val res = (v as? WebView)?.hitTestResult
+                val wv = v as? WebView
+                val res = wv?.hitTestResult
+                if (isHomeUrl(wv?.url ?: h.url)) {
+                    val type = res?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
+                    return@setOnLongClickListener type != WebView.HitTestResult.EDIT_TEXT_TYPE
+                }
                 if (res != null) {
                     val type = res.type
                     val extra = res.extra
@@ -994,6 +1058,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             publishTabs()
         }
 
+        @RequiresApi(Build.VERSION_CODES.M)
+        override fun onPageCommitVisible(view: WebView?, url: String?) {
+            super.onPageCommitVisible(view, url)
+            if (view != null && url != null && !isHomeUrl(url)) {
+                injectPlayer(view)
+            }
+        }
+
         override fun onPageFinished(view: WebView?, url: String?) {
             val u = url ?: return
             tab.url = u
@@ -1114,12 +1186,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
             if (view == null) return
-            customViewCallback?.onCustomViewHidden()
-            customViewCallback = callback
-            _fullscreenView.value = view
+            val wv = tab.webView
+            if (!prefs.getBoolean("video_player", true) || wv == null || !isRealPage(wv.url ?: tab.url)) {
+                customViewToken++
+                customViewCallback?.onCustomViewHidden()
+                customViewCallback = callback
+                _fullscreenView.value = view
+                return
+            }
+            val token = ++customViewToken
+            launchFullscreenInPlayer(wv, tab, view, callback, token)
         }
 
         override fun onHideCustomView() {
+            customViewToken++
             customViewCallback?.onCustomViewHidden()
             customViewCallback = null
             _fullscreenView.value = null
@@ -1351,6 +1431,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun exitFullscreenVideo() {
+        customViewToken++
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         _fullscreenView.value = null
@@ -1457,9 +1538,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun injectPlayer(view: WebView) {
-        if (!prefs.getBoolean("js", true)) return
+        if (!prefs.getBoolean("js", true) || !prefs.getBoolean("video_player", true)) return
         val js = readAsset("player.js") ?: return
-        view.evaluateJavascript(js, null)
+        view.evaluateJavascript("window.__bbPlayerDisabled=0;$js", null)
     }
 
     private fun injectDark(view: WebView) {
@@ -4300,16 +4381,279 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun openPlayer(url: String, title: String?) {
+    fun openPlayer(
+        url: String,
+        title: String?,
+        audioUrl: String = "",
+        customAgent: String? = null
+    ) {
         val remote = url.startsWith("http://") || url.startsWith("https://")
         val local = url.startsWith("content://") || url.startsWith("file://")
         if (!remote && !local) return
+        val now = System.currentTimeMillis()
+        if (url == lastPlayerOpenUrl && now - lastPlayerOpenAt < 1200L) return
+        lastPlayerOpenUrl = url
+        lastPlayerOpenAt = now
         val ck = if (remote) {
             try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
         } else ""
         val ref = if (remote) (activeHolder()?.url ?: url) else ""
         val name = title?.takeIf { it.isNotBlank() } ?: activeHolder()?.title.orEmpty()
-        _playerEvents.tryEmit(PlayerLaunchRequest(url, name, ck, ref, uaMobile))
+        _playerEvents.tryEmit(
+            PlayerLaunchRequest(
+                url = url,
+                title = name,
+                cookie = ck,
+                referer = ref,
+                agent = customAgent ?: uaMobile,
+                audioUrl = audioUrl
+            )
+        )
+    }
+
+    private fun launchFullscreenInPlayer(
+        wv: WebView,
+        tab: TabHolder,
+        view: View,
+        callback: WebChromeClient.CustomViewCallback?,
+        token: Long
+    ) {
+        fun fallbackToWebFullscreen() {
+            if (token != customViewToken) {
+                try { callback?.onCustomViewHidden() } catch (_: Exception) {}
+                return
+            }
+            customViewCallback?.onCustomViewHidden()
+            customViewCallback = callback
+            _fullscreenView.value = view
+        }
+
+        fun handOffToPlayer(
+            videoUrl: String,
+            title: String?,
+            audioUrl: String = "",
+            customAgent: String? = null
+        ) {
+            if (token != customViewToken) {
+                try { callback?.onCustomViewHidden() } catch (_: Exception) {}
+                return
+            }
+            customViewToken++
+            try { callback?.onCustomViewHidden() } catch (_: Exception) {}
+            if (customViewCallback === callback) customViewCallback = null
+            _fullscreenView.value = null
+            try {
+                wv.evaluateJavascript(
+                    "(function(){try{var mp=document.getElementById('movie_player');if(mp&&mp.pauseVideo)mp.pauseVideo();document.querySelectorAll('video').forEach(function(v){try{v.pause();}catch(e){}});if(document.fullscreenElement&&document.exitFullscreen)document.exitFullscreen();else if(document.webkitFullscreenElement&&document.webkitExitFullscreen)document.webkitExitFullscreen();}catch(e){}})();",
+                    null
+                )
+            } catch (_: Exception) {}
+            openPlayer(videoUrl, title, audioUrl = audioUrl, customAgent = customAgent)
+        }
+
+        val currentUrl = wv.url ?: tab.url
+        if (Tube.isYouTube(currentUrl)) {
+            val ytInspectJs = """(function(){try{
+                var href=location.href||'';
+                var canon=(document.querySelector('link[rel="canonical"]')||{}).href||'';
+                var meta=(document.querySelector('meta[itemprop="videoId"]')||{}).content||'';
+                var vid='';var title='';var playerJson='';
+                var mp=document.getElementById('movie_player');
+                var pr=null;
+                if(mp&&mp.getPlayerResponse){try{pr=mp.getPlayerResponse();}catch(e){}}
+                if((!pr||!pr.streamingData)&&window.ytInitialPlayerResponse){pr=window.ytInitialPlayerResponse;}
+                if(pr){
+                    if(pr.videoDetails&&pr.videoDetails.videoId)vid=String(pr.videoDetails.videoId);
+                    if(pr.videoDetails&&pr.videoDetails.title)title=String(pr.videoDetails.title);
+                    if(pr.streamingData){try{playerJson=JSON.stringify(pr);}catch(e){}}
+                }
+                if(!title){
+                    var mt=document.querySelector('meta[name="title"]');
+                    title=(mt&&mt.content)||document.title||'';
+                }
+                return JSON.stringify({href:href,canon:canon,meta:meta,vid:vid,title:title,player:playerJson});
+            }catch(e){return '';}})();"""
+            wv.evaluateJavascript(ytInspectJs) { raw ->
+                var href = currentUrl
+                var canon = ""
+                var meta = ""
+                var vid = ""
+                var videoTitle = tab.title
+                var playerJson = ""
+                try {
+                    val decoded = if (raw != null) JSONTokener(raw).nextValue() as? String else null
+                    if (!decoded.isNullOrEmpty()) {
+                        val o = JSONObject(decoded)
+                        href = o.optString("href", href).ifEmpty { href }
+                        canon = o.optString("canon", "")
+                        meta = o.optString("meta", "")
+                        vid = o.optString("vid", "")
+                        videoTitle = o.optString("title", videoTitle).replace(" - YouTube", "").trim()
+                        playerJson = o.optString("player", "")
+                    }
+                } catch (_: Exception) {}
+
+                val id = Tube.videoId(href)
+                    ?: Tube.videoId(currentUrl)
+                    ?: Tube.videoId(canon)
+                    ?: vid.takeIf { Tube.isBareId(it) }
+                    ?: meta.takeIf { Tube.isBareId(it) }
+
+                viewModelScope.launch {
+                    val streams = withContext(Dispatchers.IO) {
+                        var found = if (playerJson.isNotEmpty()) Tube.parsePlayerJson(playerJson) else emptyList()
+                        if (found.isEmpty() && id != null) {
+                            found = withTimeoutOrNull(4500L) { Tube.resolve(id) }.orEmpty()
+                        }
+                        found
+                    }
+                    val picked = streams.firstOrNull { it.quality.startsWith("720") }
+                        ?: streams.firstOrNull { it.audioUrl.isEmpty() }
+                        ?: streams.firstOrNull()
+                    if (picked != null && picked.url.startsWith("http")) {
+                        handOffToPlayer(
+                            videoUrl = picked.url,
+                            title = videoTitle.ifBlank { tab.title },
+                            audioUrl = picked.audioUrl,
+                            customAgent = Tube.uaForUrl(picked.url)
+                        )
+                    } else {
+                        fallbackToWebFullscreen()
+                    }
+                }
+            }
+            return
+        }
+
+        val fsInspectJs = """(function(){try{
+            function direct(u){
+                if(!u)return '';
+                u=String(u).trim();
+                if(/^(blob|data|mediasource|filesystem|about|javascript):/i.test(u))return '';
+                try{u=new URL(u,location.href).href;}catch(e){return '';}
+                return /^https?:\/\//i.test(u)?u:'';
+            }
+            function pickFromVideo(v){
+                if(!v)return '';
+                var attrs=['currentSrc','src'];
+                for(var i=0;i<attrs.length;i++){var u=direct(v[attrs[i]]);if(u)return u;}
+                var dAttrs=['data-hls','data-mp4','data-video-src','data-src','data-url'];
+                for(var j=0;j<dAttrs.length;j++){var d=direct(v.getAttribute&&v.getAttribute(dAttrs[j]));if(d)return d;}
+                var ss=v.querySelectorAll?v.querySelectorAll('source'):[];
+                for(var k=0;k<ss.length;k++){
+                    var su=direct(ss[k].src||(ss[k].getAttribute&&(ss[k].getAttribute('src')||ss[k].getAttribute('data-src'))));
+                    if(su)return su;
+                }
+                return '';
+            }
+            var vids=[];
+            var hasIframe=false;
+            function collect(root){
+                if(!root)return;
+                try{
+                    var els=root.querySelectorAll('*');
+                    for(var i=0;i<els.length;i++){
+                        var el=els[i];
+                        var t=(el.tagName||'').toLowerCase();
+                        if(t==='video')vids.push(el);
+                        if(t==='iframe')hasIframe=true;
+                        if(el.shadowRoot)collect(el.shadowRoot);
+                    }
+                }catch(e){}
+            }
+            var fs=document.fullscreenElement||document.webkitFullscreenElement;
+            if(fs){
+                if((fs.tagName||'').toLowerCase()==='video')vids.push(fs);
+                if((fs.tagName||'').toLowerCase()==='iframe')hasIframe=true;
+                collect(fs);
+            }
+            collect(document);
+            try{
+                var iframes=document.querySelectorAll('iframe');
+                for(var f=0;f<iframes.length&&f<8;f++){
+                    try{if(iframes[f].contentDocument)collect(iframes[f].contentDocument);}catch(e){}
+                }
+            }catch(e){}
+            var bestUrl='';
+            for(var i=0;i<vids.length;i++){
+                if(!vids[i].paused){bestUrl=pickFromVideo(vids[i]);if(bestUrl)break;}
+            }
+            if(!bestUrl){
+                for(var i=0;i<vids.length;i++){
+                    bestUrl=pickFromVideo(vids[i]);if(bestUrl)break;
+                }
+            }
+            var perfUrl='';
+            try{
+                var entries=performance.getEntriesByType('resource');
+                var fb='';
+                for(var i=entries.length-1;i>=0;i--){
+                    var u=direct(entries[i]&&entries[i].name);
+                    if(!u)continue;
+                    var low=u.toLowerCase();var path=low.split('?')[0].split('#')[0];
+                    if(/\.(ts|m4s|cmfv|cmfa|vtt|srt|jpg|jpeg|png|webp|gif|js|css|json)$/i.test(path))continue;
+                    if(/googlevideo\.com\/videoplayback/i.test(low)&&/[?&]range=/i.test(low))continue;
+                    if(/\.(m3u8|mpd)$/i.test(path)){perfUrl=u;break;}
+                    if(!fb&&(/\.(mp4|m4v|webm|mkv|mov)$/i.test(path)||entries[i].initiatorType==='video'))fb=u;
+                }
+                if(!perfUrl)perfUrl=fb;
+            }catch(e){}
+            var metaUrl='';
+            var mt=document.querySelector('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"],meta[name="twitter:player:stream"]');
+            if(mt)metaUrl=direct(mt.getAttribute('content')||'');
+            return JSON.stringify({
+                url:bestUrl,
+                perf:perfUrl,
+                meta:metaUrl,
+                hasMedia:(vids.length>0||hasIframe),
+                title:document.title||''
+            });
+        }catch(e){return '';}})();"""
+
+        wv.evaluateJavascript(fsInspectJs) { raw ->
+            if (token != customViewToken) return@evaluateJavascript
+            var url = ""
+            var perf = ""
+            var meta = ""
+            var hasMedia = false
+            var title = tab.title
+            try {
+                val decoded = if (raw != null) JSONTokener(raw).nextValue() as? String else null
+                if (!decoded.isNullOrEmpty()) {
+                    val o = JSONObject(decoded)
+                    url = o.optString("url", "")
+                    perf = o.optString("perf", "")
+                    meta = o.optString("meta", "")
+                    hasMedia = o.optBoolean("hasMedia", false)
+                    title = o.optString("title", title).ifBlank { tab.title }
+                }
+            } catch (_: Exception) {}
+
+            val sniffedUrl = sniffedBest(wv).orEmpty()
+            val candidate = when {
+                url.startsWith("http") -> url
+                sniffedUrl.startsWith("http") -> sniffedUrl
+                perf.startsWith("http") -> perf
+                hasMedia && meta.startsWith("http") -> meta
+                else -> ""
+            }
+            if (candidate.isNotEmpty()) {
+                handOffToPlayer(candidate, title)
+            } else if (hasMedia) {
+                viewModelScope.launch {
+                    delay(260L)
+                    if (token != customViewToken) return@launch
+                    val late = sniffedBest(wv).orEmpty()
+                    if (late.startsWith("http")) {
+                        handOffToPlayer(late, title)
+                    } else {
+                        fallbackToWebFullscreen()
+                    }
+                }
+            } else {
+                fallbackToWebFullscreen()
+            }
+        }
     }
 
     fun startYouTubeDownload(pageUrl: String) {
@@ -4611,18 +4955,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun noteMedia(view: WebView?, url: String?) {
         if (view == null || url == null) return
         val u = url.substringBefore('#')
+        val low = u.lowercase(Locale.US)
+        val path = low.substringBefore('?')
+        if (path.endsWith(".ts") || path.endsWith(".m4s") || path.endsWith(".cmfv") || path.endsWith(".cmfa")) return
+        if ("googlevideo.com/videoplayback" in low && ("&range=" in low || "?range=" in low)) return
         val kind = MediaFinder.classifyUrl(u)
         val isPlayableMedia = kind == "video" || kind == "stream" || kind == "audio"
-        if (!isPlayableMedia) {
-            val path = u.lowercase(Locale.US).substringBefore('?')
-            if (MEDIA_EXT.none { path.endsWith(it) }) return
-        }
+        if (!isPlayableMedia && MEDIA_EXT.none { path.endsWith(it) }) return
         synchronized(sniffed) {
             val map = sniffed.getOrPut(view) { LinkedHashMap() }
             map.remove(u)
             map[u] = System.currentTimeMillis()
             while (map.size > 40) {
-                val first = map.keys.firstOrNull() ?: break
+                val first = map.keys.firstOrNull { k ->
+                    val kp = k.lowercase(Locale.US).substringBefore('?')
+                    !kp.endsWith(".m3u8") && !kp.endsWith(".mpd")
+                } ?: map.keys.firstOrNull() ?: break
                 map.remove(first)
             }
         }
@@ -4638,11 +4986,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun sniffedBest(view: WebView?): String? {
         val all = sniffedList(view)
-        for (u in all) {
+        val streams = all.filter { u ->
             val p = u.lowercase(Locale.US).substringBefore('?')
-            if (p.endsWith(".m3u8") || p.endsWith(".mpd")) return u
+            p.endsWith(".m3u8") || p.endsWith(".mpd")
         }
-        return all.firstOrNull()
+        if (streams.isNotEmpty()) {
+            return streams.firstOrNull { u ->
+                val p = u.lowercase(Locale.US).substringBefore('?')
+                "master" in p || "playlist" in p || "index" in p
+            } ?: streams.first()
+        }
+        return all.firstOrNull { u ->
+            val low = u.lowercase(Locale.US)
+            if ("googlevideo.com/videoplayback" in low) return@firstOrNull false
+            val k = MediaFinder.classifyUrl(u)
+            k == "video" || k == "stream"
+        }
     }
 
     private fun syncYouTubeTheme() {
@@ -4832,13 +5191,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private inner class PlayerBridge {
+    private inner class PlayerBridge(private val page: WebView) {
         @JavascriptInterface
         fun open(url: String?, title: String?): Boolean {
+            if (!prefs.getBoolean("video_player", true)) return false
             if (url == null) return false
             var u = url
             if (u.startsWith("blob:") || u.startsWith("mediasource:")) {
-                u = sniffedBest(activeWebView()) ?: return false
+                u = sniffedBest(page) ?: sniffedBest(activeWebView()) ?: return false
             }
             if (!u.startsWith("https://") && !u.startsWith("http://")) return false
             val target = u

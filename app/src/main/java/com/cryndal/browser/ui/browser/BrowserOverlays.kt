@@ -396,6 +396,7 @@ fun MainMenuSheet(
     isAiReady: Boolean,
     canReopenClosedTab: Boolean,
     activeDownloadCount: Int,
+    isDefaultBrowser: Boolean,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
     onExitApp: () -> Unit,
@@ -604,6 +605,7 @@ fun MainMenuSheet(
                             markAdActive = markAdActive,
                             isAiReady = isAiReady,
                             activeDownloadCount = activeDownloadCount,
+                            isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
                                 onDismiss()
@@ -624,6 +626,7 @@ fun MainMenuSheet(
                             markAdActive = markAdActive,
                             isAiReady = isAiReady,
                             activeDownloadCount = activeDownloadCount,
+                            isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
                                 onDismiss()
@@ -1067,6 +1070,7 @@ private fun MenuGridRow(
     markAdActive: Boolean,
     isAiReady: Boolean,
     activeDownloadCount: Int,
+    isDefaultBrowser: Boolean,
     modifier: Modifier = Modifier,
     onTileClick: (MenuActionId) -> Unit
 ) {
@@ -1092,7 +1096,8 @@ private fun MenuGridRow(
                     readAloudActive = readAloudActive,
                     markAdActive = markAdActive,
                     isAiReady = isAiReady,
-                    activeDownloadCount = activeDownloadCount
+                    activeDownloadCount = activeDownloadCount,
+                    isDefaultBrowser = isDefaultBrowser
                 )
                 MenuGridTile(
                     iconRes = iconRes,
@@ -1132,7 +1137,8 @@ private fun menuVisualFor(
     readAloudActive: Boolean,
     markAdActive: Boolean,
     isAiReady: Boolean,
-    activeDownloadCount: Int
+    activeDownloadCount: Int,
+    isDefaultBrowser: Boolean
 ): MenuTileVisual = when (id) {
     MenuActionId.NIGHT_MODE -> MenuTileVisual(R.drawable.ic_dark_mode, Lang.t("Night mode"), isDarkTheme, true)
     MenuActionId.BOOKMARKS -> MenuTileVisual(R.drawable.ic_star_border, Lang.t("বুকমার্ক"), false, true)
@@ -1180,6 +1186,7 @@ private fun menuVisualFor(
     MenuActionId.MARK_AS_AD -> MenuTileVisual(R.drawable.ic_ad_mark, Lang.t("Mark as ad"), markAdActive, isRealPage)
     MenuActionId.TEXT_SIZE -> MenuTileVisual(R.drawable.ic_text_size, Lang.t("লেখার আকার"), false, true)
     MenuActionId.CLEAR_DATA -> MenuTileVisual(R.drawable.ic_delete, Lang.t("Clear data"), false, true)
+    MenuActionId.DEFAULT_BROWSER -> MenuTileVisual(R.drawable.ic_public, Lang.t("ডিফল্ট ব্রাউজার"), isDefaultBrowser, true)
     MenuActionId.CUSTOMIZE_MENU -> MenuTileVisual(R.drawable.ic_customize_grid, Lang.t("Customize menu"), false, true)
 }
 

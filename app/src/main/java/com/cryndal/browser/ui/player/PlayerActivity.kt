@@ -105,6 +105,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import com.cryndal.browser.R
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
@@ -132,6 +133,7 @@ private data class AudioTrackOption(
 class PlayerActivity : ComponentActivity() {
 
     private var url: String = ""
+    private var audioUrl: String = ""
     private var videoTitle: String = ""
     private var cookie: String = ""
     private var referer: String = ""
@@ -168,6 +170,7 @@ class PlayerActivity : ComponentActivity() {
         val materialYou = prefs.getBoolean("materialyou", true)
 
         url = intent.getStringExtra("url").orEmpty()
+        audioUrl = intent.getStringExtra("audioUrl").orEmpty()
         videoTitle = intent.getStringExtra("title").orEmpty()
         cookie = intent.getStringExtra("cookie").orEmpty()
         referer = intent.getStringExtra("referer").orEmpty()
@@ -315,7 +318,14 @@ class PlayerActivity : ComponentActivity() {
 
         exoPlayer = player
         videoSurfaceView?.let { player.setVideoTextureView(it) }
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        if (audioUrl.isNotEmpty()) {
+            val msFactory = DefaultMediaSourceFactory(dsFactory)
+            val vSrc = msFactory.createMediaSource(MediaItem.fromUri(Uri.parse(url)))
+            val aSrc = msFactory.createMediaSource(MediaItem.fromUri(Uri.parse(audioUrl)))
+            player.setMediaSource(MergingMediaSource(vSrc, aSrc))
+        } else {
+            player.setMediaItem(MediaItem.fromUri(Uri.parse(url)))
+        }
         player.playbackParameters = PlaybackParameters(speed)
         player.volume = if (isMuted) 0f else 1f
         if (resumeMs > 0) player.seekTo(resumeMs)

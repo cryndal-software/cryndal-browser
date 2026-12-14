@@ -558,6 +558,8 @@
         try { window.BBHome.order(JSON.stringify(tileUrls())); } catch (e) { }
       }
     } else {
+      suppressClick = true;
+      setTimeout(function () { suppressClick = false; }, 450);
       showTileMenu(tile);
     }
   }
@@ -631,6 +633,7 @@
   }, { passive: true });
 
   document.addEventListener("touchmove", function (e) {
+    lastTouchAt = Date.now();
     if (dragTile) {
       e.preventDefault();
       var p = e.touches && e.touches[0];
@@ -645,9 +648,11 @@
   }, { passive: false });
 
   document.addEventListener("touchend", function () {
+    lastTouchAt = Date.now();
     if (dragTile) endDrag(); else stopPress();
   }, { passive: true });
   document.addEventListener("touchcancel", function () {
+    lastTouchAt = Date.now();
     if (dragTile) endDrag(); else stopPress();
   }, { passive: true });
 

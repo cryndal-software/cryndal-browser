@@ -246,6 +246,7 @@ enum class MenuActionId(val defaultTitle: String) {
     MARK_AS_AD("Mark as ad"),
     TEXT_SIZE("Text size"),
     CLEAR_DATA("Clear data"),
+    DEFAULT_BROWSER("Default browser"),
     CUSTOMIZE_MENU("Customize menu")
 }
 

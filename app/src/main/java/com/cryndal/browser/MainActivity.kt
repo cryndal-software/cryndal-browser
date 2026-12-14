@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity() {
                 viewModel.playerEvents.collect { req ->
                     val i = Intent(this@MainActivity, PlayerActivity::class.java).apply {
                         putExtra("url", req.url)
+                        if (req.audioUrl.isNotEmpty()) putExtra("audioUrl", req.audioUrl)
                         putExtra("title", req.title)
                         putExtra("cookie", req.cookie)
                         putExtra("referer", req.referer)
@@ -266,6 +267,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         RefreshRate.apply(this)
         viewModel.resumeWebViews()
+        viewModel.refreshDefaultBrowserStatus()
     }
 
     override fun onPause() {

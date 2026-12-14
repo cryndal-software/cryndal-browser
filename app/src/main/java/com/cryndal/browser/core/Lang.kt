@@ -565,7 +565,13 @@ object Lang {
         "অনুমতি দিন" to "Allow",
         "মাইক্রোফোন" to "Microphone",
         "ক্যামেরা" to "Camera",
-        "সুরক্ষিত মিডিয়া প্লেব্যাক" to "Protected media playback"
+        "সুরক্ষিত মিডিয়া প্লেব্যাক" to "Protected media playback",
+        "ডিফল্ট ব্রাউজার সেট করুন" to "Set as default browser",
+        "লিংক, সার্চ আর ওয়েবপেজ সরাসরি Cryndal ব্রাউজারে খুলতে এটিকে ডিফল্ট ব্রাউজার হিসেবে সেট করুন।" to "Open links, searches, and web pages directly in Cryndal Browser.",
+        "পরে" to "Not now",
+        "আর দেখাবেন না" to "Don't ask again",
+        "বিল্ট-ইন ভিডিও প্লেয়ার" to "Built-in video player",
+        "ওয়েবসাইটের ভিডিও ও ফুলস্ক্রিন ভিডিও অ্যাপের নিজস্ব প্লেয়ারে চালায়" to "Play website and fullscreen videos in Cryndal's video player"
     )
 
     fun init(p: SharedPreferences?) {

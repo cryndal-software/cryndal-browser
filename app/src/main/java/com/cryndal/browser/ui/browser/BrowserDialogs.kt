@@ -2730,6 +2730,77 @@ fun SitePermissionDialog(
     )
 }
 
+@Composable
+fun DefaultBrowserPromptDialog(
+    onSetDefault: () -> Unit,
+    onLater: () -> Unit,
+    onNeverAskAgain: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onLater,
+        icon = {
+            Surface(
+                shape = CircleShape,
+                color = cs.primaryContainer,
+                modifier = Modifier.size(52.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_public),
+                        contentDescription = null,
+                        tint = cs.onPrimaryContainer,
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+            }
+        },
+        title = {
+            Text(
+                text = Lang.t("ডিফল্ট ব্রাউজার সেট করুন"),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = Lang.t("লিংক, সার্চ আর ওয়েবপেজ সরাসরি Cryndal ব্রাউজারে খুলতে এটিকে ডিফল্ট ব্রাউজার হিসেবে সেট করুন।"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = onNeverAskAgain,
+                    modifier = Modifier.testTag("default_browser_never_button")
+                ) {
+                    Text(
+                        text = Lang.t("আর দেখাবেন না"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onSetDefault,
+                modifier = Modifier.testTag("default_browser_confirm_button")
+            ) {
+                Text(Lang.t("সেট করুন"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onLater,
+                modifier = Modifier.testTag("default_browser_later_button")
+            ) {
+                Text(Lang.t("পরে"))
+            }
+        }
+    )
+}
+
+
 
 
 

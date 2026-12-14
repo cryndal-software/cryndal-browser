@@ -140,6 +140,7 @@ fun SettingsScreen(
     var openNewTab by remember { mutableStateOf(prefs.getBoolean("newtab", true)) }
     var restoreSession by remember { mutableStateOf(prefs.getBoolean("restore", true)) }
     var pullToRefresh by remember { mutableStateOf(prefs.getBoolean("pull_refresh", true)) }
+    var videoPlayerEnabled by remember { mutableStateOf(prefs.getBoolean("video_player", true)) }
     var autoUpdateCheck by remember { mutableStateOf(prefs.getBoolean("auto_update_check", true)) }
     var isDefaultBrowser by remember { mutableStateOf(false) }
     var credCount by remember { mutableIntStateOf(0) }
@@ -525,6 +526,19 @@ fun SettingsScreen(
                             onCheckedChange = {
                                 pullToRefresh = it
                                 prefs.edit().putBoolean("pull_refresh", it).apply()
+                                onSettingsChanged()
+                            }
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            iconRes = R.drawable.ic_play_circle,
+                            title = Lang.t("বিল্ট-ইন ভিডিও প্লেয়ার"),
+                            subtitle = Lang.t("ওয়েবসাইটের ভিডিও ও ফুলস্ক্রিন ভিডিও অ্যাপের নিজস্ব প্লেয়ারে চালায়"),
+                            checked = videoPlayerEnabled,
+                            tag = "settings_video_player_switch",
+                            onCheckedChange = {
+                                videoPlayerEnabled = it
+                                prefs.edit().putBoolean("video_player", it).apply()
                                 onSettingsChanged()
                             }
                         )
