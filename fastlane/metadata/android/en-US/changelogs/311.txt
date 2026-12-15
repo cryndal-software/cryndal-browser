@@ -1,0 +1,5 @@
+3.1.1
+
+- Plain http sites are still allowed, now declared only in the network
+  security config instead of the redundant manifest flag.
+- Nothing else changed: same features, same package, same signing key.
