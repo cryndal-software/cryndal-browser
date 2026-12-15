@@ -29,6 +29,13 @@ android {
     namespace = "com.cryndal.browser"
     compileSdk = 36
 
+    // Keep Google's encrypted dependency tree out of the signing block.
+    // Only Google can read it, so nobody else can check what it holds.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     defaultConfig {
         applicationId = "com.cryndal.browser"
         minSdk = 21
