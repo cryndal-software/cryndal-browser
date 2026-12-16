@@ -1,0 +1,9 @@
+3.1.1
+
+- The app interface now speaks 20 languages. Pick one in Settings: English,
+  Bengali, Vietnamese, Indonesian, Hindi, Urdu, Chinese, Arabic, Spanish,
+  Portuguese, Russian, French, Turkish, Japanese, Korean, German, Thai, Malay,
+  Filipino and Italian.
+- Every screen, the start page, the player and the download notifications are
+  translated, and Urdu and Arabic read right to left.
+- Installs over 3.1.0 and keeps your data.
