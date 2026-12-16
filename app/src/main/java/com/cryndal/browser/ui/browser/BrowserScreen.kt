@@ -8,11 +8,13 @@
 
 package com.cryndal.browser.ui.browser
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.MotionEvent
@@ -80,6 +82,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -127,6 +130,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -158,6 +162,7 @@ fun BrowserScreen(
     val focusManager = LocalFocusManager.current
 
     val isEn by Lang.isEnFlow.collectAsState()
+    val langCode by Lang.langFlow.collectAsState()
     val tabs by viewModel.tabs.collectAsState()
     val activeTabId by viewModel.activeTabId.collectAsState()
     val addressText by viewModel.addressText.collectAsState()
@@ -207,6 +212,8 @@ fun BrowserScreen(
     val undoClosedBanner by viewModel.undoClosedBanner.collectAsState()
     val jsDialogPrompt by viewModel.jsDialogPrompt.collectAsState()
     val sitePermissionPrompt by viewModel.sitePermissionPrompt.collectAsState()
+    val webNotificationPrompt by viewModel.webNotificationPrompt.collectAsState()
+    val siteNotifVersion by viewModel.siteNotifVersion.collectAsState()
     val webViewEpoch by viewModel.webViewEpoch.collectAsState()
     val isFullscreenBrowser by viewModel.isFullscreenBrowser.collectAsState()
     val hideBarsMode by viewModel.hideBarsMode.collectAsState()
@@ -258,6 +265,12 @@ fun BrowserScreen(
         viewModel.refreshDefaultBrowserStatus(showResultToast = true)
     }
 
+    val webNotifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onSystemNotificationPermissionResult(granted)
+    }
+
     fun launchDefaultBrowserSetup() {
         if (BrowserRole.isDefault(context)) {
             viewModel.refreshDefaultBrowserStatus()
@@ -290,6 +303,24 @@ fun BrowserScreen(
 
     LaunchedEffect(Unit) {
         viewModel.checkDefaultBrowserOnStartup()
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.webNotifPermissionEvents.collect {
+            if (Build.VERSION.SDK_INT >= 33) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    viewModel.onSystemNotificationPermissionResult(true)
+                } else {
+                    webNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } else {
+                viewModel.onSystemNotificationPermissionResult(true)
+            }
+        }
     }
 
     LaunchedEffect(orientationMode) {
@@ -687,7 +718,12 @@ fun BrowserScreen(
                         hostContext = hostContext,
                         activeTabId = activeTabId,
                         webViewEpoch = webViewEpoch,
-                        pullToRefreshEnabled = pullToRefreshEnabled && !onHomePage && !isFullscreenBrowser && overlay == BrowserOverlay.NONE,
+                        pullToRefreshEnabled = pullToRefreshEnabled &&
+                            !onHomePage &&
+                            !isFullscreenBrowser &&
+                            overlay == BrowserOverlay.NONE &&
+                            !isUrlFocused &&
+                            !findVisible,
                         onRefresh = viewModel::refreshActivePage,
                         viewModel = viewModel,
                         modifier = Modifier.fillMaxSize()
@@ -894,7 +930,7 @@ fun BrowserScreen(
                         ) {
                             Text(Lang.t("বসান"))
                         }
-                        IconButton(onClick = { viewModel.dismissAutofill() }, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = { viewModel.dismissAutofill() }) {
                             Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close), modifier = Modifier.size(16.dp))
                         }
                     }
@@ -1102,9 +1138,7 @@ fun BrowserScreen(
                         }
                         IconButton(
                             onClick = viewModel::toggleAutoScrollPause,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .testTag("auto_scroll_pause_button")
+                            modifier = Modifier.testTag("auto_scroll_pause_button")
                         ) {
                             Icon(
                                 painter = painterResource(
@@ -1116,9 +1150,7 @@ fun BrowserScreen(
                         }
                         IconButton(
                             onClick = viewModel::stopAutoScroll,
-                            modifier = Modifier
-                                .size(36.dp)
-                                .testTag("auto_scroll_stop_button")
+                            modifier = Modifier.testTag("auto_scroll_stop_button")
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_close),
@@ -1559,6 +1591,12 @@ fun BrowserScreen(
 
     // Dialogs & Pickers
     if (siteSecurityVisible) {
+        val siteNotifAllowed = remember(activeTab?.url, activeTab?.isIncognito, siteNotifVersion) {
+            viewModel.isSiteNotificationsAllowed(
+                url = activeTab?.url.orEmpty(),
+                isIncognito = activeTab?.isIncognito == true
+            )
+        }
         SiteSecuritySheet(
             url = activeTab?.url.orEmpty(),
             isIncognito = activeTab?.isIncognito == true,
@@ -1568,10 +1606,17 @@ fun BrowserScreen(
             jsEnabled = jsEnabled,
             imagesEnabled = imagesEnabled,
             desktopMode = desktopMode,
+            notificationsAllowed = siteNotifAllowed,
             onToggleAdBlock = viewModel::toggleAdBlockPref,
             onToggleJs = viewModel::toggleJsPref,
             onToggleImages = viewModel::toggleImagesPref,
             onToggleDesktop = viewModel::toggleDesktopMode,
+            onToggleNotifications = {
+                viewModel.toggleSiteNotifications(
+                    url = activeTab?.url.orEmpty(),
+                    isIncognito = activeTab?.isIncognito == true
+                )
+            },
             onOpenReader = viewModel::openReaderMode,
             onOpenSource = viewModel::openPageSource,
             onSaveOffline = { viewModel.savePageOffline(context) },
@@ -1836,6 +1881,14 @@ fun BrowserScreen(
         )
     }
 
+    webNotificationPrompt?.let { prompt ->
+        WebNotificationPermissionDialog(
+            prompt = prompt,
+            onAllow = { viewModel.resolveWebNotificationPrompt(true) },
+            onBlock = { viewModel.resolveWebNotificationPrompt(false) }
+        )
+    }
+
     if (defaultBrowserPromptVisible) {
         DefaultBrowserPromptDialog(
             onSetDefault = {
@@ -2073,7 +2126,7 @@ private fun TopAddressBar(
             tonalElevation = if (isFocused) 2.dp else 0.dp,
             modifier = Modifier
                 .weight(1f)
-                .height(40.dp)
+                .height(44.dp)
                 .graphicsLayer {
                     translationX = (pillSwipePx * 0.25f).coerceIn(-28f, 28f)
                 }
@@ -2119,7 +2172,8 @@ private fun TopAddressBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 34.dp, height = 40.dp)
+                        .minimumInteractiveComponentSize()
+                        .size(width = 36.dp, height = 44.dp)
                         .testTag("security_icon_button")
                         .clickable(onClick = onSecurityClick),
                     contentAlignment = Alignment.Center
@@ -2163,7 +2217,7 @@ private fun TopAddressBar(
                 ) {
                     if (textFieldValue.text.isEmpty()) {
                         Text(
-                            text = if (isEn) "Search or enter URL" else Lang.t("লিখুন বা সার্চ করুন"),
+                            text = Lang.t("লিখুন বা সার্চ করুন"),
                             color = cs.onSurfaceVariant,
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
@@ -2242,10 +2296,7 @@ private fun TopAddressBar(
                 }
 
                 if (isFocused && addressText.isNotEmpty()) {
-                    IconButton(
-                        onClick = { onAddressChange("") },
-                        modifier = Modifier.size(32.dp)
-                    ) {
+                    IconButton(onClick = { onAddressChange("") }) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),
                             contentDescription = stringResource(R.string.cd_clear),
@@ -2255,9 +2306,7 @@ private fun TopAddressBar(
                 } else if (isReal) {
                     IconButton(
                         onClick = onReloadStopClick,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .testTag("reload_stop_button")
+                        modifier = Modifier.testTag("reload_stop_button")
                     ) {
                         Icon(
                             painter = painterResource(if (tab?.isLoading == true) R.drawable.ic_close else R.drawable.ic_refresh),
@@ -2303,7 +2352,7 @@ private fun TopAddressBar(
         } else if (isReal) {
             Box(
                 modifier = Modifier
-                    .size(width = 40.dp, height = 48.dp)
+                    .size(48.dp)
                     .testTag("toolbar_download_button")
                     .clickable(onClick = onMediaDownloadClick),
                 contentAlignment = Alignment.Center
@@ -2403,13 +2452,13 @@ private fun FindInPageBar(
                 }
             }
         }
-        IconButton(onClick = onPrev, modifier = Modifier.size(40.dp, 48.dp).testTag("find_prev_button")) {
+        IconButton(onClick = onPrev, modifier = Modifier.testTag("find_prev_button")) {
             Icon(painterResource(R.drawable.ic_keyboard_arrow_up), contentDescription = Lang.t("আগের"))
         }
-        IconButton(onClick = onNext, modifier = Modifier.size(40.dp, 48.dp).testTag("find_next_button")) {
+        IconButton(onClick = onNext, modifier = Modifier.testTag("find_next_button")) {
             Icon(painterResource(R.drawable.ic_keyboard_arrow_down), contentDescription = Lang.t("পরের"))
         }
-        IconButton(onClick = onClose, modifier = Modifier.size(40.dp, 48.dp).testTag("find_close_button")) {
+        IconButton(onClick = onClose, modifier = Modifier.testTag("find_close_button")) {
             Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close))
         }
     }

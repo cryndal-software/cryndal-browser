@@ -246,7 +246,7 @@ object Downloader {
         fallbackMime: String?
     ) {
         val appCtx = context.applicationContext
-        Lang.init(PrefsStore.prefs(appCtx))
+        Lang.init(appCtx, PrefsStore.prefs(appCtx))
         Thread {
             try {
                 val comma = dataUrl.indexOf(',')
@@ -294,7 +294,7 @@ object Downloader {
         referer: String? = null
     ) {
         val appCtx = context.applicationContext
-        Lang.init(PrefsStore.prefs(appCtx))
+        Lang.init(appCtx, PrefsStore.prefs(appCtx))
         val task = Task(fileName(url, contentDisposition, mime), mime, url)
         task.total = if (len > 0) len else 0L
         task.selfUpdate = isAppUpdate(url, task.name)

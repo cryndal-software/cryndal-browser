@@ -89,6 +89,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -2402,6 +2403,7 @@ fun AiAssistantSheet(
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val langCode by Lang.langFlow.collectAsState()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
 
@@ -2513,9 +2515,7 @@ fun AiAssistantSheet(
                 }
                 IconButton(
                     onClick = { showChatList = !showChatList },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("ai_chat_list_button")
+                    modifier = Modifier.testTag("ai_chat_list_button")
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_history),
@@ -2529,9 +2529,7 @@ fun AiAssistantSheet(
                         onNewChat()
                     },
                     enabled = !isLoading,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("ai_new_chat_button")
+                    modifier = Modifier.testTag("ai_new_chat_button")
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_add),
@@ -2544,9 +2542,7 @@ fun AiAssistantSheet(
                         showChatList = false
                         showApiSetup = !showApiSetup
                     },
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("ai_custom_toggle_config")
+                    modifier = Modifier.testTag("ai_custom_toggle_config")
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_key),
@@ -2556,9 +2552,7 @@ fun AiAssistantSheet(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .testTag("ai_close_button")
+                    modifier = Modifier.testTag("ai_close_button")
                 ) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
@@ -2569,43 +2563,23 @@ fun AiAssistantSheet(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            val shortcuts = remember(isRealPage, includePageContext, Lang.isEn()) {
+            val shortcuts = remember(isRealPage, includePageContext, langCode) {
                 if (isRealPage && includePageContext) {
-                    if (Lang.isEn()) {
-                        listOf(
-                            "Summarize page" to "Summarize this webpage clearly with the main takeaways.",
-                            "Key points" to "Extract the key bullet points from this page.",
-                            "Explain simply" to "Explain what is on this page in simple, easy terms.",
-                            "Translate to Bengali" to "Translate and summarize the main content of this page into Bengali.",
-                            "Facts & data" to "Extract all important facts, numbers, dates, and entities from this page.",
-                            "Pros & cons" to "Analyze the pros, cons, and credibility of the content on this page."
-                        )
-                    } else {
-                        listOf(
-                            "পেজ সারসংক্ষেপ" to "এই ওয়েবপেজের মূল বিষয়গুলো সংক্ষেপে বুঝিয়ে বলো।",
-                            "মূল পয়েন্ট" to "এই পেজের গুরুত্বপূর্ণ পয়েন্টগুলো তালিকা আকারে দাও।",
-                            "সহজ ব্যাখ্যা" to "এই পেজের বিষয়টি একদম সহজ ভাষায় বুঝিয়ে দাও।",
-                            "বাংলা অনুবাদ" to "এই পেজের মূল লেখাটি বাংলায় অনুবাদ ও সারসংক্ষেপ করো।",
-                            "তথ্য ও উপাত্ত" to "এই পেজ থেকে সব গুরুত্বপূর্ণ তথ্য, সংখ্যা, তারিখ ও নাম বের করে দাও।",
-                            "ভালো-মন্দ বিশ্লেষণ" to "এই পেজের তথ্যের ভালো দিক, সীমাবদ্ধতা ও নির্ভরযোগ্যতা বিশ্লেষণ করো।"
-                        )
-                    }
+                    listOf(
+                        Lang.t("পেজ সারসংক্ষেপ") to Lang.t("এই ওয়েবপেজের মূল বিষয়গুলো সংক্ষেপে বুঝিয়ে বলো।"),
+                        Lang.t("মূল পয়েন্ট") to Lang.t("এই পেজের গুরুত্বপূর্ণ পয়েন্টগুলো তালিকা আকারে দাও।"),
+                        Lang.t("সহজ ব্যাখ্যা") to Lang.t("এই পেজের বিষয়টি একদম সহজ ভাষায় বুঝিয়ে দাও।"),
+                        Lang.t("মূল পেজ অনুবাদ") to Lang.t("এই পেজের মূল লেখাটি আমার ভাষায় অনুবাদ ও সারসংক্ষেপ করো।"),
+                        Lang.t("তথ্য ও উপাত্ত") to Lang.t("এই পেজ থেকে সব গুরুত্বপূর্ণ তথ্য, সংখ্যা, তারিখ ও নাম বের করে দাও।"),
+                        Lang.t("ভালো-মন্দ বিশ্লেষণ") to Lang.t("এই পেজের তথ্যের ভালো দিক, সীমাবদ্ধতা ও নির্ভরযোগ্যতা বিশ্লেষণ করো।")
+                    )
                 } else {
-                    if (Lang.isEn()) {
-                        listOf(
-                            "Brainstorm ideas" to "Help me brainstorm creative ideas about: ",
-                            "Write code" to "Help me write clean code for: ",
-                            "Summarize text" to "Summarize the following text clearly:",
-                            "Draft email" to "Draft a clear, professional email about: "
-                        )
-                    } else {
-                        listOf(
-                            "নতুন আইডিয়া" to "এই বিষয়ে কিছু নতুন ও কার্যকর আইডিয়া দাও: ",
-                            "কোড লিখুন" to "এই কাজের জন্য পরিষ্কার কোড লিখে দাও: ",
-                            "লেখা সংক্ষেপ" to "নিচের লেখাটি সংক্ষেপে বুঝিয়ে দাও:",
-                            "ইমেইল লিখুন" to "এই বিষয়ে একটি সুন্দর ইমেইল লিখে দাও: "
-                        )
-                    }
+                    listOf(
+                        Lang.t("নতুন আইডিয়া") to Lang.t("এই বিষয়ে কিছু নতুন ও কার্যকর আইডিয়া দাও: "),
+                        Lang.t("কোড লিখুন") to Lang.t("এই কাজের জন্য পরিষ্কার কোড লিখে দাও: "),
+                        Lang.t("লেখা সংক্ষেপ") to Lang.t("নিচের লেখাটি সংক্ষেপে বুঝিয়ে দাও:"),
+                        Lang.t("ইমেইল লিখুন") to Lang.t("এই বিষয়ে একটি সুন্দর ইমেইল লিখে দাও: ")
+                    )
                 }
             }
 
@@ -2670,10 +2644,11 @@ fun AiAssistantSheet(
 
                 // Thinking Level Selector Chip + DropdownMenu (Fixed)
                 Box {
-                    val thinkingText = if (Lang.isEn()) {
-                        aiConfig.thinkingLevel.label
-                    } else {
-                        aiConfig.thinkingLevel.bnLabel
+                    val thinkingText = when (aiConfig.thinkingLevel) {
+                        AiThinkingLevel.OFF -> Lang.t("বন্ধ আছে")
+                        AiThinkingLevel.LOW -> Lang.t("কম")
+                        AiThinkingLevel.MEDIUM -> Lang.t("মাঝারি")
+                        AiThinkingLevel.HIGH -> Lang.t("বেশি")
                     }
                     Surface(
                         shape = RoundedCornerShape(14.dp),
@@ -2732,7 +2707,12 @@ fun AiAssistantSheet(
                         onDismissRequest = { showThinkingMenu = false }
                     ) {
                         AiThinkingLevel.entries.forEach { level ->
-                            val lbl = if (Lang.isEn()) level.label else level.bnLabel
+                            val lbl = when (level) {
+                                AiThinkingLevel.OFF -> Lang.t("বন্ধ আছে")
+                                AiThinkingLevel.LOW -> Lang.t("কম")
+                                AiThinkingLevel.MEDIUM -> Lang.t("মাঝারি")
+                                AiThinkingLevel.HIGH -> Lang.t("বেশি")
+                            }
                             DropdownMenuItem(
                                 text = {
                                     Row(

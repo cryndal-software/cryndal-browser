@@ -86,11 +86,11 @@ class DownloadService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        Lang.init(PrefsStore.prefs(this))
+        Lang.init(this, PrefsStore.prefs(this))
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Lang.init(PrefsStore.prefs(this))
+        Lang.init(this, PrefsStore.prefs(this))
         val action = intent?.action
         val taskId = intent?.getStringExtra(EXTRA_TASK_ID).orEmpty()
 

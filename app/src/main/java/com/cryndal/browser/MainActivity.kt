@@ -28,12 +28,15 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.NavHost
@@ -42,6 +45,7 @@ import androidx.navigation.compose.rememberNavController
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.RefreshRate
+import com.cryndal.browser.media.Notify
 import com.cryndal.browser.media.Pot
 import com.cryndal.browser.ui.BrowserRoute
 import com.cryndal.browser.ui.ExtensionsRoute
@@ -74,6 +78,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val themeMode by viewModel.themeMode.collectAsState()
             val materialYou by viewModel.materialYou.collectAsState()
+            val langCode by Lang.langFlow.collectAsState()
             val (_, isDark) = resolveCryndalColors(themeMode, materialYou)
 
             var pendingPermDownload by remember { mutableStateOf<PendingDownloadPerm?>(null) }
@@ -210,63 +215,71 @@ class MainActivity : ComponentActivity() {
             }
 
             CryndalTheme(themeMode = themeMode, materialYou = materialYou) {
-                val navController = rememberNavController()
-                NavHost(
-                    navController = navController,
-                    startDestination = BrowserRoute,
-                    enterTransition = {
-                        slideInHorizontally(tween(160)) { it / 6 } + fadeIn(tween(140))
-                    },
-                    exitTransition = { fadeOut(tween(120)) },
-                    popEnterTransition = { fadeIn(tween(140)) },
-                    popExitTransition = {
-                        slideOutHorizontally(tween(150)) { it / 6 } + fadeOut(tween(130))
+                CompositionLocalProvider(
+                    LocalLayoutDirection provides if (Lang.isRtl(langCode)) {
+                        LayoutDirection.Rtl
+                    } else {
+                        LayoutDirection.Ltr
                     }
                 ) {
-                    composable<BrowserRoute> {
-                        BrowserScreen(
-                            viewModel = viewModel,
-                            isDarkTheme = isDark,
-                            onOpenSettings = { navController.navigate(SettingsRoute) },
-                            onOpenProfile = { navController.navigate(ProfileRoute) },
-                            onOpenPasswords = { navController.navigate(PasswordsRoute) },
-                            onOpenExtensions = { navController.navigate(ExtensionsRoute) }
-                        )
-                    }
+                    val navController = rememberNavController()
+                    NavHost(
+                        navController = navController,
+                        startDestination = BrowserRoute,
+                        enterTransition = {
+                            slideInHorizontally(tween(160)) { it / 6 } + fadeIn(tween(140))
+                        },
+                        exitTransition = { fadeOut(tween(120)) },
+                        popEnterTransition = { fadeIn(tween(140)) },
+                        popExitTransition = {
+                            slideOutHorizontally(tween(150)) { it / 6 } + fadeOut(tween(130))
+                        }
+                    ) {
+                        composable<BrowserRoute> {
+                            BrowserScreen(
+                                viewModel = viewModel,
+                                isDarkTheme = isDark,
+                                onOpenSettings = { navController.navigate(SettingsRoute) },
+                                onOpenProfile = { navController.navigate(ProfileRoute) },
+                                onOpenPasswords = { navController.navigate(PasswordsRoute) },
+                                onOpenExtensions = { navController.navigate(ExtensionsRoute) }
+                            )
+                        }
 
-                    composable<SettingsRoute> {
-                        SettingsScreen(
-                            onBack = { navController.popBackStack() },
-                            onOpenPasswords = { navController.navigate(PasswordsRoute) },
-                            onSettingsChanged = { viewModel.onSettingsUpdated() },
-                            onPrepareBackup = { viewModel.prepareForBackup() },
-                            onBackupRestored = { viewModel.markRestoredForRestart() },
-                            onOpenExtensions = { navController.navigate(ExtensionsRoute) }
-                        )
-                    }
+                        composable<SettingsRoute> {
+                            SettingsScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenPasswords = { navController.navigate(PasswordsRoute) },
+                                onSettingsChanged = { viewModel.onSettingsUpdated() },
+                                onPrepareBackup = { viewModel.prepareForBackup() },
+                                onBackupRestored = { viewModel.markRestoredForRestart() },
+                                onOpenExtensions = { navController.navigate(ExtensionsRoute) }
+                            )
+                        }
 
-                    composable<ProfileRoute> {
-                        ProfileScreen(
-                            onBack = { navController.popBackStack() },
-                            onOpenPasswords = { navController.navigate(PasswordsRoute) },
-                            onProfileUpdated = { viewModel.onSettingsUpdated() },
-                            onPrepareBackup = { viewModel.prepareForBackup() },
-                            onBackupRestored = { viewModel.markRestoredForRestart() }
-                        )
-                    }
+                        composable<ProfileRoute> {
+                            ProfileScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenPasswords = { navController.navigate(PasswordsRoute) },
+                                onProfileUpdated = { viewModel.onSettingsUpdated() },
+                                onPrepareBackup = { viewModel.prepareForBackup() },
+                                onBackupRestored = { viewModel.markRestoredForRestart() }
+                            )
+                        }
 
-                    composable<PasswordsRoute> {
-                        PasswordsScreen(
-                            onBack = { navController.popBackStack() }
-                        )
-                    }
+                        composable<PasswordsRoute> {
+                            PasswordsScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
 
-                    composable<ExtensionsRoute> {
-                        ExtensionsScreen(
-                            onBack = { navController.popBackStack() },
-                            onOpenUrlInBrowser = { url -> viewModel.openTab(url, incognito = false) },
-                            onExtensionsChanged = { viewModel.refreshExtensionsState() }
-                        )
+                        composable<ExtensionsRoute> {
+                            ExtensionsScreen(
+                                onBack = { navController.popBackStack() },
+                                onOpenUrlInBrowser = { url -> viewModel.openTab(url, incognito = false) },
+                                onExtensionsChanged = { viewModel.refreshExtensionsState() }
+                            )
+                        }
                     }
                 }
             }
@@ -298,7 +311,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?, isLaunch: Boolean) {
-        if (intent == null || intent.action != Intent.ACTION_VIEW) return
+        if (intent == null) return
+        if (intent.action == Notify.ACTION_OPEN_WEB_NOTIFICATION) {
+            val notifUrl = intent.getStringExtra(Notify.EXTRA_WEB_NOTIF_URL).orEmpty()
+            if (notifUrl.startsWith("http://") || notifUrl.startsWith("https://")) {
+                viewModel.openFromNotification(notifUrl)
+            }
+            return
+        }
+        if (intent.action != Intent.ACTION_VIEW) return
         val data: Uri = intent.data ?: return
         val url = data.toString()
         if (!url.startsWith("http://") && !url.startsWith("https://")) return

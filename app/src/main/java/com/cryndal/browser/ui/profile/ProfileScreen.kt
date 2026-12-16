@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -97,6 +98,7 @@ fun ProfileScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val prefs = remember { PrefsStore.prefs(context) }
+    val _langCode by Lang.langFlow.collectAsState()
     var name by remember {
         mutableStateOf(
             prefs.getString("profile.name", "").orEmpty()

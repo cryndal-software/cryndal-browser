@@ -165,7 +165,7 @@ class PlayerActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         val prefs = PrefsStore.prefs(this)
-        Lang.init(prefs)
+        Lang.init(this, prefs)
         val themeMode = prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM
         val materialYou = prefs.getBoolean("materialyou", true)
 

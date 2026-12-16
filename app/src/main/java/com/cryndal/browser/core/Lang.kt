@@ -8,18 +8,66 @@
 
 package com.cryndal.browser.core
 
+import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONObject
 import java.util.Locale
 
+data class AppLanguage(
+    val code: String,
+    val nativeName: String,
+    val englishName: String,
+    val translateCode: String = code,
+    val isRtl: Boolean = false
+)
+
 object Lang {
+    val supportedLanguages: List<AppLanguage> = listOf(
+        AppLanguage("en", "English", "English"),
+        AppLanguage("bn", "বাংলা", "Bengali"),
+        AppLanguage("vi", "Tiếng Việt", "Vietnamese"),
+        AppLanguage("id", "Bahasa Indonesia", "Indonesian"),
+        AppLanguage("hi", "हिन्दी", "Hindi"),
+        AppLanguage("ur", "اردو", "Urdu", isRtl = true),
+        AppLanguage("zh", "简体中文", "Chinese (Simplified)", translateCode = "zh-CN"),
+        AppLanguage("ar", "العربية", "Arabic", isRtl = true),
+        AppLanguage("es", "Español", "Spanish"),
+        AppLanguage("pt", "Português", "Portuguese"),
+        AppLanguage("ru", "Русский", "Russian"),
+        AppLanguage("fr", "Français", "French"),
+        AppLanguage("tr", "Türkçe", "Turkish"),
+        AppLanguage("ja", "日本語", "Japanese"),
+        AppLanguage("ko", "한국어", "Korean"),
+        AppLanguage("de", "Deutsch", "German"),
+        AppLanguage("th", "ไทย", "Thai"),
+        AppLanguage("ms", "Bahasa Melayu", "Malay"),
+        AppLanguage("tl", "Filipino", "Filipino"),
+        AppLanguage("it", "Italiano", "Italian")
+    )
+
+    private val supportedByCode: Map<String, AppLanguage> =
+        supportedLanguages.associateBy { it.code }
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var currentCode: String = "en"
+
     @Volatile
     private var en: Boolean = true
 
+    @Volatile
+    private var activeMap: Map<String, String> = emptyMap()
+
     private val _isEnFlow = MutableStateFlow(true)
     val isEnFlow: StateFlow<Boolean> = _isEnFlow.asStateFlow()
+
+    private val _langFlow = MutableStateFlow("en")
+    val langFlow: StateFlow<String> = _langFlow.asStateFlow()
 
     private val EN = hashMapOf(
         " চলছে" to " running",
@@ -622,30 +670,175 @@ object Lang {
         "ইউজারস্ক্রিপ্ট ইনস্টল করবেন?" to "Install Userscript?",
         "Tampermonkey / GreasyFork ও এক্সটেনশন (.zip)" to "Tampermonkey / GreasyFork & Web Extensions (.zip)",
         "GreasyFork থেকে যেকোনো .user.js লিংকে ট্যাপ করলেই সরাসরি ইনস্টল হবে, অথবা ফাইল/লিংক থেকে অ্যাড করুন।" to "Tap any .user.js link on GreasyFork to install directly, or import a .user.js / unpacked .zip file.",
-        "লিংক থেকে স্ক্রিপ্ট আনা যায়নি" to "Could not fetch script from URL"
+        "লিংক থেকে স্ক্রিপ্ট আনা যায়নি" to "Could not fetch script from URL",
+        "Ad blocking" to "Ad blocking",
+        "Add bookmark" to "Add bookmark",
+        "Add to home screen" to "Add to home screen",
+        "Clear data" to "Clear data",
+        "Customize menu" to "Customize menu",
+        "Full-screen" to "Full-screen",
+        "Incognito mode" to "Incognito mode",
+        "Mark as ad" to "Mark as ad",
+        "Network log" to "Network log",
+        "Night mode" to "Night mode",
+        "No matching resources detected on this page." to "No matching resources detected on this page.",
+        "No network requests recorded on this tab yet." to "No network requests recorded on this tab yet.",
+        "No saved offline pages yet.\nUse Save in the Tools menu to save a webpage for offline reading." to "No saved offline pages yet.\nUse Save in the Tools menu to save a webpage for offline reading.",
+        "Orientation" to "Orientation",
+        "Read aloud" to "Read aloud",
+        "Resource sniffer" to "Resource sniffer",
+        "Saved pages" to "Saved pages",
+        "Scan QR code" to "Scan QR code",
+        "Show images" to "Show images",
+        "User-agent" to "User-agent",
+        "View source" to "View source",
+        "এখনো কোনো লিংক পাওয়া যায়নি" to "No links extracted yet",
+        "বন্ধ করুন" to "Close",
+        "কোনো ভাষা পাওয়া যায়নি" to "No matching language found",
+        "ক্রিন্ডাল ব্রাউজারের নতুন সংস্করণ v%s ডাউনলোড ও ইনস্টলের জন্য প্রস্তুত।" to "Cryndal Browser v%s is ready to download and install.",
+        "এই পেজে: %1\$s · সেশনে: %2\$s · %3\$s নিয়ম সক্রিয়" to "This page: %1\$s · Session: %2\$s · %3\$s rules active",
+        "ম্যাটেরিয়াল ইউ থিম, অ্যাড-ব্লকিং, স্বয়ংক্রিয় অনুবাদ, এনক্রিপ্টেড ভল্ট এবং ব্যাকগ্রাউন্ড ইউটিউব ও মিডিয়া ডাউনলোডারসহ দ্রুত ও আধুনিক ওপেন-সোর্স ব্রাউজার।" to "Fast, lightweight open-source Android browser with Material You theming, ad blocking, live translation, encrypted local vault, and background YouTube/media downloader & player.",
+        "Mozilla Public License 2.0 (MPL-2.0)-এর অধীনে উন্মুক্ত। Android System WebView এবং Media3 ExoPlayer দ্বারা চালিত।" to "Licensed under Mozilla Public License 2.0 (MPL-2.0). Powered by Android System WebView & Media3 ExoPlayer.",
+        "শব্দ" to "Words",
+        "পড়ার সময়" to "Read time",
+        "Links" to "Links",
+        "Images" to "Images",
+        "স্ক্রিপ্ট" to "Scripts",
+        "কম" to "Low",
+        "মাঝারি" to "Medium",
+        "বেশি" to "High",
+        "পেজ সারসংক্ষেপ" to "Summarize page",
+        "এই ওয়েবপেজের মূল বিষয়গুলো সংক্ষেপে বুঝিয়ে বলো।" to "Summarize this webpage clearly with the main takeaways.",
+        "মূল পয়েন্ট" to "Key points",
+        "এই পেজের গুরুত্বপূর্ণ পয়েন্টগুলো তালিকা আকারে দাও।" to "Extract the key bullet points from this page.",
+        "সহজ ব্যাখ্যা" to "Explain simply",
+        "এই পেজের বিষয়টি একদম সহজ ভাষায় বুঝিয়ে দাও।" to "Explain what is on this page in simple, easy terms.",
+        "মূল পেজ অনুবাদ" to "Translate page",
+        "এই পেজের মূল লেখাটি আমার ভাষায় অনুবাদ ও সারসংক্ষেপ করো।" to "Translate and summarize the main content of this page.",
+        "তথ্য ও উপাত্ত" to "Facts & data",
+        "এই পেজ থেকে সব গুরুত্বপূর্ণ তথ্য, সংখ্যা, তারিখ ও নাম বের করে দাও।" to "Extract all important facts, numbers, dates, and entities from this page.",
+        "ভালো-মন্দ বিশ্লেষণ" to "Pros & cons",
+        "এই পেজের তথ্যের ভালো দিক, সীমাবদ্ধতা ও নির্ভরযোগ্যতা বিশ্লেষণ করো।" to "Analyze the pros, cons, and credibility of the content on this page.",
+        "নতুন আইডিয়া" to "Brainstorm ideas",
+        "এই বিষয়ে কিছু নতুন ও কার্যকর আইডিয়া দাও: " to "Help me brainstorm creative ideas about: ",
+        "কোড লিখুন" to "Write code",
+        "এই কাজের জন্য পরিষ্কার কোড লিখে দাও: " to "Help me write clean code for: ",
+        "লেখা সংক্ষেপ" to "Summarize text",
+        "নিচের লেখাটি সংক্ষেপে বুঝিয়ে দাও:" to "Summarize the following text clearly:",
+        "ইমেইল লিখুন" to "Draft email",
+        "এই বিষয়ে একটি সুন্দর ইমেইল লিখে দাও: " to "Draft a clear, professional email about: ",
+        "কুকি ব্যানার অটো-রিজেক্ট" to "Cookie Banner Auto-Reject",
+        "ওয়েবসাইটের বিরক্তিকর কুকি পপ-আপ ও কনসেন্ট ব্যানার স্বয়ংক্রিয়ভাবে বন্ধ বা রিজেক্ট করে।" to "Automatically rejects or dismisses annoying cookie consent banners.",
+        "YouTube অ্যাড ও স্পনসর স্কিপার" to "YouTube Ad & Sponsor Skipper",
+        "YouTube-এর স্কিপ অ্যাড অটো-ক্লিক করে এবং SponsorBlock দিয়ে ভিডিওর স্পনসর অংশ স্কিপ করে।" to "Auto-clicks Skip Ad and skips SponsorBlock segments on YouTube.",
+        "Return YouTube Dislike" to "Return YouTube Dislike",
+        "YouTube ভিডিওতে ডিসলাইক সংখ্যা ফিরিয়ে আনে (ReturnYouTubeDislike API থেকে)।" to "Restores dislike counts on YouTube videos using the RYD public API.",
+        "ট্র্যাকিং ও রিডাইরেক্ট ক্লিনার" to "Tracking & Redirect Cleaner",
+        "লিংকের utm/fbclid/gclid ট্র্যাকিং বাদ দেয় এবং Facebook/Google রিডাইরেক্ট র‍্যাপার বাইপাস করে।" to "Strips utm/fbclid tracking tags and unwraps Facebook/Google redirect links.",
+        "কপি, সিলেক্ট ও পেস্ট আনলক" to "Unlock Copy, Select & Paste",
+        "যেসব সাইট লেখা কপি, সিলেক্ট বা লং-প্রেস বন্ধ রাখে, সেখানে তা আনলক করে।" to "Re-enables text selection, copying, pasting and context menus on locked sites.",
+        "অ্যাপ প্রোমো ও পপ-আপ রিমুভার" to "App Promo & Overlay Remover",
+        "\"Open in App\" ব্যানার, স্ক্রল লক ও জোরপূর্বক পপ-আপ ওভারলে সরিয়ে দেয়।" to "Removes sticky 'Open in App' prompts, scroll locks and nuisance overlays.",
+        "YouTube ব্যাকগ্রাউন্ড ও স্পিড (4x)" to "YouTube Background & 4x Speed",
+        "ট্যাব বদলালেও YouTube প্লেব্যাক চালু রাখে এবং 2.5x–4x ভিডিও স্পিড বাটন যোগ করে।" to "Prevents pause on tab switch and adds quick 1x–4x speed pills on videos.",
+        "GitHub ও কোড ভিউ এনহ্যান্সার" to "GitHub & Code Enhancer",
+        "GitHub, StackOverflow ও ডক্স সাইটে ১-ক্লিক কোড কপি বাটন ও পরিষ্কার স্ক্রল যোগ করে।" to "Adds crisp code copy helpers and horizontal scroll polish on developer sites.",
+        "AMOLED পিওর ব্ল্যাক বুস্টার" to "AMOLED Pure Black Booster",
+        "ডার্ক সাইটগুলোর ব্যাকগ্রাউন্ড আরও গভীর পিওর কালো (#000000) করে ব্যাটারি সাশ্রয় করে।" to "Turns dark-themed pages into true OLED pure black to save battery.",
+        "স্মার্ট রিডিং স্পেসিং" to "Comfortable Reading Typography",
+        "আর্টিকেল ও ব্লগ সাইটের লেখার লাইন-হাইট ও প্রস্থ মোবাইলে পড়ার উপযোগী করে।" to "Improves article typography, line spacing and mobile reading comfort.",
+        "Privacy" to "Privacy",
+        "YouTube" to "YouTube",
+        "Utility" to "Utility",
+        "Annoyances" to "Annoyances",
+        "Developer" to "Developer",
+        "Appearance" to "Appearance",
+        "ওয়েবসাইট নোটিফিকেশন" to "Website notifications",
+        "ওয়েবসাইটগুলোকে নোটিফিকেশন পাঠানোর অনুমতি জিজ্ঞাসা করতে দিন" to "Allow sites to ask to send notifications",
+        "নোটিফিকেশন" to "Notifications",
+        "এই সাইটটি আপনাকে নোটিফিকেশন পাঠাতে চায়" to "This site wants to send you notifications",
+        "ব্লক করুন" to "Block",
+        "এই সাইটের নোটিফিকেশন চালু হয়েছে" to "Notifications enabled for this site",
+        "এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে" to "Notifications blocked for this site",
+        "নোটিফিকেশনের অনুমতি দেওয়া হয়নি" to "Notification permission not granted"
     )
 
+    fun init(context: Context, p: SharedPreferences?) {
+        appContext = context.applicationContext
+        init(p)
+    }
+
     fun init(p: SharedPreferences?) {
-        en = p == null || p.getString("lang", "en") != "bn"
+        val raw = p?.getString("lang", "en")?.trim()?.lowercase(Locale.US) ?: "en"
+        val resolved = if (supportedByCode.containsKey(raw)) raw else "en"
+        currentCode = resolved
+        en = resolved != "bn"
+        activeMap = if (resolved == "en" || resolved == "bn") {
+            emptyMap()
+        } else {
+            loadPack(resolved)
+        }
+        _langFlow.value = resolved
         _isEnFlow.value = en
     }
+
+    private fun loadPack(code: String): Map<String, String> {
+        val ctx = appContext ?: return emptyMap()
+        return try {
+            val raw = ctx.assets.open("lang/$code.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
+            val obj = JSONObject(raw)
+            val map = HashMap<String, String>(obj.length() + 16)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.optString(k, "")
+                if (v.isNotEmpty()) {
+                    map[k] = v
+                }
+            }
+            map
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun code(): String = currentCode
+
+    fun currentLanguage(): AppLanguage = supportedByCode[currentCode] ?: supportedLanguages.first()
+
+    fun isRtl(code: String = currentCode): Boolean = supportedByCode[code]?.isRtl == true
+
+    fun defaultTranslateCode(): String = currentLanguage().translateCode
 
     fun isEn(): Boolean = en
 
     fun t(bn: String): String {
-        if (!en) return bn
-        return EN[bn] ?: bn
+        if (currentCode == "bn") return bn
+        if (currentCode == "en") return EN[bn] ?: bn
+        return activeMap[bn] ?: EN[bn] ?: bn
     }
 
     fun deleteTitle(label: String): String {
-        return if (en) "Delete ${t(label).lowercase(Locale.US)}?" else "$label মুছবেন?"
+        return when (currentCode) {
+            "bn" -> "$label মুছবেন?"
+            "en" -> "Delete ${t(label).lowercase(Locale.US)}?"
+            else -> "${t("মুছুন")} ${t(label)}?"
+        }
     }
 
     fun onOff(on: Boolean): String {
-        return if (en) (if (on) "On" else "Off") else (if (on) "চালু" else "বন্ধ")
+        return if (currentCode == "bn") {
+            if (on) "চালু" else "বন্ধ"
+        } else {
+            if (on) t("চালু") else t("বন্ধ আছে")
+        }
     }
 
     fun deleted(label: String): String {
-        return if (en) "${t(label)} deleted" else "$label মোছা হয়েছে"
+        return when (currentCode) {
+            "bn" -> "$label মোছা হয়েছে"
+            "en" -> "${t(label)} deleted"
+            else -> "${t(label)} — ${t("মুছে ফেলা হয়েছে")}"
+        }
     }
 }

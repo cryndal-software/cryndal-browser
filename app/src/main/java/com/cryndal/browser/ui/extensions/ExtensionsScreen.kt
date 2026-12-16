@@ -95,6 +95,7 @@ fun ExtensionsScreen(
     val activity = context as? Activity
     val cs = MaterialTheme.colorScheme
     val isEn by Lang.isEnFlow.collectAsState()
+    val langCode by Lang.langFlow.collectAsState()
 
     LaunchedEffect(Unit) {
         ExtensionsEngine.init(context)
@@ -247,7 +248,7 @@ fun ExtensionsScreen(
                                 FilterChip(
                                     selected = selectedCategory == cat,
                                     onClick = { selectedCategory = cat },
-                                    label = { Text(if (cat == "All") Lang.t("সব") else cat) }
+                                    label = { Text(if (cat == "All") Lang.t("সব") else Lang.t(cat)) }
                                 )
                             }
                         }
@@ -257,7 +258,6 @@ fun ExtensionsScreen(
                         val active = addon.id in enabledAddons
                         AddonCard(
                             addon = addon,
-                            isEn = isEn,
                             checked = active,
                             onToggle = { on ->
                                 ExtensionsEngine.toggleAddon(context, addon.id, on)
@@ -520,7 +520,6 @@ fun ExtensionsScreen(
 @Composable
 private fun AddonCard(
     addon: BuiltInAddon,
-    isEn: Boolean,
     checked: Boolean,
     onToggle: (Boolean) -> Unit
 ) {
@@ -565,7 +564,7 @@ private fun AddonCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = if (isEn) addon.nameEn else addon.nameBn,
+                        text = Lang.t(addon.nameBn),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.onSurface,
@@ -578,7 +577,7 @@ private fun AddonCard(
                         color = cs.secondaryContainer.copy(alpha = 0.7f)
                     ) {
                         Text(
-                            text = addon.category,
+                            text = Lang.t(addon.category),
                             style = MaterialTheme.typography.labelSmall,
                             color = cs.onSecondaryContainer,
                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
@@ -587,7 +586,7 @@ private fun AddonCard(
                 }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (isEn) addon.descEn else addon.descBn,
+                    text = Lang.t(addon.descBn),
                     style = MaterialTheme.typography.bodySmall,
                     color = cs.onSurfaceVariant
                 )

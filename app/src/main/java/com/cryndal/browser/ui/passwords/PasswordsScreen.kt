@@ -56,6 +56,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +92,7 @@ fun PasswordsScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
+    val _langCode by Lang.langFlow.collectAsState()
 
     var unlocked by remember { mutableStateOf(!Lock.hasLock(context)) }
     var unlockedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }

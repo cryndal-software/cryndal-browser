@@ -118,6 +118,15 @@ data class SitePermissionPrompt(
     val request: PermissionRequest
 )
 
+data class WebNotificationPermissionPrompt(
+    val requestId: String,
+    val origin: String,
+    val host: String,
+    val pageUrl: String,
+    val tabId: String,
+    val isIncognito: Boolean
+)
+
 data class UndoClosedTabBanner(
     val url: String,
     val title: String
@@ -208,7 +217,7 @@ enum class HideBarsMode(val id: String) {
     NONE("none");
 
     companion object {
-        fun fromId(id: String?): HideBarsMode = entries.firstOrNull { it.id == id } ?: BOTTOM_ONLY
+        fun fromId(id: String?): HideBarsMode = entries.firstOrNull { it.id == id } ?: NONE
     }
 }
 

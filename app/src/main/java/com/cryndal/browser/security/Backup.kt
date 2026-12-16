@@ -206,7 +206,7 @@ object Backup {
         }
         ed.commit()
 
-        Lang.init(prefs)
+        Lang.init(context, prefs)
 
         val vault = o.optJSONArray("vault")
         val passwords = if (vault == null) 0 else Creds.mergeArray(context, vault)

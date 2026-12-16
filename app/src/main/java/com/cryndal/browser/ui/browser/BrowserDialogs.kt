@@ -1108,7 +1108,7 @@ fun TranslateOptionsDialog(
     val context = LocalContext.current
     val prefs = remember { PrefsStore.prefs(context) }
     var auto by remember { mutableStateOf(prefs.getBoolean("autotranslate", false)) }
-    val curCode = prefs.getString("translang", if (Lang.isEn()) "en" else "bn") ?: "en"
+    val curCode = prefs.getString("translang", Lang.defaultTranslateCode()) ?: Lang.defaultTranslateCode()
     val curName = Langs.name(curCode, Lang.isEn())
 
     AlertDialog(
@@ -1159,7 +1159,7 @@ fun TranslateLanguagePickerDialog(
 ) {
     val context = LocalContext.current
     val prefs = remember { PrefsStore.prefs(context) }
-    val cur = prefs.getString("translang", if (Lang.isEn()) "en" else "bn") ?: "en"
+    val cur = prefs.getString("translang", Lang.defaultTranslateCode()) ?: Lang.defaultTranslateCode()
     var search by remember { mutableStateOf("") }
     val all = remember { Langs.all }
     val filtered = remember(search) {
@@ -1260,11 +1260,8 @@ fun UpdateAvailableDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (Lang.isEn()) {
-                        "Cryndal Browser v${data.version} is ready to download and install."
-                    } else {
-                        "ক্রিন্ডাল ব্রাউজারের নতুন সংস্করণ v${data.version} ডাউনলোড ও ইনস্টলের জন্য প্রস্তুত।"
-                    },
+                    text = Lang.t("ক্রিন্ডাল ব্রাউজারের নতুন সংস্করণ v%s ডাউনলোড ও ইনস্টলের জন্য প্রস্তুত।")
+                        .replace("%s", data.version),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 if (notes.isNotEmpty()) {
@@ -1333,10 +1330,12 @@ fun SiteSecuritySheet(
     jsEnabled: Boolean,
     imagesEnabled: Boolean,
     desktopMode: Boolean,
+    notificationsAllowed: Boolean = false,
     onToggleAdBlock: () -> Unit,
     onToggleJs: () -> Unit,
     onToggleImages: () -> Unit,
     onToggleDesktop: () -> Unit,
+    onToggleNotifications: () -> Unit = {},
     onOpenReader: () -> Unit,
     onOpenSource: () -> Unit,
     onSaveOffline: () -> Unit,
@@ -1444,11 +1443,10 @@ fun SiteSecuritySheet(
                         )
                         val ruleCount = remember { AdBlock.size() }
                         Text(
-                            text = if (Lang.isEn()) {
-                                "This page: $blockedAdsOnTab · Session: $sessionBlockedAds · $ruleCount rules active"
-                            } else {
-                                "এই পেজে: $blockedAdsOnTab · সেশনে: $sessionBlockedAds · $ruleCount নিয়ম সক্রিয়"
-                            },
+                            text = Lang.t("এই পেজে: %1\$s · সেশনে: %2\$s · %3\$s নিয়ম সক্রিয়")
+                                .replace("%1\$s", blockedAdsOnTab.toString())
+                                .replace("%2\$s", sessionBlockedAds.toString())
+                                .replace("%3\$s", ruleCount.toString()),
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
@@ -1494,6 +1492,16 @@ fun SiteSecuritySheet(
                         tag = "shield_desktop_switch",
                         onToggle = onToggleDesktop
                     )
+                    if (isReal) {
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+                        ShieldToggleRow(
+                            iconRes = R.drawable.ic_notifications,
+                            label = Lang.t("নোটিফিকেশন"),
+                            checked = notificationsAllowed,
+                            tag = "shield_notifications_switch",
+                            onToggle = onToggleNotifications
+                        )
+                    }
                 }
             }
 
@@ -1683,11 +1691,7 @@ fun AboutDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = if (Lang.isEn()) {
-                        "Fast, lightweight open-source Android browser with Material You theming, ad blocking, live translation, encrypted local vault, and background YouTube/media downloader & player."
-                    } else {
-                        "ম্যাটেরিয়াল ইউ থিম, অ্যাড-ব্লকিং, স্বয়ংক্রিয় অনুবাদ, এনক্রিপ্টেড ভল্ট এবং ব্যাকগ্রাউন্ড ইউটিউব ও মিডিয়া ডাউনলোডারসহ দ্রুত ও আধুনিক ওপেন-সোর্স ব্রাউজার।"
-                    },
+                    text = Lang.t("ম্যাটেরিয়াল ইউ থিম, অ্যাড-ব্লকিং, স্বয়ংক্রিয় অনুবাদ, এনক্রিপ্টেড ভল্ট এবং ব্যাকগ্রাউন্ড ইউটিউব ও মিডিয়া ডাউনলোডারসহ দ্রুত ও আধুনিক ওপেন-সোর্স ব্রাউজার।"),
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Surface(
@@ -1706,11 +1710,7 @@ fun AboutDialog(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (Lang.isEn()) {
-                                "Licensed under Mozilla Public License 2.0 (MPL-2.0). Powered by Android System WebView & Media3 ExoPlayer."
-                            } else {
-                                "Mozilla Public License 2.0 (MPL-2.0)-এর অধীনে উন্মুক্ত। Android System WebView এবং Media3 ExoPlayer দ্বারা চালিত।"
-                            },
+                            text = Lang.t("Mozilla Public License 2.0 (MPL-2.0)-এর অধীনে উন্মুক্ত। Android System WebView এবং Media3 ExoPlayer দ্বারা চালিত।"),
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
@@ -2213,8 +2213,7 @@ fun CustomizeMenuDialog(
                                         editable = next
                                     }
                                 },
-                                enabled = idx > 0,
-                                modifier = Modifier.size(36.dp)
+                                enabled = idx > 0
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_keyboard_arrow_up),
@@ -2232,8 +2231,7 @@ fun CustomizeMenuDialog(
                                         editable = next
                                     }
                                 },
-                                enabled = idx < editable.lastIndex,
-                                modifier = Modifier.size(36.dp)
+                                enabled = idx < editable.lastIndex
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_keyboard_arrow_down),
@@ -2409,12 +2407,12 @@ fun PageStatsDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatBox(
-                        label = if (Lang.isEn()) "Words" else "শব্দ",
+                        label = Lang.t("শব্দ"),
                         value = stats.words.toString(),
                         modifier = Modifier.weight(1f)
                     )
                     StatBox(
-                        label = if (Lang.isEn()) "Read time" else "পড়ার সময়",
+                        label = Lang.t("পড়ার সময়"),
                         value = "${stats.readMinutes} min",
                         modifier = Modifier.weight(1f)
                     )
@@ -2424,17 +2422,17 @@ fun PageStatsDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     StatBox(
-                        label = if (Lang.isEn()) "Links" else "লিংক",
+                        label = Lang.t("Links"),
                         value = stats.links.toString(),
                         modifier = Modifier.weight(1f)
                     )
                     StatBox(
-                        label = if (Lang.isEn()) "Images" else "ছবি",
+                        label = Lang.t("Images"),
                         value = stats.images.toString(),
                         modifier = Modifier.weight(1f)
                     )
                     StatBox(
-                        label = if (Lang.isEn()) "Scripts" else "স্ক্রিপ্ট",
+                        label = Lang.t("স্ক্রিপ্ট"),
                         value = stats.scripts.toString(),
                         modifier = Modifier.weight(1f)
                     )
@@ -2725,6 +2723,74 @@ fun SitePermissionDialog(
                 modifier = Modifier.testTag("site_perm_deny")
             ) {
                 Text(Lang.t("বাতিল"))
+            }
+        }
+    )
+}
+
+@Composable
+fun WebNotificationPermissionDialog(
+    prompt: WebNotificationPermissionPrompt,
+    onAllow: () -> Unit,
+    onBlock: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onBlock,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = cs.primaryContainer,
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_notifications),
+                            contentDescription = null,
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = Lang.t("ওয়েবসাইট নোটিফিকেশন"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = prompt.host.ifBlank { prompt.origin },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = cs.primary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = Lang.t("এই সাইটটি আপনাকে নোটিফিকেশন পাঠাতে চায়"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onAllow,
+                modifier = Modifier.testTag("web_notif_allow")
+            ) {
+                Text(Lang.t("অনুমতি দিন"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onBlock,
+                modifier = Modifier.testTag("web_notif_block")
+            ) {
+                Text(Lang.t("ব্লক করুন"))
             }
         }
     )

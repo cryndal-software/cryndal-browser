@@ -25,7 +25,7 @@ class CryndalApp : Application() {
         super.onCreate()
         Backup.applyPendingWebViewRestore(this)
         Trace.init(this)
-        Lang.init(PrefsStore.prefs(this))
+        Lang.init(this, PrefsStore.prefs(this))
         Thread { AdBlock.init(this) }.start()
     }
 }

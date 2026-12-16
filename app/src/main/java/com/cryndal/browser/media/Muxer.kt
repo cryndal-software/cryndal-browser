@@ -47,7 +47,7 @@ object Muxer {
         name: String
     ) {
         val appCtx = context.applicationContext
-        Lang.init(PrefsStore.prefs(appCtx))
+        Lang.init(appCtx, PrefsStore.prefs(appCtx))
         if (from !in rows.indices) return
 
         val task = Downloader.Task(name, "video/mp4")

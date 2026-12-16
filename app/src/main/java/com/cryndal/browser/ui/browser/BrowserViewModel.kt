@@ -63,6 +63,7 @@ import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.WebViewDatabase
 import androidx.annotation.RequiresApi
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -103,6 +104,7 @@ import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.MediaCandidate
 import com.cryndal.browser.media.MediaFinder
 import com.cryndal.browser.media.Muxer
+import com.cryndal.browser.media.Notify
 import com.cryndal.browser.media.Pot
 import com.cryndal.browser.media.Tube
 import com.cryndal.browser.media.Updater
@@ -276,6 +278,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _sitePermissionPrompt = MutableStateFlow<SitePermissionPrompt?>(null)
     val sitePermissionPrompt: StateFlow<SitePermissionPrompt?> = _sitePermissionPrompt.asStateFlow()
 
+    private val _webNotificationPrompt = MutableStateFlow<WebNotificationPermissionPrompt?>(null)
+    val webNotificationPrompt: StateFlow<WebNotificationPermissionPrompt?> = _webNotificationPrompt.asStateFlow()
+
+    private val incognitoNotifPerms = ConcurrentHashMap<String, String>()
+    private var pendingWebNotifPromptAfterOsPerm: WebNotificationPermissionPrompt? = null
+    private var pendingSiteNotifToggle: Triple<String, String, Boolean>? = null
+
+    private val _siteNotifVersion = MutableStateFlow(0)
+    val siteNotifVersion: StateFlow<Int> = _siteNotifVersion.asStateFlow()
+
     private val _undoClosedBanner = MutableStateFlow<UndoClosedTabBanner?>(null)
     val undoClosedBanner: StateFlow<UndoClosedTabBanner?> = _undoClosedBanner.asStateFlow()
 
@@ -399,7 +411,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val isFullscreenBrowser: StateFlow<Boolean> = _isFullscreenBrowser.asStateFlow()
 
     private val _hideBarsMode = MutableStateFlow(
-        HideBarsMode.fromId(prefs.getString("hide_bars_mode", HideBarsMode.BOTTOM_ONLY.id))
+        HideBarsMode.fromId(prefs.getString("hide_bars_mode", HideBarsMode.NONE.id))
     )
     val hideBarsMode: StateFlow<HideBarsMode> = _hideBarsMode.asStateFlow()
 
@@ -539,8 +551,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _permissionEvents = MutableSharedFlow<PendingDownloadPerm>(extraBufferCapacity = 4)
     val permissionEvents: SharedFlow<PendingDownloadPerm> = _permissionEvents.asSharedFlow()
 
+    private val _webNotifPermissionEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val webNotifPermissionEvents: SharedFlow<Unit> = _webNotifPermissionEvents.asSharedFlow()
+
     init {
-        Lang.init(prefs)
+        Lang.init(appCtx, prefs)
         val rawUa = try {
             WebSettings.getDefaultUserAgent(appCtx)
         } catch (_: Exception) {
@@ -703,7 +718,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onSettingsUpdated() {
-        Lang.init(prefs)
+        Lang.init(appCtx, prefs)
         _themeMode.value = prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM
         _forceDark.value = _themeMode.value == ThemeMode.FORCE
         _materialYou.value = prefs.getBoolean("materialyou", true)
@@ -713,7 +728,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _textZoom.value = prefs.getInt("zoom", 100)
         _showBottomAiButton.value = prefs.getBoolean("bottom_bar_ai", true)
         _pullToRefreshEnabled.value = prefs.getBoolean("pull_refresh", true)
-        _hideBarsMode.value = HideBarsMode.fromId(prefs.getString("hide_bars_mode", HideBarsMode.BOTTOM_ONLY.id))
+        _hideBarsMode.value = HideBarsMode.fromId(prefs.getString("hide_bars_mode", HideBarsMode.NONE.id))
         if (_hideBarsMode.value == HideBarsMode.NONE) {
             showBars()
         } else {
@@ -726,12 +741,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         syncYouTubeTheme()
         refreshExtensionsState()
         holders.forEach { h ->
+            if (isHomeUrl(h.url)) {
+                h.url = homeUrl()
+                h.title = Lang.t("হোম")
+            }
             h.webView?.let { wv ->
                 applyWebSettings(wv, h.url)
                 if (isHomeUrl(h.url)) {
                     wv.loadUrl(homeUrl())
                     injectTheme(wv)
+                    injectVersion(wv)
+                    injectSites(wv)
+                    injectRecent(wv)
                 } else if (isRealPage(h.url)) {
+                    injectNotify(wv)
                     if (prefs.getBoolean("video_player", true)) {
                         injectPlayer(wv)
                     } else {
@@ -762,7 +785,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun homeUrl(): String {
-        val l = if (Lang.isEn()) "en" else "bn"
+        val l = Lang.code()
         return "$HOME_ASSET#lang=$l" +
             (if (themeHex.isDark) "&dark" else "") +
             "&bg=${themeHex.bgHex}&sf=${themeHex.surfaceHex}&sf2=${themeHex.surface2Hex}" +
@@ -821,6 +844,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         h.webView?.let { return it }
 
         val web = CryndalWebView(context).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             try {
                 setBackgroundColor(android.graphics.Color.parseColor("#${themeHex.bgHex}"))
             } catch (_: Exception) {
@@ -838,6 +862,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             addJavascriptInterface(PlayerBridge(this), "BBPlayer")
             addJavascriptInterface(AdMarkBridge(this), "BBAdMark")
             addJavascriptInterface(BlobDownloadBridge(), "BBBlob")
+            addJavascriptInterface(NotifyBridge(h), "BBNotify")
             ExtensionsEngine.attachBridge(this) { newUrl ->
                 openTab(newUrl, h.isIncognito)
             }
@@ -1086,6 +1111,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (view != null && url != null && !isHomeUrl(url)) {
                 injectPlayer(view)
                 if (prefs.getBoolean("js", true)) {
+                    if (isRealPage(url)) {
+                        injectNotify(view)
+                    }
                     ExtensionsEngine.injectForPhase(appCtx, view, url, RunAtPhase.DOCUMENT_START)
                 }
             }
@@ -1119,6 +1147,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     }
                 }
                 injectCustomAdRules(view, u)
+                injectNotify(view)
                 injectPlayer(view)
                 injectDark(view)
                 injectTranslate(view)
@@ -1572,6 +1601,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         view.evaluateJavascript("window.__bbPlayerDisabled=0;$js", null)
     }
 
+    private fun injectNotify(view: WebView) {
+        if (!prefs.getBoolean("js", true)) return
+        val js = readAsset("notify.js") ?: return
+        view.evaluateJavascript(js, null)
+    }
+
     private fun injectDark(view: WebView) {
         if (!prefs.getBoolean("js", true)) return
         if (!_forceDark.value && !(themeHex.isDark && prefs.getBoolean("darkpages", true))) return
@@ -1585,7 +1620,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!isRealPage(u)) return
         val js = readAsset("translate.js") ?: return
         val auto = prefs.getBoolean("autotranslate", false)
-        val tl = prefs.getString("translang", if (Lang.isEn()) "en" else "bn") ?: "en"
+        val tl = prefs.getString("translang", Lang.defaultTranslateCode()) ?: Lang.defaultTranslateCode()
         val tname = Langs.name(tl, Lang.isEn())
         val cfg = "window.__bbTrCfg={tl:${JSONObject.quote(tl)},auto:$auto,name:${JSONObject.quote(tname)}};"
         view.evaluateJavascript(cfg + js + if (forceRun) ";window.__bbTranslateNow&&window.__bbTranslateNow();" else "", null)
@@ -1628,6 +1663,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 pending.request.deny()
             } catch (_: Exception) {
             }
+        }
+        _webNotificationPrompt.value?.let { pending ->
+            _webNotificationPrompt.value = null
+            pendingWebNotifPromptAfterOsPerm = null
+            deliverWebNotifPermissionJs(pending.tabId, pending.requestId, "denied")
         }
     }
 
@@ -1728,9 +1768,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
-        destroyWebView(removed.webView)
-        if (wasIncognito && holders.none { it.isIncognito }) {
-            clearIncognitoFootprint()
+        destroyWebView(removed.webView, wasIncognito)
+        if (wasIncognito) {
+            incognitoNotifPerms.keys.removeIf { it.startsWith("$id|") }
+            if (_webNotificationPrompt.value?.tabId == id) {
+                _webNotificationPrompt.value = null
+            }
+            if (holders.none { it.isIncognito }) {
+                clearIncognitoFootprint()
+            }
         }
         tabNetworkLogs.remove(id)
         if (holders.isEmpty()) {
@@ -1768,7 +1814,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         stopAutoScroll()
         dismissUndoClosedBanner()
         val hadIncognito = holders.any { it.isIncognito }
-        holders.forEach { destroyWebView(it.webView) }
+        holders.forEach { destroyWebView(it.webView, it.isIncognito) }
         holders.clear()
         if (hadIncognito) clearIncognitoFootprint()
         openTab(null, false)
@@ -1790,11 +1836,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun destroyWebView(wv: WebView?) {
+    private fun destroyWebView(wv: WebView?, clearEphemeral: Boolean = false) {
         if (wv == null) return
         try {
             wv.stopLoading()
             wv.onPause()
+            if (clearEphemeral) {
+                wv.clearHistory()
+                wv.clearFormData()
+                wv.clearCache(false)
+            }
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.loadUrl("about:blank")
             wv.removeAllViews()
@@ -1804,10 +1855,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun clearIncognitoFootprint() {
+        incognitoNotifPerms.clear()
         try {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-            WebStorage.getInstance().deleteAllData()
+            val cm = CookieManager.getInstance()
+            cm.removeSessionCookies(null)
+            cm.flush()
+            WebViewDatabase.getInstance(appCtx).clearHttpAuthUsernamePassword()
         } catch (_: Exception) {
         }
     }
@@ -5331,6 +5384,206 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    // ---- Website Notifications ----
+
+    private fun originKeyOf(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        return try {
+            val uri = Uri.parse(url)
+            val scheme = uri.scheme?.lowercase(Locale.US) ?: return null
+            if (scheme != "http" && scheme != "https") return null
+            val host = uri.host?.lowercase(Locale.US)?.takeIf { it.isNotBlank() } ?: return null
+            val port = uri.port
+            if (port > 0 && !((scheme == "http" && port == 80) || (scheme == "https" && port == 443))) {
+                "$scheme://$host:$port"
+            } else {
+                "$scheme://$host"
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun webNotifPermissionFor(origin: String?, tabId: String, isIncognito: Boolean): String {
+        if (!prefs.getBoolean("web_notifications", true)) return "denied"
+        if (origin.isNullOrBlank()) return "denied"
+        return if (isIncognito) {
+            incognitoNotifPerms["$tabId|$origin"] ?: "default"
+        } else {
+            prefs.getString("web_notif_perm_$origin", "default") ?: "default"
+        }
+    }
+
+    private fun saveWebNotifPermission(origin: String, tabId: String, isIncognito: Boolean, status: String) {
+        if (isIncognito) {
+            incognitoNotifPerms["$tabId|$origin"] = status
+        } else {
+            prefs.edit().putString("web_notif_perm_$origin", status).apply()
+        }
+        _siteNotifVersion.update { it + 1 }
+    }
+
+    fun isSiteNotificationsAllowed(url: String, isIncognito: Boolean): Boolean {
+        val origin = originKeyOf(url) ?: return false
+        val tabId = activeHolder()?.id.orEmpty()
+        return webNotifPermissionFor(origin, tabId, isIncognito) == "granted" && Notify.allowed(appCtx)
+    }
+
+    fun toggleSiteNotifications(url: String, isIncognito: Boolean) {
+        val tab = activeHolder() ?: return
+        val origin = originKeyOf(url) ?: return
+        val currentlyAllowed = isSiteNotificationsAllowed(url, isIncognito)
+        if (currentlyAllowed) {
+            saveWebNotifPermission(origin, tab.id, isIncognito, "denied")
+            _toastEvents.tryEmit(Lang.t("এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে"))
+            return
+        }
+        if (!prefs.getBoolean("web_notifications", true)) {
+            prefs.edit().putBoolean("web_notifications", true).apply()
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !Notify.allowed(appCtx)) {
+            pendingSiteNotifToggle = Triple(origin, tab.id, isIncognito)
+            _webNotifPermissionEvents.tryEmit(Unit)
+            return
+        }
+        saveWebNotifPermission(origin, tab.id, isIncognito, "granted")
+        _toastEvents.tryEmit(Lang.t("এই সাইটের নোটিফিকেশন চালু হয়েছে"))
+    }
+
+    fun resolveWebNotificationPrompt(allow: Boolean) {
+        val pending = _webNotificationPrompt.value ?: return
+        _webNotificationPrompt.value = null
+        if (!allow) {
+            saveWebNotifPermission(pending.origin, pending.tabId, pending.isIncognito, "denied")
+            deliverWebNotifPermissionJs(pending.tabId, pending.requestId, "denied")
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 && !Notify.allowed(appCtx)) {
+            pendingWebNotifPromptAfterOsPerm = pending
+            _webNotifPermissionEvents.tryEmit(Unit)
+            return
+        }
+        saveWebNotifPermission(pending.origin, pending.tabId, pending.isIncognito, "granted")
+        deliverWebNotifPermissionJs(pending.tabId, pending.requestId, "granted")
+    }
+
+    fun onSystemNotificationPermissionResult(granted: Boolean) {
+        pendingWebNotifPromptAfterOsPerm?.let { pending ->
+            pendingWebNotifPromptAfterOsPerm = null
+            val status = if (granted) "granted" else "denied"
+            saveWebNotifPermission(pending.origin, pending.tabId, pending.isIncognito, status)
+            deliverWebNotifPermissionJs(pending.tabId, pending.requestId, status)
+            if (!granted) {
+                _toastEvents.tryEmit(Lang.t("নোটিফিকেশনের অনুমতি দেওয়া হয়নি"))
+            }
+        }
+        pendingSiteNotifToggle?.let { (origin, tabId, isIncog) ->
+            pendingSiteNotifToggle = null
+            if (granted) {
+                saveWebNotifPermission(origin, tabId, isIncog, "granted")
+                _toastEvents.tryEmit(Lang.t("এই সাইটের নোটিফিকেশন চালু হয়েছে"))
+            } else {
+                _toastEvents.tryEmit(Lang.t("নোটিফিকেশনের অনুমতি দেওয়া হয়নি"))
+            }
+        }
+    }
+
+    private fun deliverWebNotifPermissionJs(tabId: String, requestId: String, status: String) {
+        val wv = holders.firstOrNull { it.id == tabId }?.webView ?: return
+        val qReq = JSONObject.quote(requestId)
+        val qStat = JSONObject.quote(status)
+        wv.post {
+            wv.evaluateJavascript("window.__bbNotifyResolve&&window.__bbNotifyResolve($qReq,$qStat);", null)
+        }
+    }
+
+    fun openFromNotification(url: String) {
+        if (!isRealPage(url)) return
+        val match = holders.firstOrNull { !it.isIncognito && it.url == url }
+            ?: holders.firstOrNull { !it.isIncognito && originKeyOf(it.url) == originKeyOf(url) }
+        if (match != null) {
+            performSelectTab(match.id)
+            if (match.url != url) {
+                match.webView?.loadUrl(url)
+            }
+        } else {
+            openTab(url, incognito = false)
+        }
+    }
+
+    private inner class NotifyBridge(
+        private val tab: TabHolder
+    ) {
+        @JavascriptInterface
+        fun permission(): String {
+            val origin = originKeyOf(tab.url)
+            return webNotifPermissionFor(origin, tab.id, tab.isIncognito)
+        }
+
+        @JavascriptInterface
+        fun requestPermission(requestId: String?) {
+            val reqId = requestId.orEmpty()
+            if (reqId.isEmpty()) return
+            viewModelScope.launch(Dispatchers.Main) {
+                val pageUrl = tab.webView?.url ?: tab.url
+                val origin = originKeyOf(pageUrl)
+                if (origin == null) {
+                    deliverWebNotifPermissionJs(tab.id, reqId, "denied")
+                    return@launch
+                }
+                val current = webNotifPermissionFor(origin, tab.id, tab.isIncognito)
+                if (current == "granted" || current == "denied") {
+                    deliverWebNotifPermissionJs(tab.id, reqId, current)
+                    return@launch
+                }
+                val host = try { Uri.parse(pageUrl).host.orEmpty() } catch (_: Exception) { origin }
+                _webNotificationPrompt.value?.let { prev ->
+                    deliverWebNotifPermissionJs(prev.tabId, prev.requestId, "denied")
+                }
+                _webNotificationPrompt.value = WebNotificationPermissionPrompt(
+                    requestId = reqId,
+                    origin = origin,
+                    host = host.ifEmpty { origin },
+                    pageUrl = pageUrl,
+                    tabId = tab.id,
+                    isIncognito = tab.isIncognito
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun show(
+            jsId: String?,
+            title: String?,
+            body: String?,
+            tag: String?,
+            @Suppress("UNUSED_PARAMETER") icon: String?
+        ): Boolean {
+            val id = jsId.orEmpty()
+            val pageUrl = tab.url
+            val origin = originKeyOf(pageUrl) ?: return false
+            if (webNotifPermissionFor(origin, tab.id, tab.isIncognito) != "granted") return false
+            val host = try { Uri.parse(pageUrl).host.orEmpty() } catch (_: Exception) { origin }
+            return Notify.postWebNotification(
+                context = appCtx,
+                jsId = id,
+                originHost = host.ifEmpty { origin },
+                pageUrl = pageUrl,
+                title = title.orEmpty(),
+                body = body.orEmpty(),
+                tag = tag.orEmpty()
+            )
+        }
+
+        @JavascriptInterface
+        fun close(jsId: String?) {
+            val id = jsId.orEmpty()
+            if (id.isEmpty()) return
+            val host = try { Uri.parse(tab.url).host.orEmpty() } catch (_: Exception) { "" }
+            Notify.cancelWebNotification(appCtx, host, id)
+        }
+    }
+
     private class TranslateBridge {
         @JavascriptInterface
         fun get(url: String?): String {
@@ -5366,7 +5619,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             tts?.shutdown()
         } catch (_: Exception) {
         }
-        holders.forEach { destroyWebView(it.webView) }
+        holders.forEach { destroyWebView(it.webView, it.isIncognito) }
         holders.clear()
         super.onCleared()
     }

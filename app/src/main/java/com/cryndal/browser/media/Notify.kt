@@ -18,12 +18,19 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import com.cryndal.browser.MainActivity
+import com.cryndal.browser.R
 import com.cryndal.browser.core.Lang
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 object Notify {
     private const val CHANNEL = "downloads"
+    private const val WEB_CHANNEL = "web_sites"
     const val ID = 7401
+    const val ACTION_OPEN_WEB_NOTIFICATION = "com.cryndal.browser.OPEN_WEB_NOTIFICATION"
+    const val EXTRA_WEB_NOTIF_URL = "com.cryndal.browser.EXTRA_WEB_NOTIF_URL"
+
+    private val webNotifIds = ConcurrentHashMap<String, Int>()
 
     fun allowed(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 33) return true
@@ -76,6 +83,78 @@ object Notify {
         } catch (_: Exception) {
         }
         DownloadService.sync(context, keepNotification = false)
+    }
+
+    fun postWebNotification(
+        context: Context,
+        jsId: String,
+        originHost: String,
+        pageUrl: String,
+        title: String,
+        body: String,
+        tag: String
+    ): Boolean {
+        if (!allowed(context)) return false
+        return try {
+            val nm = webManager(context) ?: return false
+            val notifId = if (tag.isNotEmpty()) {
+                9000 + (abs("$originHost|$tag".hashCode()) % 40000)
+            } else {
+                9000 + (abs("$originHost|$jsId|${System.nanoTime()}".hashCode()) % 40000)
+            }
+            webNotifIds["$originHost|$jsId"] = notifId
+
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_OPEN_WEB_NOTIFICATION
+                putExtra(EXTRA_WEB_NOTIF_URL, pageUrl)
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+            }
+            val pi = PendingIntent.getActivity(
+                context,
+                notifId,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            @Suppress("DEPRECATION")
+            val b = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(context, WEB_CHANNEL)
+            } else {
+                Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
+            }
+            val cleanTitle = title.trim().ifEmpty { originHost.ifEmpty { "Cryndal Browser" } }
+            val cleanBody = body.trim()
+            b.setSmallIcon(R.drawable.ic_notifications)
+                .setContentTitle(cleanTitle)
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+            if (originHost.isNotEmpty()) {
+                b.setSubText(originHost)
+            }
+            if (cleanBody.isNotEmpty()) {
+                b.setContentText(cleanBody)
+                b.setStyle(Notification.BigTextStyle().bigText(cleanBody))
+            } else if (originHost.isNotEmpty()) {
+                b.setContentText(originHost)
+            }
+            nm.notify(notifId, b.build())
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun cancelWebNotification(context: Context, originHost: String, jsId: String) {
+        val notifId = webNotifIds.remove("$originHost|$jsId") ?: return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(notifId)
+        } catch (_: Exception) {
+        }
     }
 
     fun buildIdleNotification(context: Context): Notification {
@@ -210,6 +289,21 @@ object Notify {
         if (nm != null && Build.VERSION.SDK_INT >= 26) {
             val ch = NotificationChannel(CHANNEL, "Downloads", NotificationManager.IMPORTANCE_LOW).apply {
                 setShowBadge(false)
+            }
+            nm.createNotificationChannel(ch)
+        }
+        return nm
+    }
+
+    private fun webManager(context: Context): NotificationManager? {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (nm != null && Build.VERSION.SDK_INT >= 26) {
+            val ch = NotificationChannel(
+                WEB_CHANNEL,
+                Lang.t("ওয়েবসাইট নোটিফিকেশন"),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                setShowBadge(true)
             }
             nm.createNotificationChannel(ch)
         }

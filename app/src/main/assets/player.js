@@ -186,14 +186,15 @@
     if (n >= delays.length) return;
     tries[v.__bbId] = n + 1;
     setTimeout(function () {
-      if (!v.__bbLastOpen) take(v, !!force);
+      if (!v.__bbLastOpen) tryLater(v, !!force);
     }, delays[n]);
   }
 
   function onVideo(v, force) {
     if (!v || v.tagName !== 'VIDEO') return;
+    if (!v.__bbId) v.__bbId = String(Math.random()).slice(2);
     if (force) {
-      tries[v.__bbId || ''] = 0;
+      tries[v.__bbId] = 0;
     }
     tryLater(v, !!force);
   }

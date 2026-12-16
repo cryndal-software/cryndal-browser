@@ -8,8 +8,10 @@
 
 package com.cryndal.browser.ui.settings
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.webkit.CookieManager
@@ -32,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -80,11 +83,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.cryndal.browser.BuildConfig
 import com.cryndal.browser.MainActivity
 import com.cryndal.browser.R
 import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.ApkProvider
+import com.cryndal.browser.core.AppLanguage
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
@@ -126,6 +131,7 @@ fun SettingsScreen(
     val cs = MaterialTheme.colorScheme
     val prefs = remember { PrefsStore.prefs(context) }
     val isEn by Lang.isEnFlow.collectAsState()
+    val langCode by Lang.langFlow.collectAsState()
 
     var themeMode by remember { mutableStateOf(prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM) }
     var materialYou by remember { mutableStateOf(prefs.getBoolean("materialyou", true)) }
@@ -133,7 +139,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     var hideBarsMode by remember {
         mutableStateOf(
-            prefs.getString("hide_bars_mode", HideBarsMode.BOTTOM_ONLY.id) ?: HideBarsMode.BOTTOM_ONLY.id
+            prefs.getString("hide_bars_mode", HideBarsMode.NONE.id) ?: HideBarsMode.NONE.id
         )
     }
     var showBottomAiButton by remember { mutableStateOf(prefs.getBoolean("bottom_bar_ai", true)) }
@@ -145,12 +151,17 @@ fun SettingsScreen(
     var adBlock by remember { mutableStateOf(prefs.getBoolean("adblock", true)) }
     var loadImages by remember { mutableStateOf(prefs.getBoolean("images", true)) }
     var autoTranslate by remember { mutableStateOf(prefs.getBoolean("autotranslate", false)) }
-    var transLang by remember { mutableStateOf(prefs.getString("translang", if (isEn) "en" else "bn") ?: "en") }
+    var transLang by remember {
+        mutableStateOf(
+            prefs.getString("translang", Lang.defaultTranslateCode()) ?: Lang.defaultTranslateCode()
+        )
+    }
     var textZoom by remember { mutableIntStateOf(prefs.getInt("zoom", 100)) }
     var openNewTab by remember { mutableStateOf(prefs.getBoolean("newtab", true)) }
     var restoreSession by remember { mutableStateOf(prefs.getBoolean("restore", true)) }
     var pullToRefresh by remember { mutableStateOf(prefs.getBoolean("pull_refresh", true)) }
     var videoPlayerEnabled by remember { mutableStateOf(prefs.getBoolean("video_player", true)) }
+    var webNotifications by remember { mutableStateOf(prefs.getBoolean("web_notifications", true)) }
     var autoUpdateCheck by remember { mutableStateOf(prefs.getBoolean("auto_update_check", true)) }
     var isDefaultBrowser by remember { mutableStateOf(false) }
     var credCount by remember { mutableIntStateOf(0) }
@@ -244,6 +255,25 @@ fun SettingsScreen(
         }
     }
 
+    val webNotifPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            webNotifications = true
+            prefs.edit().putBoolean("web_notifications", true).apply()
+            onSettingsChanged()
+        } else {
+            webNotifications = false
+            prefs.edit().putBoolean("web_notifications", false).apply()
+            Toast.makeText(
+                context,
+                Lang.t("নোটিফিকেশনের অনুমতি দেওয়া হয়নি"),
+                Toast.LENGTH_SHORT
+            ).show()
+            onSettingsChanged()
+        }
+    }
+
     Scaffold(
         containerColor = cs.surface,
         topBar = {
@@ -314,10 +344,15 @@ fun SettingsScreen(
                             )
                         }
                         SectionDivider()
+                        val currentAppLang = remember(langCode) { Lang.currentLanguage() }
                         SettingsRow(
                             iconRes = R.drawable.ic_language,
                             title = Lang.t("অ্যাপের ভাষা"),
-                            subtitle = if (isEn) Lang.t("ইংরেজি") else Lang.t("বাংলা"),
+                            subtitle = if (currentAppLang.nativeName == currentAppLang.englishName) {
+                                currentAppLang.nativeName
+                            } else {
+                                "${currentAppLang.nativeName} · ${currentAppLang.englishName}"
+                            },
                             tag = "settings_language_row",
                             trailingChevron = true,
                             onClick = { showLangDialog = true }
@@ -575,6 +610,28 @@ fun SettingsScreen(
                                 videoPlayerEnabled = it
                                 prefs.edit().putBoolean("video_player", it).apply()
                                 onSettingsChanged()
+                            }
+                        )
+                        SectionDivider()
+                        SettingsSwitchRow(
+                            iconRes = R.drawable.ic_notifications,
+                            title = Lang.t("ওয়েবসাইট নোটিফিকেশন"),
+                            subtitle = Lang.t("ওয়েবসাইটগুলোকে নোটিফিকেশন পাঠানোর অনুমতি জিজ্ঞাসা করতে দিন"),
+                            checked = webNotifications,
+                            tag = "settings_web_notifications_switch",
+                            onCheckedChange = { enabled ->
+                                if (enabled && Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    webNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                } else {
+                                    webNotifications = enabled
+                                    prefs.edit().putBoolean("web_notifications", enabled).apply()
+                                    onSettingsChanged()
+                                }
                             }
                         )
                         SectionDivider()
@@ -974,18 +1031,11 @@ fun SettingsScreen(
     }
 
     if (showLangDialog) {
-        val currentCode = if (isEn) "en" else "bn"
-        val options = listOf(
-            "en" to Lang.t("ইংরেজি"),
-            "bn" to Lang.t("বাংলা")
-        )
-        SingleChoiceDialog(
-            title = Lang.t("অ্যাপের ভাষা"),
-            options = options,
-            selected = currentCode,
+        AppLanguagePickerDialog(
+            selectedCode = langCode,
             onSelect = { code ->
                 prefs.edit().putString("lang", code).apply()
-                Lang.init(prefs)
+                Lang.init(context, prefs)
                 showLangDialog = false
                 onSettingsChanged()
             },
@@ -1604,6 +1654,119 @@ private fun SingleChoiceDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text(Lang.t("বন্ধ")) }
+        }
+    )
+}
+
+@Composable
+private fun AppLanguagePickerDialog(
+    selectedCode: String,
+    onSelect: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var query by remember { mutableStateOf("") }
+    val filtered: List<AppLanguage> = remember(query) {
+        val q = query.trim().lowercase(Locale.ROOT)
+        if (q.isEmpty()) {
+            Lang.supportedLanguages
+        } else {
+            Lang.supportedLanguages.filter { lang ->
+                lang.nativeName.lowercase(Locale.ROOT).contains(q) ||
+                    lang.englishName.lowercase(Locale.ROOT).contains(q) ||
+                    lang.code.lowercase(Locale.ROOT).startsWith(q)
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(Lang.t("অ্যাপের ভাষা")) },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text(Lang.t("ভাষা খুঁজুন")) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lang_search_input")
+                )
+                Spacer(Modifier.height(10.dp))
+                if (filtered.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(160.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = Lang.t("কোনো ভাষা পাওয়া যায়নি"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        items(filtered, key = { it.code }) { lang ->
+                            val isSelected = lang.code == selectedCode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(
+                                        if (isSelected) {
+                                            cs.primaryContainer.copy(alpha = 0.45f)
+                                        } else {
+                                            Color.Transparent
+                                        }
+                                    )
+                                    .clickable { onSelect(lang.code) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("lang_option_${lang.code}"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = isSelected,
+                                    onClick = null
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = lang.nativeName,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (lang.englishName != lang.nativeName) {
+                                        Text(
+                                            text = lang.englishName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(Lang.t("বাতিল"))
+            }
         }
     )
 }
