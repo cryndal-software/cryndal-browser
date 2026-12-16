@@ -59,7 +59,7 @@
 ---
 
 > [!TIP]
-> **Cryndal Browser v3.1.1 (`versionCode 311`) is here.** The interface now speaks 20 languages, picked in Settings, with right-to-left reading for Urdu and Arabic. It installs over 3.1.0 and keeps your data.
+> **Cryndal Browser v3.1.1 (`versionCode 311`) is here.** Website notifications with a per-site switch, a 20-language interface picked in Settings with right-to-left reading for Urdu and Arabic, and a round of bug fixes. It installs over 3.1.0 and keeps your data.
 
 ---
 

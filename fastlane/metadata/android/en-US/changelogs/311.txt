@@ -1,9 +1,16 @@
 3.1.1
 
+- Website notifications: sites can ask to send notifications (Allow / Block),
+  a Notifications switch sits in the site panel and in Settings, tapping a
+  notification opens its page, and incognito notifications go with the tab.
 - The app interface now speaks 20 languages. Pick one in Settings: English,
   Bengali, Vietnamese, Indonesian, Hindi, Urdu, Chinese, Arabic, Spanish,
   Portuguese, Russian, French, Turkish, Japanese, Korean, German, Thai, Malay,
-  Filipino and Italian.
-- Every screen, the start page, the player and the download notifications are
-  translated, and Urdu and Arabic read right to left.
+  Filipino and Italian. Urdu and Arabic read right to left.
+- Every screen, the start page, the player, the download notifications and the
+  AI prompt chips are translated.
+- Fixes: closing incognito tabs no longer wipes normal-tab cookies and data;
+  pull-to-refresh no longer fires while typing or searching in the page; the
+  bottom bar no longer hides by default; small AI, autofill and auto-scroll
+  buttons get a full touch target.
 - Installs over 3.1.0 and keeps your data.
