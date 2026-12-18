@@ -379,6 +379,13 @@ fun BrowserScreen(
         }
     }
 
+    LaunchedEffect(Unit) {
+        if (isUrlFocused) {
+            focusManager.clearFocus()
+            viewModel.onAddressFocusChanged(false)
+        }
+    }
+
     var lastBackAt by remember { mutableLongStateOf(0L) }
     BackHandler {
         when {
@@ -395,7 +402,7 @@ fun BrowserScreen(
             else -> {
                 val now = System.currentTimeMillis()
                 if (now - lastBackAt < 2000L) {
-                    viewModel.saveSession()
+                    viewModel.saveSession(sync = true)
                     activity?.finish()
                 } else {
                     lastBackAt = now

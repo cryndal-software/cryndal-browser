@@ -230,6 +230,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var lastPlayerOpenUrl: String = ""
     private var lastPlayerOpenAt: Long = 0L
     private var skipNextSessionSaveOnPause: Boolean = false
+    private var lastActiveNormalTabId: String? = null
 
     private val _tabs = MutableStateFlow<List<TabSnapshot>>(emptyList())
     val tabs: StateFlow<List<TabSnapshot>> = _tabs.asStateFlow()
@@ -1697,6 +1698,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
         holders.add(holder)
         _activeTabId.value = id
+        if (!incognito) lastActiveNormalTabId = id
         _overlay.value = BrowserOverlay.NONE
         _autofillPrompt.value = null
         _markAdActive.value = false
@@ -1739,6 +1741,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         _activeTabId.value = id
+        if (holders.firstOrNull { it.id == id }?.isIncognito == false) {
+            lastActiveNormalTabId = id
+        }
         _overlay.value = BrowserOverlay.NONE
         _autofillPrompt.value = null
         _markAdActive.value = false
@@ -1790,7 +1795,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         if (_activeTabId.value == id) {
             val nextIdx = (idx - 1).coerceIn(0, holders.lastIndex)
-            _activeTabId.value = holders[nextIdx].id
+            val next = holders[nextIdx]
+            _activeTabId.value = next.id
+            if (!next.isIncognito) lastActiveNormalTabId = next.id
+        }
+        if (lastActiveNormalTabId == id) {
+            lastActiveNormalTabId = holders.firstOrNull { !it.isIncognito }?.id
         }
         refreshNetworkLogs()
         publishTabs()
@@ -2611,7 +2621,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         skipNextSessionSaveOnPause = true
     }
 
-    fun saveSession() {
+    fun saveSession(sync: Boolean = false) {
         if (skipNextSessionSaveOnPause) return
         try {
             val active = activeHolder()
@@ -2633,36 +2643,72 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 )
             }
             val arr = JSONArray()
+            val targetActiveId = when {
+                active != null && !active.isIncognito -> active.id
+                !lastActiveNormalTabId.isNullOrEmpty() -> lastActiveNormalTabId
+                else -> holders.firstOrNull { !it.isIncognito }?.id
+            }
             var activeUrlIdx = 0
             var curIdx = 0
             for (h in holders) {
                 if (h.isIncognito) continue
-                val u = if (isHomeUrl(h.url)) "home" else h.url
+                val cleanUrl = when {
+                    isRealPage(h.url) -> h.url
+                    isHomeUrl(h.url) -> "home"
+                    isRealPage(h.lastGood) -> h.lastGood!!
+                    else -> "home"
+                }
+                val cleanTitle = if (cleanUrl == "home") Lang.t("হোম") else h.title
                 arr.put(JSONObject().apply {
                     put("id", h.id)
-                    put("u", u)
-                    put("t", h.title)
+                    put("u", cleanUrl)
+                    put("t", cleanTitle)
                 })
                 val curThumb = h.thumb
                 if (curThumb != null && !curThumb.isRecycled && !thumbFile(h.id).exists()) {
                     persistThumbAsync(h.id, curThumb)
                 }
-                if (h.id == _activeTabId.value) activeUrlIdx = curIdx
+                if (h.id == targetActiveId) activeUrlIdx = curIdx
                 curIdx++
             }
-            prefs.edit()
+            val editor = prefs.edit()
                 .putString("session_tabs", arr.toString())
                 .putInt("session_active", activeUrlIdx)
-                .apply()
+            if (sync) editor.commit() else editor.apply()
         } catch (_: Exception) {
         }
     }
 
     private fun restoreSessionOrOpenHome() {
-        if (!prefs.getBoolean("restore", true)) {
+        _isUrlFocused.value = false
+        val mode = StartupMode.resolve(prefs)
+        if (mode == StartupMode.CUSTOM) {
+            val customUrl = StartupMode.normalizeCustomUrl(
+                prefs.getString(StartupMode.PREF_CUSTOM_URL, "").orEmpty()
+            )
+            if (customUrl != null) {
+                clearAllThumbFilesAsync()
+                val tabId = UUID.randomUUID().toString()
+                holders.add(
+                    TabHolder(
+                        id = tabId,
+                        url = customUrl,
+                        title = prettyUrl(customUrl)
+                    )
+                )
+                _activeTabId.value = tabId
+                lastActiveNormalTabId = tabId
+                _addressText.value = customUrl
+                publishTabs()
+                return
+            }
+        }
+        if (mode == StartupMode.HOME) {
+            clearAllThumbFilesAsync()
             openTab(null, false)
             return
         }
+        // mode == StartupMode.CONTINUE: restore tabs & focus last active website cleanly
         try {
             val raw = prefs.getString("session_tabs", null)
             if (!raw.isNullOrEmpty()) {
@@ -2672,23 +2718,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (arr.length() > 0) {
                     for (i in 0 until minOf(arr.length(), MAX_TABS)) {
                         val o = arr.optJSONObject(i) ?: continue
-                        val u = o.optString("u", "home")
+                        val u = o.optString("u", "home").trim()
                         val t = o.optString("t", "")
                         val savedId = o.optString("id", "").takeIf { it.isNotBlank() && it !in usedIds }
                         val tabId = savedId ?: UUID.randomUUID().toString()
                         usedIds.add(tabId)
-                        val resolved = if (u == "home" || isHomeUrl(u)) homeUrl() else u
+                        val resolved = when {
+                            u.isEmpty() || u == "home" || u == "about:blank" || isHomeUrl(u) -> homeUrl()
+                            u.startsWith("http://") || u.startsWith("https://") -> u
+                            else -> homeUrl()
+                        }
                         holders.add(
                             TabHolder(
                                 id = tabId,
                                 url = resolved,
-                                title = t.ifBlank { Lang.t("হোম") }
+                                title = t.ifBlank { if (isHomeUrl(resolved)) Lang.t("হোম") else prettyUrl(resolved) }
                             )
                         )
                     }
                     if (holders.isNotEmpty()) {
-                        val safeIdx = activeIdx.coerceIn(0, holders.lastIndex)
-                        _activeTabId.value = holders[safeIdx].id
+                        var safeIdx = activeIdx.coerceIn(0, holders.lastIndex)
+                        val preferWeb = prefs.getBoolean(StartupMode.PREF_PREFER_WEB, true)
+                        if (preferWeb && isHomeUrl(holders[safeIdx].url)) {
+                            val lastRealIdx = holders.indexOfLast { isRealPage(it.url) }
+                            if (lastRealIdx >= 0) safeIdx = lastRealIdx
+                        }
+                        val chosen = holders[safeIdx]
+                        _activeTabId.value = chosen.id
+                        lastActiveNormalTabId = chosen.id
+                        _addressText.value = if (isHomeUrl(chosen.url)) "" else chosen.url
                         publishTabs()
                         loadSavedThumbsAsync(holders.map { it.id })
                         return

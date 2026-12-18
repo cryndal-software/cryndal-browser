@@ -693,5 +693,17 @@
   "সিস্টেম WebView": "System WebView",
   "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Para palitan ang system WebView, piliin ito sa Developer Options",
   "আগে ফোনের Developer Options চালু করুন": "I-enable muna ang Developer Options sa settings ng phone",
-  "সিস্টেম WebView পরিবর্তন করুন": "Palitan ang system WebView"
+  "সিস্টেম WebView পরিবর্তন করুন": "Palitan ang system WebView",
+  "স্টার্টআপ পেজ": "Sa pagsisimula",
+  "আগের ওয়েবসাইট ও ট্যাব চালু করুন": "Ipagpatuloy kung saan tumigil",
+  "শেষবার খোলা ট্যাব ও ওয়েবসাইট সরাসরি ফিরে আসবে": "Direktang bubuksan muli ang huling tab at aktibong website",
+  "আগে দেখা ওয়েবসাইট সবার আগে খুলুন": "Unahin ang huling website",
+  "শেষ ট্যাব হোম হলে খোলা ওয়েবসাইটে যাবে": "Kung Home ang huling tab, ilipat sa nakabukas na webpage",
+  "হোম পেজ খুলুন": "Buksan ang Home page",
+  "প্রতিবার চালু হলে নতুন হোম ট্যাব খুলবে": "Magsimula sa bagong Home tab sa bawat bukas",
+  "নির্দিষ্ট ওয়েবসাইট খুলুন": "Buksan ang partikular na page",
+  "প্রতিবার আপনার পছন্দের সাইটটি সরাসরি খুলবে": "Direktang bubuksan ang napiling website sa startup",
+  "ওয়েবসাইটের ঠিকানা": "Address ng website",
+  "সঠিক ওয়েবসাইটের ঠিকানা লিখুন": "Maglagay ng wastong address ng website",
+  "সংরক্ষণ করুন": "I-save"
 }

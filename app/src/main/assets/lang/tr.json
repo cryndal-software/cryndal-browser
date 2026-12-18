@@ -693,5 +693,17 @@
   "সিস্টেম WebView": "Sistem WebView",
   "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Sistem WebView'i değiştirmek için Android Geliştirici Seçenekleri'nden seçin",
   "আগে ফোনের Developer Options চালু করুন": "Lütfen önce telefon ayarlarından Geliştirici Seçenekleri'ni açın",
-  "সিস্টেম WebView পরিবর্তন করুন": "Sistem WebView'i değiştir"
+  "সিস্টেম WebView পরিবর্তন করুন": "Sistem WebView'i değiştir",
+  "স্টার্টআপ পেজ": "Başlangıçta",
+  "আগের ওয়েবসাইট ও ট্যাব চালু করুন": "Kaldığınız yerden devam et",
+  "শেষবার খোলা ট্যাব ও ওয়েবসাইট সরাসরি ফিরে আসবে": "Son sekmelerinizi ve aktif siteyi doğrudan geri açar",
+  "আগে দেখা ওয়েবসাইট সবার আগে খুলুন": "Son siteyi önce aç",
+  "শেষ ট্যাব হোম হলে খোলা ওয়েবসাইটে যাবে": "Son sekme Ana Sayfa ise açık bir web sayfasına odaklan",
+  "হোম পেজ খুলুন": "Ana sayfayı aç",
+  "প্রতিবার চালু হলে নতুন হোম ট্যাব খুলবে": "Her açılışta yeni bir ana sayfa sekmesiyle başla",
+  "নির্দিষ্ট ওয়েবসাইট খুলুন": "Belirli bir sayfayı aç",
+  "প্রতিবার আপনার পছন্দের সাইটটি সরাসরি খুলবে": "Açılışta seçtiğiniz siteyi doğrudan açar",
+  "ওয়েবসাইটের ঠিকানা": "Web sitesi adresi",
+  "সঠিক ওয়েবসাইটের ঠিকানা লিখুন": "Geçerli bir web sitesi adresi girin",
+  "সংরক্ষণ করুন": "Kaydet"
 }

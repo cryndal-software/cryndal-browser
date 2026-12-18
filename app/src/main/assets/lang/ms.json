@@ -693,5 +693,17 @@
   "সিস্টেম WebView": "WebView Sistem",
   "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Untuk menukar WebView sistem, pilih dalam Pilihan Pembangun Android",
   "আগে ফোনের Developer Options চালু করুন": "Sila aktifkan Pilihan Pembangun dalam tetapan telefon dahulu",
-  "সিস্টেম WebView পরিবর্তন করুন": "Tukar WebView Sistem"
+  "সিস্টেম WebView পরিবর্তন করুন": "Tukar WebView Sistem",
+  "স্টার্টআপ পেজ": "Semasa mula",
+  "আগের ওয়েবসাইট ও ট্যাব চালু করুন": "Sambung dari tempat terakhir",
+  "শেষবার খোলা ট্যাব ও ওয়েবসাইট সরাসরি ফিরে আসবে": "Buka semula tab terakhir dan laman aktif terus",
+  "আগে দেখা ওয়েবসাইট সবার আগে খুলুন": "Buka laman web terakhir dahulu",
+  "শেষ ট্যাব হোম হলে খোলা ওয়েবসাইটে যাবে": "Jika tab terakhir ialah Laman Utama, fokus pada laman yang dibuka",
+  "হোম পেজ খুলুন": "Buka halaman Utama",
+  "প্রতিবার চালু হলে নতুন হোম ট্যাব খুলবে": "Mula dengan tab Utama baharu setiap kali",
+  "নির্দিষ্ট ওয়েবসাইট খুলুন": "Buka halaman tertentu",
+  "প্রতিবার আপনার পছন্দের সাইটটি সরাসরি খুলবে": "Buka terus laman pilihan anda semasa mula",
+  "ওয়েবসাইটের ঠিকানা": "Alamat laman web",
+  "সঠিক ওয়েবসাইটের ঠিকানা লিখুন": "Masukkan alamat laman web yang sah",
+  "সংরক্ষণ করুন": "Simpan"
 }

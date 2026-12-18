@@ -337,3 +337,40 @@ enum class BrowserOverlay {
     NETWORK_LOG,
     AI_ASSISTANT
 }
+
+object StartupMode {
+    const val PREF_MODE = "startup_mode"
+    const val PREF_CUSTOM_URL = "startup_custom_url"
+    const val PREF_PREFER_WEB = "startup_prefer_web"
+
+    const val CONTINUE = "continue"
+    const val HOME = "home"
+    const val CUSTOM = "custom"
+
+    fun resolve(prefs: android.content.SharedPreferences): String {
+        val explicit = prefs.getString(PREF_MODE, null)
+        return when (explicit) {
+            CONTINUE, HOME, CUSTOM -> explicit
+            else -> if (prefs.getBoolean("restore", true)) CONTINUE else HOME
+        }
+    }
+
+    fun normalizeCustomUrl(raw: String): String? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val candidate = if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+        return try {
+            val uri = android.net.Uri.parse(candidate)
+            val host = uri.host.orEmpty()
+            if (host.isBlank() || (!host.contains('.') && host != "localhost")) null else candidate
+        } catch (_: Throwable) {
+            null
+        }
+    }
+}

@@ -693,5 +693,17 @@
   "সিস্টেম WebView": "WebView hệ thống",
   "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Để đổi WebView hệ thống, hãy chọn trong Tùy chọn nhà phát triển Android",
   "আগে ফোনের Developer Options চালু করুন": "Vui lòng bật Tùy chọn nhà phát triển trong cài đặt điện thoại trước",
-  "সিস্টেম WebView পরিবর্তন করুন": "Đổi WebView hệ thống"
+  "সিস্টেম WebView পরিবর্তন করুন": "Đổi WebView hệ thống",
+  "স্টার্টআপ পেজ": "Khi khởi động",
+  "আগের ওয়েবসাইট ও ট্যাব চালু করুন": "Tiếp tục từ nơi bạn dừng lại",
+  "শেষবার খোলা ট্যাব ও ওয়েবসাইট সরাসরি ফিরে আসবে": "Mở lại trực tiếp các tab gần nhất và trang web đang xem",
+  "আগে দেখা ওয়েবসাইট সবার আগে খুলুন": "Ưu tiên mở trang web gần nhất",
+  "শেষ ট্যাব হোম হলে খোলা ওয়েবসাইটে যাবে": "Nếu tab cuối là Trang chủ, chuyển sang trang web đang mở",
+  "হোম পেজ খুলুন": "Mở Trang chủ",
+  "প্রতিবার চালু হলে নতুন হোম ট্যাব খুলবে": "Bắt đầu bằng tab Trang chủ mới mỗi lần mở",
+  "নির্দিষ্ট ওয়েবসাইট খুলুন": "Mở một trang cụ thể",
+  "প্রতিবার আপনার পছন্দের সাইটটি সরাসরি খুলবে": "Mở trực tiếp trang web bạn chọn khi khởi động",
+  "ওয়েবসাইটের ঠিকানা": "Địa chỉ trang web",
+  "সঠিক ওয়েবসাইটের ঠিকানা লিখুন": "Vui lòng nhập địa chỉ trang web hợp lệ",
+  "সংরক্ষণ করুন": "Lưu"
 }

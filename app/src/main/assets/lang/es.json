@@ -693,5 +693,17 @@
   "সিস্টেম WebView": "WebView del sistema",
   "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Para cambiar WebView del sistema, elígelo en Opciones de desarrollador",
   "আগে ফোনের Developer Options চালু করুন": "Activa primero las Opciones de desarrollador en los ajustes",
-  "সিস্টেম WebView পরিবর্তন করুন": "Cambiar WebView del sistema"
+  "সিস্টেম WebView পরিবর্তন করুন": "Cambiar WebView del sistema",
+  "স্টার্টআপ পেজ": "Al iniciar",
+  "আগের ওয়েবসাইট ও ট্যাব চালু করুন": "Continuar donde lo dejaste",
+  "শেষবার খোলা ট্যাব ও ওয়েবসাইট সরাসরি ফিরে আসবে": "Vuelve a abrir tus últimas pestañas y el sitio activo",
+  "আগে দেখা ওয়েবসাইট সবার আগে খুলুন": "Abrir primero el último sitio web",
+  "শেষ ট্যাব হোম হলে খোলা ওয়েবসাইটে যাবে": "Si la última pestaña era Inicio, enfocar una página abierta",
+  "হোম পেজ খুলুন": "Abrir página de inicio",
+  "প্রতিবার চালু হলে নতুন হোম ট্যাব খুলবে": "Empezar con una nueva pestaña de inicio cada vez",
+  "নির্দিষ্ট ওয়েবসাইট খুলুন": "Abrir una página específica",
+  "প্রতিবার আপনার পছন্দের সাইটটি সরাসরি খুলবে": "Abre tu sitio elegido directamente al iniciar",
+  "ওয়েবসাইটের ঠিকানা": "Dirección del sitio web",
+  "সঠিক ওয়েবসাইটের ঠিকানা লিখুন": "Introduce una dirección web válida",
+  "সংরক্ষণ করুন": "Guardar"
 }

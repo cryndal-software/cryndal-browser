@@ -770,7 +770,19 @@ object Lang {
         "সিস্টেম WebView" to "System WebView",
         "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়" to "To switch system WebView, pick it in Android Developer Options",
         "আগে ফোনের Developer Options চালু করুন" to "Please enable Developer Options in phone settings first",
-        "সিস্টেম WebView পরিবর্তন করুন" to "Change system WebView"
+        "সিস্টেম WebView পরিবর্তন করুন" to "Change system WebView",
+        "স্টার্টআপ পেজ" to "On startup",
+        "আগের ওয়েবসাইট ও ট্যাব চালু করুন" to "Continue where you left off",
+        "শেষবার খোলা ট্যাব ও ওয়েবসাইট সরাসরি ফিরে আসবে" to "Reopen your last tabs and active website directly",
+        "আগে দেখা ওয়েবসাইট সবার আগে খুলুন" to "Open last website first",
+        "শেষ ট্যাব হোম হলে খোলা ওয়েবসাইটে যাবে" to "If the last tab was Home, focus an open webpage instead",
+        "হোম পেজ খুলুন" to "Open Home page",
+        "প্রতিবার চালু হলে নতুন হোম ট্যাব খুলবে" to "Start with a fresh Home tab every launch",
+        "নির্দিষ্ট ওয়েবসাইট খুলুন" to "Open a specific page",
+        "প্রতিবার আপনার পছন্দের সাইটটি সরাসরি খুলবে" to "Open your chosen website directly on launch",
+        "ওয়েবসাইটের ঠিকানা" to "Website address",
+        "সঠিক ওয়েবসাইটের ঠিকানা লিখুন" to "Enter a valid website address",
+        "সংরক্ষণ করুন" to "Save"
     )
 
     fun init(context: Context, p: SharedPreferences?) {

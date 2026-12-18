@@ -105,6 +105,7 @@ import com.cryndal.browser.security.Backup
 import com.cryndal.browser.security.BackupOptions
 import com.cryndal.browser.security.Creds
 import com.cryndal.browser.ui.browser.HideBarsMode
+import com.cryndal.browser.ui.browser.StartupMode
 import com.cryndal.browser.ui.browser.UpdateAvailableDialog
 import com.cryndal.browser.ui.browser.UpdatePromptData
 import com.cryndal.browser.ui.theme.ThemeMode
@@ -159,7 +160,13 @@ fun SettingsScreen(
     }
     var textZoom by remember { mutableIntStateOf(prefs.getInt("zoom", 100)) }
     var openNewTab by remember { mutableStateOf(prefs.getBoolean("newtab", true)) }
-    var restoreSession by remember { mutableStateOf(prefs.getBoolean("restore", true)) }
+    var startupMode by remember { mutableStateOf(StartupMode.resolve(prefs)) }
+    var startupCustomUrl by remember {
+        mutableStateOf(prefs.getString(StartupMode.PREF_CUSTOM_URL, "").orEmpty())
+    }
+    var startupPreferWeb by remember {
+        mutableStateOf(prefs.getBoolean(StartupMode.PREF_PREFER_WEB, true))
+    }
     var pullToRefresh by remember { mutableStateOf(prefs.getBoolean("pull_refresh", true)) }
     var videoPlayerEnabled by remember { mutableStateOf(prefs.getBoolean("video_player", true)) }
     var webNotifications by remember { mutableStateOf(prefs.getBoolean("web_notifications", true)) }
@@ -201,6 +208,7 @@ fun SettingsScreen(
     var showTransLangDialog by remember { mutableStateOf(false) }
     var showDlMgrDialog by remember { mutableStateOf(false) }
     var showEngineDialog by remember { mutableStateOf(false) }
+    var showStartupDialog by remember { mutableStateOf(false) }
     var confirmClearKey by remember { mutableStateOf<String?>(null) }
     var diagDialogText by remember { mutableStateOf<String?>(null) }
     var pendingUpdatePrompt by remember { mutableStateOf<UpdatePromptData?>(null) }
@@ -584,17 +592,18 @@ fun SettingsScreen(
                             }
                         )
                         SectionDivider()
-                        SettingsSwitchRow(
-                            iconRes = R.drawable.ic_tab,
-                            title = Lang.t("শেষ ট্যাব ফিরিয়ে আনুন"),
-                            subtitle = Lang.t("ব্রাউজার চালু হলে আগের ট্যাব ফিরে আসে"),
-                            checked = restoreSession,
-                            tag = "settings_restore_tabs_switch",
-                            onCheckedChange = {
-                                restoreSession = it
-                                prefs.edit().putBoolean("restore", it).apply()
-                                onSettingsChanged()
-                            }
+                        val startupSubtitle = when (startupMode) {
+                            StartupMode.HOME -> Lang.t("হোম পেজ খুলুন")
+                            StartupMode.CUSTOM -> startupCustomUrl.ifBlank { Lang.t("নির্দিষ্ট ওয়েবসাইট খুলুন") }
+                            else -> Lang.t("আগের ওয়েবসাইট ও ট্যাব চালু করুন")
+                        }
+                        SettingsRow(
+                            iconRes = R.drawable.ic_home,
+                            title = Lang.t("স্টার্টআপ পেজ"),
+                            subtitle = startupSubtitle,
+                            tag = "settings_startup_page_row",
+                            trailingChevron = true,
+                            onClick = { showStartupDialog = true }
                         )
                         SectionDivider()
                         SettingsSwitchRow(
@@ -1136,6 +1145,198 @@ fun SettingsScreen(
             confirmButton = {
                 TextButton(onClick = { showEngineDialog = false }) {
                     Text(Lang.t("বন্ধ করুন"))
+                }
+            }
+        )
+    }
+
+    if (showStartupDialog) {
+        var draftMode by remember(showStartupDialog) { mutableStateOf(startupMode) }
+        var draftUrl by remember(showStartupDialog) { mutableStateOf(startupCustomUrl) }
+        var draftPreferWeb by remember(showStartupDialog) { mutableStateOf(startupPreferWeb) }
+        var urlError by remember(showStartupDialog) { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showStartupDialog = false },
+            title = { Text(Lang.t("স্টার্টআপ পেজ")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                draftMode = StartupMode.CONTINUE
+                                urlError = false
+                            }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("startup_option_continue"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = draftMode == StartupMode.CONTINUE, onClick = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = Lang.t("আগের ওয়েবসাইট ও ট্যাব চালু করুন"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = Lang.t("শেষবার খোলা ট্যাব ও ওয়েবসাইট সরাসরি ফিরে আসবে"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (draftMode == StartupMode.CONTINUE) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { draftPreferWeb = !draftPreferWeb }
+                                .testTag("startup_prefer_web_row")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = Lang.t("আগে দেখা ওয়েবসাইট সবার আগে খুলুন"),
+                                        style = MaterialTheme.typography.labelLarge
+                                    )
+                                    Text(
+                                        text = Lang.t("শেষ ট্যাব হোম হলে খোলা ওয়েবসাইটে যাবে"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = draftPreferWeb,
+                                    onCheckedChange = { draftPreferWeb = it },
+                                    modifier = Modifier.testTag("startup_prefer_web_switch")
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                draftMode = StartupMode.HOME
+                                urlError = false
+                            }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("startup_option_home"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = draftMode == StartupMode.HOME, onClick = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = Lang.t("হোম পেজ খুলুন"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = Lang.t("প্রতিবার চালু হলে নতুন হোম ট্যাব খুলবে"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { draftMode = StartupMode.CUSTOM }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("startup_option_custom"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = draftMode == StartupMode.CUSTOM, onClick = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = Lang.t("নির্দিষ্ট ওয়েবসাইট খুলুন"),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = Lang.t("প্রতিবার আপনার পছন্দের সাইটটি সরাসরি খুলবে"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (draftMode == StartupMode.CUSTOM) {
+                        OutlinedTextField(
+                            value = draftUrl,
+                            onValueChange = {
+                                draftUrl = it
+                                urlError = false
+                            },
+                            singleLine = true,
+                            label = { Text(Lang.t("ওয়েবসাইটের ঠিকানা")) },
+                            placeholder = { Text("https://example.com") },
+                            isError = urlError,
+                            supportingText = if (urlError) {
+                                { Text(Lang.t("সঠিক ওয়েবসাইটের ঠিকানা লিখুন")) }
+                            } else null,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("startup_custom_url_input")
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (draftMode == StartupMode.CUSTOM) {
+                            val normalized = StartupMode.normalizeCustomUrl(draftUrl)
+                            if (normalized == null) {
+                                urlError = true
+                                return@TextButton
+                            }
+                            startupMode = StartupMode.CUSTOM
+                            startupCustomUrl = normalized
+                            startupPreferWeb = draftPreferWeb
+                            prefs.edit()
+                                .putString(StartupMode.PREF_MODE, StartupMode.CUSTOM)
+                                .putString(StartupMode.PREF_CUSTOM_URL, normalized)
+                                .putBoolean(StartupMode.PREF_PREFER_WEB, draftPreferWeb)
+                                .putBoolean("restore", false)
+                                .apply()
+                        } else {
+                            startupMode = draftMode
+                            startupPreferWeb = draftPreferWeb
+                            prefs.edit()
+                                .putString(StartupMode.PREF_MODE, draftMode)
+                                .putBoolean(StartupMode.PREF_PREFER_WEB, draftPreferWeb)
+                                .putBoolean("restore", draftMode == StartupMode.CONTINUE)
+                                .apply()
+                        }
+                        onSettingsChanged()
+                        showStartupDialog = false
+                    },
+                    modifier = Modifier.testTag("startup_save_button")
+                ) {
+                    Text(Lang.t("সংরক্ষণ করুন"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartupDialog = false }) {
+                    Text(Lang.t("বাতিল"))
                 }
             }
         )
