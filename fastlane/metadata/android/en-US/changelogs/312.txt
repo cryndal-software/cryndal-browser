@@ -1,0 +1,19 @@
+3.1.2
+
+- On startup: choose Continue where you left off (with an option to jump to
+  your last website first), Open Home page, or Open a specific page.
+- Browser engine / WebView: pick Cryndal WebView (built-in, with ad blocking,
+  extensions and userscripts) or Chrome Custom Tab (opens pages in Chrome;
+  ad blocking, extensions and userscripts do not run there). The screen shows
+  which Android System WebView your phone uses, and a button opens the
+  Android WebView picker.
+- Tab grid: hold a tab and drag to reorder, swipe a tab right to close it.
+- Tab previews are now saved to storage, so they come back after a restart,
+  with a fallback preview for pages that do not render one.
+- The keyboard no longer pops up when the app starts.
+- The new settings and labels are translated into all 20 interface languages.
+- Fixes some bugs: the last session is saved when the app goes to the
+  background, a tab whose preview is unchanged is no longer redrawn, opening
+  Chrome Custom Tab without Chrome falls back to WebView with a message, and
+  restore picks an open webpage when the last tab was Home.
+- Installs over 3.1.1 and keeps your data.

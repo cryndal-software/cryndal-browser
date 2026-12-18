@@ -28,7 +28,7 @@
 
   <p>
     <a href="https://github.com/cryndal-software/cryndal-browser/releases">
-      <img src="https://img.shields.io/badge/Version-3.1.1-0B57D0?style=flat-square" alt="Version 3.1.1" />
+      <img src="https://img.shields.io/badge/Version-3.1.2-0B57D0?style=flat-square" alt="Version 3.1.2" />
     </a>
     <a href="https://github.com/cryndal-software/cryndal-browser/actions/workflows/build.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/cryndal-software/cryndal-browser/build.yml?branch=main&style=flat-square&label=Build" alt="Build Status" />
@@ -59,7 +59,7 @@
 ---
 
 > [!TIP]
-> **Cryndal Browser v3.1.1 (`versionCode 311`) is here.** Website notifications with a per-site switch, a 20-language interface picked in Settings with right-to-left reading for Urdu and Arabic, and a round of bug fixes. It installs over 3.1.0 and keeps your data.
+> **Cryndal Browser v3.1.2 (`versionCode 312`) is here.** Pick what opens on launch — continue where you left off, the Home page or a specific website — and choose the browser engine: the built-in Cryndal WebView with ad blocking, extensions and userscripts, or Chrome Custom Tab. The tab grid can be reordered by holding a tab, tab previews survive a restart, and a round of bugs is fixed. It installs over 3.1.1 and keeps your data.
 
 ---
 
@@ -80,9 +80,11 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 - **One switch per script**: the Addons screen lists every userscript and built-in addon with its own toggle and a category filter. Nothing runs while JavaScript is off, and each script only gets the page it matches.
 
 ### Browsing & Interface
+- **Startup Page**: choose what opens on launch — **Continue where you left off** (reopen the last tabs and website, with an option to jump straight to the last website), **Open Home page**, or **Open a specific page** with a validated address.
+- **Browser Engine / WebView**: switch between the built-in **Cryndal WebView** (ad blocking, extensions and userscripts all work) and **Chrome Custom Tab** (pages open in Chrome, without those features), see which Android System WebView the phone uses, and open the Android WebView picker from Settings.
 - **Modern Material 3 UI**: Built with Jetpack Compose, supporting Light, Dark, System, and **Material You** dynamic theming (Android 12+), plus forced dark mode for web pages.
 - **Chrome-Style Adaptive Navigation**: Sleek 56dp omnibox top bar and configurable auto-hiding top/bottom bars, orientation lock, text zoom (`85%`–`130%`), and full-screen browsing.
-- **Unlimited Tabs & Session Restore**: Visual tab grid with live page previews, tab filter, close-all, incognito/private tabs, persistent session restore, and instant reopen for closed tabs.
+- **Unlimited Tabs & Session Restore**: Visual tab grid with live page previews that are saved to storage, hold-to-reorder, swipe to close, tab filter, close-all, incognito/private tabs, persistent session restore, and instant reopen for closed tabs.
 - **Custom User-Agent & Data Saver**: Switch between Android Mobile, Desktop Chrome, Tablet, iPhone Safari, or custom User-Agent strings, plus quick toggles for JavaScript and image loading.
 - **20 Languages**: English, Bengali, Vietnamese, Indonesian, Hindi, Urdu, Chinese, Arabic, Spanish, Portuguese, Russian, French, Turkish, Japanese, Korean, German, Thai, Malay, Filipino and Italian, with right-to-left layout for Urdu and Arabic, plus one-tap page translation.
 - **Customizable 3-Page Menu**: Reorder or toggle menu actions to fit your daily workflow.
