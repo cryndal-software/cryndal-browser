@@ -683,5 +683,15 @@
   "ব্লক করুন": "Bloquear",
   "এই সাইটের নোটিফিকেশন চালু হয়েছে": "Notificações ativadas para este site",
   "এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে": "Notificações bloqueadas para este site",
-  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Permissão de notificação não concedida"
+  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Permissão de notificação não concedida",
+  "ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন": "Segure para reordenar · Deslize para a direita para fechar",
+  "Chrome Custom Tab পাওয়া যায়নি — বিল্ট-ইন WebView ব্যবহার হচ্ছে": "Chrome Custom Tab indisponível — usando WebView integrado",
+  "ব্রাউজার ইঞ্জিন / WebView": "Motor do navegador / WebView",
+  "বিল্ট-ইন (অ্যাডব্লক, এক্সটেনশন ও ইউজারস্ক্রিপ্ট সাপোর্ট করে)": "Integrado (suporta AdBlock, extensões e userscripts)",
+  "Chrome দিয়ে পেজ খুলবে (অ্যাডব্লক ও এক্সটেনশন কাজ করবে না)": "Abre páginas no Chrome (AdBlock e extensões não funcionam)",
+  "ডিভাইসে Chrome পাওয়া যায়নি — না থাকলে WebView ব্যবহার হবে": "Chrome não encontrado — usando WebView",
+  "সিস্টেম WebView": "WebView do sistema",
+  "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Para trocar o WebView do sistema, escolha em Opções do desenvolvedor",
+  "আগে ফোনের Developer Options চালু করুন": "Ative primeiro as Opções do desenvolvedor nas configurações",
+  "সিস্টেম WebView পরিবর্তন করুন": "Alterar WebView do sistema"
 }

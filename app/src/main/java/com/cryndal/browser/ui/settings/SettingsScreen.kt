@@ -96,6 +96,7 @@ import com.cryndal.browser.core.Langs
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.RefreshRate
 import com.cryndal.browser.core.Trace
+import com.cryndal.browser.core.WebEngine
 import com.cryndal.browser.extensions.ExtensionsEngine
 import com.cryndal.browser.media.DownloadApps
 import com.cryndal.browser.media.Downloader
@@ -162,6 +163,9 @@ fun SettingsScreen(
     var pullToRefresh by remember { mutableStateOf(prefs.getBoolean("pull_refresh", true)) }
     var videoPlayerEnabled by remember { mutableStateOf(prefs.getBoolean("video_player", true)) }
     var webNotifications by remember { mutableStateOf(prefs.getBoolean("web_notifications", true)) }
+    var browserEngine by remember { mutableStateOf(WebEngine.currentMode(prefs)) }
+    var webViewProvider by remember { mutableStateOf("Android WebView") }
+    var chromeInstalled by remember { mutableStateOf(false) }
     var autoUpdateCheck by remember { mutableStateOf(prefs.getBoolean("auto_update_check", true)) }
     var isDefaultBrowser by remember { mutableStateOf(false) }
     var credCount by remember { mutableIntStateOf(0) }
@@ -179,9 +183,14 @@ fun SettingsScreen(
                 RefreshRate.max(activity)
             )
         }
+        val (provider, hasChrome) = withContext(Dispatchers.IO) {
+            WebEngine.currentProviderLabel(context) to WebEngine.isChromeInstalled(context)
+        }
         isDefaultBrowser = def
         credCount = cnt
         maxHz = hz
+        webViewProvider = provider
+        chromeInstalled = hasChrome
     }
 
     var showThemeDialog by remember { mutableStateOf(false) }
@@ -191,6 +200,7 @@ fun SettingsScreen(
     var showLangDialog by remember { mutableStateOf(false) }
     var showTransLangDialog by remember { mutableStateOf(false) }
     var showDlMgrDialog by remember { mutableStateOf(false) }
+    var showEngineDialog by remember { mutableStateOf(false) }
     var confirmClearKey by remember { mutableStateOf<String?>(null) }
     var diagDialogText by remember { mutableStateOf<String?>(null) }
     var pendingUpdatePrompt by remember { mutableStateOf<UpdatePromptData?>(null) }
@@ -643,6 +653,16 @@ fun SettingsScreen(
                             trailingChevron = true,
                             onClick = onOpenExtensions
                         )
+                        SectionDivider()
+                        SettingsRow(
+                            iconRes = R.drawable.ic_public,
+                            title = Lang.t("ব্রাউজার ইঞ্জিন / WebView"),
+                            subtitle = (if (browserEngine == WebEngine.ENGINE_CUSTOM_TAB) "Chrome Custom Tab" else "Cryndal WebView") +
+                                " · $webViewProvider",
+                            tag = "settings_browser_engine_row",
+                            trailingChevron = true,
+                            onClick = { showEngineDialog = true }
+                        )
                     }
                 }
 
@@ -988,6 +1008,136 @@ fun SettingsScreen(
                 onSettingsChanged()
             },
             onDismiss = { showSearchDialog = false }
+        )
+    }
+
+    if (showEngineDialog) {
+        AlertDialog(
+            onDismissRequest = { showEngineDialog = false },
+            title = { Text(Lang.t("ব্রাউজার ইঞ্জিন / WebView")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                browserEngine = WebEngine.ENGINE_WEBVIEW
+                                prefs.edit().putString(WebEngine.PREF_KEY, WebEngine.ENGINE_WEBVIEW).apply()
+                                onSettingsChanged()
+                                showEngineDialog = false
+                            }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("engine_option_webview"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = browserEngine == WebEngine.ENGINE_WEBVIEW, onClick = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Cryndal WebView",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = Lang.t("বিল্ট-ইন (অ্যাডব্লক, এক্সটেনশন ও ইউজারস্ক্রিপ্ট সাপোর্ট করে)"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                browserEngine = WebEngine.ENGINE_CUSTOM_TAB
+                                prefs.edit().putString(WebEngine.PREF_KEY, WebEngine.ENGINE_CUSTOM_TAB).apply()
+                                onSettingsChanged()
+                                showEngineDialog = false
+                            }
+                            .padding(vertical = 8.dp, horizontal = 4.dp)
+                            .testTag("engine_option_custom_tab"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = browserEngine == WebEngine.ENGINE_CUSTOM_TAB, onClick = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Chrome Custom Tab",
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = if (chromeInstalled) {
+                                    Lang.t("Chrome দিয়ে পেজ খুলবে (অ্যাডব্লক ও এক্সটেনশন কাজ করবে না)")
+                                } else {
+                                    Lang.t("ডিভাইসে Chrome পাওয়া যায়নি — না থাকলে WebView ব্যবহার হবে")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text(
+                        text = "${Lang.t("সিস্টেম WebView")}: $webViewProvider",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = Lang.t("সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        onClick = {
+                            val opened = WebEngine.openSystemWebViewSettings(context)
+                            if (!opened) {
+                                Toast.makeText(
+                                    context,
+                                    Lang.t("আগে ফোনের Developer Options চালু করুন"),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_system_webview_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_open_in_new),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = Lang.t("সিস্টেম WebView পরিবর্তন করুন"),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showEngineDialog = false }) {
+                    Text(Lang.t("বন্ধ করুন"))
+                }
+            }
         )
     }
 

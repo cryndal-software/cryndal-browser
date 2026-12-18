@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Copyright © 2026 Cryndal Software
+  Copyright (c) 2026 Cryndal Software
 
   This Source Code Form is subject to the terms of the Mozilla Public
   License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -27,6 +27,8 @@
         <package android:name="idm.internet.download.manager.plus" />
         <package android:name="idm.internet.download.manager.adm.lite" />
         <package android:name="com.downloadmanager.android" />
+        <package android:name="com.android.chrome" />
+        <package android:name="com.google.android.webview" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" android:mimeType="*/*" />

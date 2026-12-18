@@ -760,7 +760,17 @@ object Lang {
         "ব্লক করুন" to "Block",
         "এই সাইটের নোটিফিকেশন চালু হয়েছে" to "Notifications enabled for this site",
         "এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে" to "Notifications blocked for this site",
-        "নোটিফিকেশনের অনুমতি দেওয়া হয়নি" to "Notification permission not granted"
+        "নোটিফিকেশনের অনুমতি দেওয়া হয়নি" to "Notification permission not granted",
+        "ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন" to "Hold to reorder · Swipe right to close",
+        "Chrome Custom Tab পাওয়া যায়নি — বিল্ট-ইন WebView ব্যবহার হচ্ছে" to "Chrome Custom Tab unavailable — using built-in WebView",
+        "ব্রাউজার ইঞ্জিন / WebView" to "Browser engine / WebView",
+        "বিল্ট-ইন (অ্যাডব্লক, এক্সটেনশন ও ইউজারস্ক্রিপ্ট সাপোর্ট করে)" to "Built-in (supports AdBlock, extensions & userscripts)",
+        "Chrome দিয়ে পেজ খুলবে (অ্যাডব্লক ও এক্সটেনশন কাজ করবে না)" to "Opens pages in Chrome (AdBlock & extensions won't run)",
+        "ডিভাইসে Chrome পাওয়া যায়নি — না থাকলে WebView ব্যবহার হবে" to "Chrome not found — falls back to WebView",
+        "সিস্টেম WebView" to "System WebView",
+        "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়" to "To switch system WebView, pick it in Android Developer Options",
+        "আগে ফোনের Developer Options চালু করুন" to "Please enable Developer Options in phone settings first",
+        "সিস্টেম WebView পরিবর্তন করুন" to "Change system WebView"
     )
 
     fun init(context: Context, p: SharedPreferences?) {

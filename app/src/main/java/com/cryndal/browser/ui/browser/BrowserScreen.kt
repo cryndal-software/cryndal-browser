@@ -1383,6 +1383,7 @@ fun BrowserScreen(
             canReopenClosedTab = closedTabs.isNotEmpty(),
             onSelectTab = viewModel::selectTab,
             onCloseTab = viewModel::closeTab,
+            onMoveTab = viewModel::moveTab,
             onNewTab = { incognito -> viewModel.openTab(null, incognito) },
             onReopenClosedTab = viewModel::reopenLastClosedTab,
             onCloseAll = viewModel::closeAllTabs,

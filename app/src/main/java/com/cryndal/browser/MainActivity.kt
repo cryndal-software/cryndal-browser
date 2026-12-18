@@ -300,8 +300,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
-        viewModel.pauseWebViews()
         viewModel.saveSession()
+        viewModel.pauseWebViews()
         super.onPause()
     }
 

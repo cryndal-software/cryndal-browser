@@ -683,5 +683,15 @@
   "ব্লক করুন": "I-block",
   "এই সাইটের নোটিফিকেশন চালু হয়েছে": "Na-enable ang mga notification para sa site na ito",
   "এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে": "Na-block ang mga notification para sa site na ito",
-  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Hindi ibinigay ang pahintulot sa notification"
+  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Hindi ibinigay ang pahintulot sa notification",
+  "ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন": "Pindutin nang matagal para ayusin · I-swipe pakanan para isara",
+  "Chrome Custom Tab পাওয়া যায়নি — বিল্ট-ইন WebView ব্যবহার হচ্ছে": "Hindi available ang Chrome Custom Tab — gumagamit ng built-in WebView",
+  "ব্রাউজার ইঞ্জিন / WebView": "Engine ng browser / WebView",
+  "বিল্ট-ইন (অ্যাডব্লক, এক্সটেনশন ও ইউজারস্ক্রিপ্ট সাপোর্ট করে)": "Built-in (sumusuporta sa AdBlock, extension at userscript)",
+  "Chrome দিয়ে পেজ খুলবে (অ্যাডব্লক ও এক্সটেনশন কাজ করবে না)": "Nagbubukas sa Chrome (hindi gagana ang AdBlock at extension)",
+  "ডিভাইসে Chrome পাওয়া যায়নি — না থাকলে WebView ব্যবহার হবে": "Hindi makita ang Chrome — WebView ang gagamitin",
+  "সিস্টেম WebView": "System WebView",
+  "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Para palitan ang system WebView, piliin ito sa Developer Options",
+  "আগে ফোনের Developer Options চালু করুন": "I-enable muna ang Developer Options sa settings ng phone",
+  "সিস্টেম WebView পরিবর্তন করুন": "Palitan ang system WebView"
 }

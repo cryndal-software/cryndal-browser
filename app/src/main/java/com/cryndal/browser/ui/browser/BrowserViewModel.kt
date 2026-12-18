@@ -96,6 +96,7 @@ import com.cryndal.browser.core.Favicon
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.core.WebEngine
 import com.cryndal.browser.extensions.ExtensionsEngine
 import com.cryndal.browser.extensions.PendingScriptInstall
 import com.cryndal.browser.extensions.RunAtPhase
@@ -1704,6 +1705,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         showBars()
         refreshNetworkLogs()
         publishTabs()
+        saveSession()
     }
 
     fun selectTab(id: String) {
@@ -1778,6 +1780,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 clearIncognitoFootprint()
             }
         }
+        if (!wasIncognito) {
+            deleteThumbFileAsync(id)
+        }
         tabNetworkLogs.remove(id)
         if (holders.isEmpty()) {
             openTab(null, false)
@@ -1789,6 +1794,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         refreshNetworkLogs()
         publishTabs()
+        saveSession()
+    }
+
+    fun moveTab(fromId: String, toId: String) {
+        if (fromId == toId) return
+        val fromIdx = holders.indexOfFirst { it.id == fromId }
+        val toIdx = holders.indexOfFirst { it.id == toId }
+        if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return
+        val moved = holders.removeAt(fromIdx)
+        holders.add(toIdx, moved)
+        publishTabs()
+        saveSession()
     }
 
     fun dismissUndoClosedBanner() {
@@ -1816,6 +1833,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val hadIncognito = holders.any { it.isIncognito }
         holders.forEach { destroyWebView(it.webView, it.isIncognito) }
         holders.clear()
+        clearAllThumbFilesAsync()
         if (hadIncognito) clearIncognitoFootprint()
         openTab(null, false)
     }
@@ -1931,6 +1949,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         mainHandler.removeCallbacks(timeoutGuard)
                         if (result == PixelCopy.SUCCESS) {
                             h.thumb = bm
+                            h.lastThumbUrl = h.url
+                            if (!h.isIncognito) {
+                                persistThumbAsync(h.id, bm)
+                            }
                             publishTabs()
                         } else {
                             bm.recycle()
@@ -1957,17 +1979,143 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun drawFallbackThumb(w: WebView, h: TabHolder, bw: Int, bh: Int, scale: Float) {
+    private fun drawFallbackThumb(
+        w: WebView,
+        h: TabHolder,
+        bw: Int,
+        bh: Int,
+        scale: Float,
+        force: Boolean = false
+    ) {
         if (!w.isAttachedToWindow || w.width <= 0 || w.height <= 0) return
+        if (!force && h.thumb != null && h.lastThumbUrl == h.url) return
         try {
             val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.RGB_565)
             val c = Canvas(bm)
             c.scale(scale, scale)
             w.draw(c)
             h.thumb = bm
+            h.lastThumbUrl = h.url
+            if (!h.isIncognito) {
+                persistThumbAsync(h.id, bm)
+            }
             publishTabs()
         } catch (_: Throwable) {
         }
+    }
+
+    private fun tabThumbsDir(): File = File(appCtx.filesDir, "tab_thumbs")
+
+    private fun thumbFile(tabId: String): File {
+        val safe = tabId.replace(Regex("[^a-zA-Z0-9_-]"), "").ifEmpty { "tab" }
+        return File(tabThumbsDir(), "$safe.jpg")
+    }
+
+    private fun persistThumbAsync(tabId: String, bitmap: Bitmap) {
+        if (bitmap.isRecycled) return
+        val copy = try {
+            bitmap.copy(Bitmap.Config.RGB_565, false)
+        } catch (_: Throwable) {
+            null
+        } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val dir = tabThumbsDir()
+                if (!dir.exists()) dir.mkdirs()
+                val target = thumbFile(tabId)
+                val tmp = File(dir, "${target.name}.tmp")
+                FileOutputStream(tmp).use { out ->
+                    copy.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                    out.flush()
+                }
+                if (target.exists()) target.delete()
+                tmp.renameTo(target)
+            } catch (_: Throwable) {
+            } finally {
+                try {
+                    if (!copy.isRecycled) copy.recycle()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    private fun loadSavedThumbsAsync(validIds: List<String>) {
+        if (validIds.isEmpty()) return
+        val validSet = validIds.map { it.replace(Regex("[^a-zA-Z0-9_-]"), "") }.toSet()
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val dir = tabThumbsDir()
+                if (!dir.exists()) return@withContext emptyMap<String, Bitmap>()
+                // Prune orphan files belonging to closed tabs
+                dir.listFiles()?.forEach { file ->
+                    val base = file.name.removeSuffix(".jpg").removeSuffix(".tmp")
+                    if (!file.name.endsWith(".jpg") || base !in validSet) {
+                        try {
+                            file.delete()
+                        } catch (_: Throwable) {
+                        }
+                    }
+                }
+                val map = HashMap<String, Bitmap>(validIds.size)
+                for (id in validIds) {
+                    val f = thumbFile(id)
+                    if (!f.exists() || f.length() == 0L) continue
+                    try {
+                        val bm = BitmapFactory.decodeFile(f.absolutePath)
+                        if (bm != null) map[id] = bm
+                    } catch (_: Throwable) {
+                    }
+                }
+                map
+            }
+            if (loaded.isEmpty()) return@launch
+            var updated = false
+            for (h in holders) {
+                if (h.isIncognito || h.thumb != null) continue
+                val bm = loaded[h.id] ?: continue
+                h.thumb = bm
+                h.lastThumbUrl = h.url
+                updated = true
+            }
+            if (updated) publishTabs()
+        }
+    }
+
+    private fun deleteThumbFileAsync(tabId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val f = thumbFile(tabId)
+                if (f.exists()) f.delete()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun clearAllThumbFilesAsync() {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val dir = tabThumbsDir()
+                if (dir.exists()) {
+                    dir.listFiles()?.forEach { it.delete() }
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun tryOpenInCustomTab(url: String): Boolean {
+        if (!isRealPage(url)) return false
+        val toolbarColor = try {
+            android.graphics.Color.parseColor("#${themeHex.surfaceHex}")
+        } catch (_: Throwable) {
+            null
+        }
+        val launched = WebEngine.openCustomTab(appCtx, url, toolbarColor)
+        if (!launched) {
+            _toastEvents.tryEmit(Lang.t("Chrome Custom Tab পাওয়া যায়নি — বিল্ট-ইন WebView ব্যবহার হচ্ছে"))
+        }
+        return launched
     }
 
     // ---- Navigation ----
@@ -1976,7 +2124,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val input = rawInput.trim()
         if (input.isEmpty()) return
         val url = toUrlOrSearch(input)
-        val wv = activeWebView() ?: return
+        val active = activeHolder()
+        if (active != null && !active.isIncognito && isRealPage(url) &&
+            WebEngine.isCustomTabMode(prefs)
+        ) {
+            _isUrlFocused.value = false
+            _suggestions.value = emptyList()
+            if (tryOpenInCustomTab(url)) return
+        }
+        val wv = active?.webView ?: activeWebView() ?: return
         _isUrlFocused.value = false
         _suggestions.value = emptyList()
         _addressText.value = if (isHomeUrl(url)) "" else url
@@ -2458,6 +2614,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun saveSession() {
         if (skipNextSessionSaveOnPause) return
         try {
+            val active = activeHolder()
+            val activeWv = active?.webView
+            if (active != null && !active.isIncognito && activeWv != null &&
+                _overlay.value == BrowserOverlay.NONE &&
+                activeWv.isAttachedToWindow && activeWv.windowVisibility == View.VISIBLE &&
+                activeWv.width > 0 && activeWv.height > 0 &&
+                (active.thumb == null || (active.lastThumbUrl != active.url && !active.isLoading))
+            ) {
+                val scale = 320f / activeWv.width.toFloat()
+                drawFallbackThumb(
+                    activeWv,
+                    active,
+                    320,
+                    (activeWv.height * scale).toInt().coerceIn(120, 640),
+                    scale,
+                    force = active.thumb == null
+                )
+            }
             val arr = JSONArray()
             var activeUrlIdx = 0
             var curIdx = 0
@@ -2465,9 +2639,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (h.isIncognito) continue
                 val u = if (isHomeUrl(h.url)) "home" else h.url
                 arr.put(JSONObject().apply {
+                    put("id", h.id)
                     put("u", u)
                     put("t", h.title)
                 })
+                val curThumb = h.thumb
+                if (curThumb != null && !curThumb.isRecycled && !thumbFile(h.id).exists()) {
+                    persistThumbAsync(h.id, curThumb)
+                }
                 if (h.id == _activeTabId.value) activeUrlIdx = curIdx
                 curIdx++
             }
@@ -2489,15 +2668,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (!raw.isNullOrEmpty()) {
                 val arr = JSONArray(raw)
                 val activeIdx = prefs.getInt("session_active", 0)
+                val usedIds = HashSet<String>()
                 if (arr.length() > 0) {
                     for (i in 0 until minOf(arr.length(), MAX_TABS)) {
                         val o = arr.optJSONObject(i) ?: continue
                         val u = o.optString("u", "home")
                         val t = o.optString("t", "")
+                        val savedId = o.optString("id", "").takeIf { it.isNotBlank() && it !in usedIds }
+                        val tabId = savedId ?: UUID.randomUUID().toString()
+                        usedIds.add(tabId)
                         val resolved = if (u == "home" || isHomeUrl(u)) homeUrl() else u
                         holders.add(
                             TabHolder(
-                                id = UUID.randomUUID().toString(),
+                                id = tabId,
                                 url = resolved,
                                 title = t.ifBlank { Lang.t("হোম") }
                             )
@@ -2507,6 +2690,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         val safeIdx = activeIdx.coerceIn(0, holders.lastIndex)
                         _activeTabId.value = holders[safeIdx].id
                         publishTabs()
+                        loadSavedThumbsAsync(holders.map { it.id })
                         return
                     }
                 }
@@ -2522,9 +2706,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (target == BrowserOverlay.TABS && _overlay.value == BrowserOverlay.NONE) {
             val h = activeHolder()
             val w = h?.webView
-            if (h != null && w != null && w.width > 0 && w.height > 0) {
+            if (h != null && w != null && w.width > 0 && w.height > 0 &&
+                (h.thumb == null || (h.lastThumbUrl != h.url && !h.isLoading))
+            ) {
                 val scale = 320f / w.width.toFloat()
-                drawFallbackThumb(w, h, 320, (w.height * scale).toInt().coerceIn(120, 640), scale)
+                drawFallbackThumb(
+                    w,
+                    h,
+                    320,
+                    (w.height * scale).toInt().coerceIn(120, 640),
+                    scale,
+                    force = h.thumb == null
+                )
             }
             _overlay.value = BrowserOverlay.TABS
             return

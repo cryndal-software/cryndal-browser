@@ -22,14 +22,19 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -97,16 +102,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -118,6 +130,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.cryndal.browser.R
 import com.cryndal.browser.ai.AiAttachment
 import com.cryndal.browser.ai.AiChatSession
@@ -147,6 +160,7 @@ fun TabSwitcherOverlay(
     canReopenClosedTab: Boolean,
     onSelectTab: (String) -> Unit,
     onCloseTab: (String) -> Unit,
+    onMoveTab: (String, String) -> Unit,
     onNewTab: (Boolean) -> Unit,
     onReopenClosedTab: () -> Unit,
     onCloseAll: () -> Unit,
@@ -161,12 +175,30 @@ fun TabSwitcherOverlay(
         }
     }
     val gridState = rememberLazyGridState()
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    var draggedTabId by remember { mutableStateOf<String?>(null) }
+    var dragStartCenter by remember { mutableStateOf(Offset.Zero) }
+    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+    val latestOnMoveTab by rememberUpdatedState(onMoveTab)
+    val latestDraggedId by rememberUpdatedState(draggedTabId)
+
+    LaunchedEffect(tabs) {
+        val cur = draggedTabId
+        if (cur != null && tabs.none { it.id == cur }) {
+            draggedTabId = null
+            dragOffset = Offset.Zero
+        }
+    }
     LaunchedEffect(activeTabId) {
         val idx = visibleTabs.indexOfFirst { it.id == activeTabId }
         if (idx >= 0) {
             gridState.scrollToItem(idx)
         }
     }
+
+    val reorderEnabled = filter.isBlank() && visibleTabs.size > 1
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -222,6 +254,16 @@ fun TabSwitcherOverlay(
                 }
             }
 
+            if (tabs.size > 1) {
+                Text(
+                    text = Lang.t("ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
             if (tabs.size > 4) {
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(
@@ -254,90 +296,269 @@ fun TabSwitcherOverlay(
             ) {
                 items(visibleTabs, key = { it.id }) { tab ->
                     val selected = tab.id == activeTabId
+                    val isDragged = draggedTabId == tab.id
+                    val cardScale by animateFloatAsState(
+                        targetValue = if (isDragged) 1.05f else 1f,
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "tabCardScale"
+                    )
+                    val swipeAnim = remember(tab.id) { Animatable(0f) }
+                    var cardWidthPx by remember(tab.id) { mutableFloatStateOf(0f) }
+                    var thresholdCrossed by remember(tab.id) { mutableStateOf(false) }
+
+                    val currentItemInfo = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == tab.id }
+                    val dragTranslation = if (isDragged && currentItemInfo != null) {
+                        val currentCenter = Offset(
+                            currentItemInfo.offset.x + currentItemInfo.size.width / 2f,
+                            currentItemInfo.offset.y + currentItemInfo.size.height / 2f
+                        )
+                        val pointerCenter = dragStartCenter + dragOffset
+                        pointerCenter - currentCenter
+                    } else {
+                        Offset.Zero
+                    }
+
                     val border = when {
+                        isDragged -> BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
                         selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
                         tab.isIncognito -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
                         else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     }
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(0.95f)
-                            .testTag("tab_card_${tab.id}")
-                            .clickable { onSelectTab(tab.id) },
-                        shape = RoundedCornerShape(18.dp),
-                        border = border,
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (tab.isIncognito) {
-                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            }
-                        )
-                    ) {
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 10.dp, end = 4.dp, top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (tab.isIncognito) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_privacy_tip),
-                                        contentDescription = stringResource(R.string.cd_private_badge),
-                                        tint = MaterialTheme.colorScheme.secondary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(4.dp))
+
+                    val swipeProgress = if (cardWidthPx > 0f) {
+                        (swipeAnim.value / (cardWidthPx * 0.35f)).coerceIn(0f, 1f)
+                    } else 0f
+
+                    val itemContainerModifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(0.95f)
+                        .zIndex(if (isDragged) 10f else 0f)
+                        .let { base -> if (isDragged) base else base.animateItem() }
+                        .onSizeChanged { cardWidthPx = it.width.toFloat() }
+                        .pointerInput(tab.id, reorderEnabled) {
+                            if (!reorderEnabled) return@pointerInput
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    val info = gridState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == tab.id }
+                                    if (info != null) {
+                                        draggedTabId = tab.id
+                                        dragStartCenter = Offset(
+                                            info.offset.x + info.size.width / 2f,
+                                            info.offset.y + info.size.height / 2f
+                                        )
+                                        dragOffset = Offset.Zero
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                },
+                                onDrag = { change, dragAmount ->
+                                    if (latestDraggedId != tab.id) return@detectDragGesturesAfterLongPress
+                                    change.consume()
+                                    dragOffset += dragAmount
+                                    val pointerCenter = dragStartCenter + dragOffset
+                                    val hovered = gridState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                        pointerCenter.x >= item.offset.x &&
+                                            pointerCenter.x <= item.offset.x + item.size.width &&
+                                            pointerCenter.y >= item.offset.y &&
+                                            pointerCenter.y <= item.offset.y + item.size.height
+                                    }
+                                    val targetId = hovered?.key as? String
+                                    if (targetId != null && targetId != tab.id) {
+                                        latestOnMoveTab(tab.id, targetId)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                },
+                                onDragEnd = {
+                                    draggedTabId = null
+                                    dragOffset = Offset.Zero
+                                },
+                                onDragCancel = {
+                                    draggedTabId = null
+                                    dragOffset = Offset.Zero
                                 }
-                                Text(
-                                    text = tab.title.ifBlank { Lang.t("নতুন ট্যাব") },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(
-                                    onClick = { onCloseTab(tab.id) },
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .testTag("close_tab_${tab.id}")
+                            )
+                        }
+                        .pointerInput(tab.id) {
+                            var totalDrag = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = {
+                                    totalDrag = swipeAnim.value
+                                    thresholdCrossed = false
+                                },
+                                onHorizontalDrag = { change, dragAmount ->
+                                    if (latestDraggedId != null) return@detectHorizontalDragGestures
+                                    val next = (totalDrag + dragAmount).coerceAtLeast(0f)
+                                    if (next > 0f || totalDrag > 0f) {
+                                        change.consume()
+                                        totalDrag = next
+                                        scope.launch { swipeAnim.snapTo(next) }
+                                        val threshold = (cardWidthPx * 0.35f).coerceAtLeast(72f)
+                                        val over = next >= threshold
+                                        if (over && !thresholdCrossed) {
+                                            thresholdCrossed = true
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        } else if (!over && thresholdCrossed) {
+                                            thresholdCrossed = false
+                                        }
+                                    }
+                                },
+                                onDragEnd = {
+                                    if (latestDraggedId != null) return@detectHorizontalDragGestures
+                                    val threshold = (cardWidthPx * 0.35f).coerceAtLeast(72f)
+                                    if (swipeAnim.value >= threshold) {
+                                        val exitX = (cardWidthPx * 1.25f).coerceAtLeast(360f)
+                                        scope.launch {
+                                            swipeAnim.animateTo(
+                                                targetValue = exitX,
+                                                animationSpec = tween(durationMillis = 180)
+                                            )
+                                            onCloseTab(tab.id)
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            swipeAnim.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                            )
+                                        }
+                                    }
+                                },
+                                onDragCancel = {
+                                    scope.launch {
+                                        swipeAnim.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                                        )
+                                    }
+                                }
+                            )
+                        }
+
+                    Box(
+                        modifier = itemContainerModifier
+                    ) {
+                        if (swipeAnim.value > 2f && !isDragged) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        MaterialTheme.colorScheme.errorContainer.copy(
+                                            alpha = 0.35f + 0.65f * swipeProgress
+                                        )
+                                    )
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.alpha(0.35f + 0.65f * swipeProgress)
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_close),
-                                        contentDescription = stringResource(R.string.cd_close),
-                                        modifier = Modifier.size(18.dp)
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                    Text(
+                                        text = Lang.t("বন্ধ করুন"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }
                             }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                val thumb = tab.thumb
-                                if (thumb != null && !thumb.isRecycled) {
-                                    Image(
-                                        bitmap = thumb.asImageBitmap(),
-                                        contentDescription = null,
-                                        alignment = Alignment.TopCenter,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
+                        }
+
+                        Card(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    translationX = if (isDragged) dragTranslation.x else swipeAnim.value
+                                    translationY = if (isDragged) dragTranslation.y else 0f
+                                    scaleX = cardScale
+                                    scaleY = cardScale
+                                    shape = RoundedCornerShape(18.dp)
+                                    shadowElevation = if (isDragged) 16.dp.toPx() else 0f
+                                    alpha = if (!isDragged && cardWidthPx > 0f && swipeAnim.value > 0f) {
+                                        (1f - (swipeAnim.value / (cardWidthPx * 1.1f)) * 0.55f)
+                                            .coerceIn(0.35f, 1f)
+                                    } else 1f
+                                }
+                                .testTag("tab_card_${tab.id}")
+                                .clickable(enabled = !isDragged) { onSelectTab(tab.id) },
+                            shape = RoundedCornerShape(18.dp),
+                            border = border,
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (tab.isIncognito) {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
                                 } else {
+                                    MaterialTheme.colorScheme.surfaceContainerLow
+                                }
+                            )
+                        ) {
+                            Column(modifier = Modifier.fillMaxSize()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 10.dp, end = 0.dp, top = 0.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (tab.isIncognito) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_privacy_tip),
+                                            contentDescription = stringResource(R.string.cd_private_badge),
+                                            tint = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
                                     Text(
-                                        text = if (tab.url.startsWith("file://")) Lang.t("হোম") else tab.url.take(36),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 2,
+                                        text = tab.title.ifBlank { Lang.t("নতুন ট্যাব") },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.padding(10.dp)
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    IconButton(
+                                        onClick = { onCloseTab(tab.id) },
+                                        modifier = Modifier.testTag("close_tab_${tab.id}")
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_close),
+                                            contentDescription = stringResource(R.string.cd_close),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    val thumb = tab.thumb
+                                    if (thumb != null && !thumb.isRecycled) {
+                                        Image(
+                                            bitmap = thumb.asImageBitmap(),
+                                            contentDescription = null,
+                                            alignment = Alignment.TopCenter,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    } else {
+                                        Text(
+                                            text = if (tab.url.startsWith("file://")) Lang.t("হোম") else tab.url.take(36),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

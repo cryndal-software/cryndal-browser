@@ -683,5 +683,15 @@
   "ব্লক করুন": "Blokir",
   "এই সাইটের নোটিফিকেশন চালু হয়েছে": "Notifikasi diaktifkan untuk situs ini",
   "এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে": "Notifikasi diblokir untuk situs ini",
-  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Izin notifikasi tidak diberikan"
+  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Izin notifikasi tidak diberikan",
+  "ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন": "Tahan untuk mengatur · Geser ke kanan untuk menutup",
+  "Chrome Custom Tab পাওয়া যায়নি — বিল্ট-ইন WebView ব্যবহার হচ্ছে": "Chrome Custom Tab tidak tersedia — menggunakan WebView bawaan",
+  "ব্রাউজার ইঞ্জিন / WebView": "Mesin peramban / WebView",
+  "বিল্ট-ইন (অ্যাডব্লক, এক্সটেনশন ও ইউজারস্ক্রিপ্ট সাপোর্ট করে)": "Bawaan (mendukung AdBlock, ekstensi & userscript)",
+  "Chrome দিয়ে পেজ খুলবে (অ্যাডব্লক ও এক্সটেনশন কাজ করবে না)": "Buka halaman di Chrome (AdBlock & ekstensi tidak aktif)",
+  "ডিভাইসে Chrome পাওয়া যায়নি — না থাকলে WebView ব্যবহার হবে": "Chrome tidak ditemukan — kembali ke WebView",
+  "সিস্টেম WebView": "WebView Sistem",
+  "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Untuk mengganti WebView sistem, pilih di Opsi Developer Android",
+  "আগে ফোনের Developer Options চালু করুন": "Aktifkan Opsi Developer di pengaturan ponsel terlebih dahulu",
+  "সিস্টেম WebView পরিবর্তন করুন": "Ubah WebView Sistem"
 }

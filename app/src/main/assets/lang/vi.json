@@ -683,5 +683,15 @@
   "ব্লক করুন": "Chặn",
   "এই সাইটের নোটিফিকেশন চালু হয়েছে": "Đã bật thông báo cho trang web này",
   "এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে": "Đã chặn thông báo cho trang web này",
-  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Chưa cấp quyền thông báo"
+  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Chưa cấp quyền thông báo",
+  "ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন": "Giữ để sắp xếp · Vuốt sang phải để đóng",
+  "Chrome Custom Tab পাওয়া যায়নি — বিল্ট-ইন WebView ব্যবহার হচ্ছে": "Không có Chrome Custom Tab — đang dùng WebView tích hợp",
+  "ব্রাউজার ইঞ্জিন / WebView": "Công cụ trình duyệt / WebView",
+  "বিল্ট-ইন (অ্যাডব্লক, এক্সটেনশন ও ইউজারস্ক্রিপ্ট সাপোর্ট করে)": "Tích hợp (hỗ trợ AdBlock, tiện ích & userscript)",
+  "Chrome দিয়ে পেজ খুলবে (অ্যাডব্লক ও এক্সটেনশন কাজ করবে না)": "Mở trang bằng Chrome (AdBlock & tiện ích không chạy)",
+  "ডিভাইসে Chrome পাওয়া যায়নি — না থাকলে WebView ব্যবহার হবে": "Không tìm thấy Chrome — dùng WebView thay thế",
+  "সিস্টেম WebView": "WebView hệ thống",
+  "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Để đổi WebView hệ thống, hãy chọn trong Tùy chọn nhà phát triển Android",
+  "আগে ফোনের Developer Options চালু করুন": "Vui lòng bật Tùy chọn nhà phát triển trong cài đặt điện thoại trước",
+  "সিস্টেম WebView পরিবর্তন করুন": "Đổi WebView hệ thống"
 }

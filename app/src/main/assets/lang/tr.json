@@ -683,5 +683,15 @@
   "ব্লক করুন": "Engelle",
   "এই সাইটের নোটিফিকেশন চালু হয়েছে": "Bu site için bildirimler açıldı",
   "এই সাইটের নোটিফিকেশন বন্ধ করা হয়েছে": "Bu site için bildirimler engellendi",
-  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Bildirim izni verilmedi"
+  "নোটিফিকেশনের অনুমতি দেওয়া হয়নি": "Bildirim izni verilmedi",
+  "ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন": "Sıralamak için basılı tut · Kapatmak için sağa kaydır",
+  "Chrome Custom Tab পাওয়া যায়নি — বিল্ট-ইন WebView ব্যবহার হচ্ছে": "Chrome Custom Tab kullanılamıyor — yerleşik WebView kullanılıyor",
+  "ব্রাউজার ইঞ্জিন / WebView": "Tarayıcı motoru / WebView",
+  "বিল্ট-ইন (অ্যাডব্লক, এক্সটেনশন ও ইউজারস্ক্রিপ্ট সাপোর্ট করে)": "Yerleşik (AdBlock, uzantılar ve kullanıcı betikleri)",
+  "Chrome দিয়ে পেজ খুলবে (অ্যাডব্লক ও এক্সটেনশন কাজ করবে না)": "Sayfaları Chrome'da açar (AdBlock ve uzantılar çalışmaz)",
+  "ডিভাইসে Chrome পাওয়া যায়নি — না থাকলে WebView ব্যবহার হবে": "Chrome bulunamadı — WebView kullanılacak",
+  "সিস্টেম WebView": "Sistem WebView",
+  "সিস্টেম WebView পরিবর্তন করতে Android Developer Options থেকে বাছতে হয়": "Sistem WebView'i değiştirmek için Android Geliştirici Seçenekleri'nden seçin",
+  "আগে ফোনের Developer Options চালু করুন": "Lütfen önce telefon ayarlarından Geliştirici Seçenekleri'ni açın",
+  "সিস্টেম WebView পরিবর্তন করুন": "Sistem WebView'i değiştir"
 }

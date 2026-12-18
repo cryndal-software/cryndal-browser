@@ -279,7 +279,8 @@ data class TabHolder(
     var openerTabId: String? = null,
     var openedWithoutGesture: Boolean = false,
     var webView: WebView? = null,
-    var thumb: Bitmap? = null
+    var thumb: Bitmap? = null,
+    var lastThumbUrl: String = ""
 )
 
 enum class BrowserToolId {
