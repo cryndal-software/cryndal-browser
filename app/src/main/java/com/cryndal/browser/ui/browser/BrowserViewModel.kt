@@ -89,6 +89,7 @@ import com.cryndal.browser.ai.AiThinkingLevel
 import com.cryndal.browser.ai.CryndalAiRepository
 import com.cryndal.browser.ai.CustomApiProvider
 import com.cryndal.browser.core.AdBlock
+import com.cryndal.browser.core.AdBlockDecision
 import com.cryndal.browser.core.ApkProvider
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.DownloadRecord
@@ -160,7 +161,15 @@ data class PlayerLaunchRequest(
     val cookie: String,
     val referer: String,
     val agent: String,
-    val audioUrl: String = ""
+    val audioUrl: String = "",
+    val origin: String = "",
+    val pageUrl: String = ""
+)
+
+private data class MediaRequestMeta(
+    val referer: String = "",
+    val origin: String = "",
+    val userAgent: String = ""
 )
 
 data class PendingDownloadPerm(
@@ -199,6 +208,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val holders = mutableListOf<TabHolder>()
     private val sniffed = Collections.synchronizedMap(WeakHashMap<WebView, LinkedHashMap<String, Long>>())
+    private val sniffedMeta = Collections.synchronizedMap(HashMap<String, MediaRequestMeta>())
+    private val inlineFallbackHosts = Collections.synchronizedSet(HashSet<String>())
+    private val retriedSubframes = Collections.synchronizedMap(HashMap<String, Long>())
+    private var lastPlayerOpenUrl: String = ""
+    private var lastPlayerOpenAt: Long = 0L
     private val badAds = HashSet<String>()
 
     private var themeHex = ThemeHexSpec()
@@ -227,8 +241,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var fileChooserCallback: ValueCallback<Array<Uri>>? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var customViewToken: Long = 0L
-    private var lastPlayerOpenUrl: String = ""
-    private var lastPlayerOpenAt: Long = 0L
     private var skipNextSessionSaveOnPause: Boolean = false
     private var lastActiveNormalTabId: String? = null
 
@@ -462,6 +474,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _pendingAdRule = MutableStateFlow<AdRuleCandidate?>(null)
     val pendingAdRule: StateFlow<AdRuleCandidate?> = _pendingAdRule.asStateFlow()
 
+    private val _blockedNavBanner = MutableStateFlow<BlockedNavBanner?>(null)
+    val blockedNavBanner: StateFlow<BlockedNavBanner?> = _blockedNavBanner.asStateFlow()
+    private var blockedBannerJob: Job? = null
+
     private val _aiChatSessions = MutableStateFlow<List<AiChatSession>>(emptyList())
     val aiChatSessions: StateFlow<List<AiChatSession>> = _aiChatSessions.asStateFlow()
 
@@ -582,6 +598,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch(Dispatchers.IO) {
             AdBlock.init(appCtx)
+            AdBlock.maybeAutoUpdateOnWifi(appCtx)
         }
 
         viewModelScope.launch {
@@ -635,8 +652,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             sw.setServiceWorkerClient(object : ServiceWorkerClient() {
                 override fun shouldInterceptRequest(request: WebResourceRequest?): WebResourceResponse? {
                     val uri = request?.url ?: return null
-                    if (prefs.getBoolean("adblock", true) && AdBlock.isBlocked(uri.host)) {
-                        return newBlankResponse()
+                    val u = uri.toString()
+                    // Never break streaming manifests/media via SW interceptor without page context
+                    val mediaKind = MediaFinder.classifyUrl(u)
+                    if (mediaKind == "stream" || mediaKind == "video" || mediaKind == "audio") {
+                        return null
+                    }
+                    if (prefs.getBoolean("adblock", true)) {
+                        val decision = AdBlock.evaluateRequest(
+                            requestUrl = u,
+                            requestHost = uri.host,
+                            pageUrl = null,
+                            acceptHeader = request?.requestHeaders?.get("Accept")
+                                ?: request?.requestHeaders?.get("accept"),
+                            isMainFrame = false
+                        )
+                        if (decision.blocked) return newBlankResponse()
                     }
                     return null
                 }
@@ -830,6 +861,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 canGoBack = h.webView?.canGoBack() ?: false,
                 canGoForward = h.webView?.canGoForward() ?: false,
                 blockedAds = h.blockedAds,
+                blockedPopups = h.blockedPopups,
+                blockedRedirects = h.blockedRedirects,
                 thumb = h.thumb
             )
         }
@@ -865,6 +898,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             addJavascriptInterface(AdMarkBridge(this), "BBAdMark")
             addJavascriptInterface(BlobDownloadBridge(), "BBBlob")
             addJavascriptInterface(NotifyBridge(h), "BBNotify")
+            addJavascriptInterface(ShieldBridge(h), "BBShield")
             ExtensionsEngine.attachBridge(this) { newUrl ->
                 openTab(newUrl, h.isIncognito)
             }
@@ -1019,8 +1053,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://") ||
                 u.startsWith("blob:") || u.startsWith("data:") || u == "about:blank"
             ) {
-                if (request?.isForMainFrame == true && ExtensionsEngine.looksLikeUserScriptUrl(u)) {
+                val isMain = request?.isForMainFrame == true
+                if (isMain && ExtensionsEngine.looksLikeUserScriptUrl(u)) {
                     promptInstallUserScript(u)
+                    return true
+                }
+                if (isMain && isRealPage(u) && isRealPage(tab.url) && !isHomeUrl(tab.url) && shouldBlockTapRedirect(tab, u, uri.host)) {
                     return true
                 }
                 return false
@@ -1042,11 +1080,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
             val uri = request?.url ?: return null
             val u = uri.toString()
-            noteMedia(view, u)
-            val blocked = prefs.getBoolean("adblock", true) &&
-                request != null &&
-                !request.isForMainFrame &&
-                AdBlock.isBlocked(uri.host)
+            noteMedia(view, u, request?.requestHeaders)
+            val isMain = request?.isForMainFrame ?: false
+            val accept = request?.requestHeaders?.get("Accept")
+                ?: request?.requestHeaders?.get("accept")
+            val onInternalPage = isHomeUrl(tab.url) || !isRealPage(tab.url) || u.startsWith("file:///android_asset/")
+            val decision = if (prefs.getBoolean("adblock", true) && !isMain && !onInternalPage) {
+                AdBlock.evaluateRequest(
+                    requestUrl = u,
+                    requestHost = uri.host,
+                    pageUrl = tab.url,
+                    acceptHeader = accept,
+                    isMainFrame = false,
+                    isPopup = tab.openedWithoutGesture
+                )
+            } else {
+                AdBlockDecision(false)
+            }
+            val blocked = decision.blocked
 
             if (u.startsWith("http://") || u.startsWith("https://")) {
                 recordNetworkLog(
@@ -1055,9 +1106,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         id = UUID.randomUUID().toString(),
                         url = u,
                         host = uri.host.orEmpty(),
-                        isMainFrame = request?.isForMainFrame ?: false,
+                        isMainFrame = isMain,
                         blocked = blocked,
-                        timestamp = System.currentTimeMillis()
+                        timestamp = System.currentTimeMillis(),
+                        reason = decision.reason,
+                        kind = if (isMain) "DOCUMENT" else "RESOURCE"
                     )
                 )
             }
@@ -1075,17 +1128,52 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             val u = url ?: return
-            if (tab.openedWithoutGesture && AdBlock.isBlocked(Uri.parse(u).host)) {
-                val opener = tab.openerTabId
-                closeTab(tab.id, showUndo = false)
-                if (opener != null && holders.any { it.id == opener }) {
-                    performSelectTab(opener)
+            if (tab.openedWithoutGesture && isRealPage(u)) {
+                val targetHost = try { Uri.parse(u).host } catch (_: Exception) { null }
+                val popupDecision = if (prefs.getBoolean("adblock", true)) {
+                    AdBlock.evaluateRequest(
+                        requestUrl = u,
+                        requestHost = targetHost,
+                        pageUrl = holders.firstOrNull { it.id == tab.openerTabId }?.url,
+                        isPopup = true
+                    )
+                } else AdBlockDecision(false)
+                val targetDom = AdBlock.registrableDomain(targetHost)
+                val openerHolder = holders.firstOrNull { it.id == tab.openerTabId }
+                val fromHome = openerHolder != null && (isHomeUrl(openerHolder.url) || !isRealPage(openerHolder.url))
+                val approved = fromHome || (openerHolder?.lastApprovedRedirectDomain == targetDom && targetDom.isNotEmpty())
+                if (!approved && (popupDecision.blocked || AdBlock.popupPolicy(prefs) == AdBlock.POPUP_BLOCK)) {
+                    val reason = popupDecision.reason.ifBlank { "Popup blocked (no tap)" }
+                    val opener = tab.openerTabId
+                    if (openerHolder != null) {
+                        openerHolder.blockedPopups += 1
+                        recordNetworkLog(
+                            openerHolder.id,
+                            NetworkLogEntry(
+                                id = UUID.randomUUID().toString(),
+                                url = u,
+                                host = targetHost.orEmpty(),
+                                isMainFrame = true,
+                                blocked = true,
+                                timestamp = System.currentTimeMillis(),
+                                reason = reason,
+                                kind = "POPUP"
+                            )
+                        )
+                    }
+                    closeTab(tab.id, showUndo = false)
+                    if (opener != null && holders.any { it.id == opener }) {
+                        performSelectTab(opener)
+                    }
+                    showBlockedNavBanner(u, targetHost.orEmpty(), reason, isPopup = true)
+                    return
                 }
-                return
             }
             tab.lastErrorUrl = null
             if (u != tab.url) {
                 tab.blockedAds = 0
+                tab.blockedPopups = 0
+                tab.blockedRedirects = 0
                 tabNetworkLogs.remove(tab.id)
                 if (tab.id == _activeTabId.value) {
                     _networkLogs.value = emptyList()
@@ -1111,6 +1199,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         override fun onPageCommitVisible(view: WebView?, url: String?) {
             super.onPageCommitVisible(view, url)
             if (view != null && url != null && !isHomeUrl(url)) {
+                injectCosmeticAndShield(view, url)
                 injectPlayer(view)
                 if (prefs.getBoolean("js", true)) {
                     if (isRealPage(url)) {
@@ -1148,7 +1237,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         checkAutofillOnPage(view, u)
                     }
                 }
-                injectCustomAdRules(view, u)
+                injectCosmeticAndShield(view, u)
                 injectNotify(view)
                 injectPlayer(view)
                 injectDark(view)
@@ -1194,7 +1283,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             request: WebResourceRequest?,
             error: WebResourceError?
         ) {
-            if (request == null || !request.isForMainFrame) return
+            if (request == null) return
             val failing = request.url?.toString().orEmpty()
             val code = error?.errorCode ?: -1
             val desc = error?.description?.toString().orEmpty()
@@ -1202,6 +1291,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (code == -3 || desc.contains("ERR_ABORTED", ignoreCase = true) ||
                 failing.isEmpty() || failing == "about:blank"
             ) {
+                return
+            }
+            if (!request.isForMainFrame) {
+                val isTransientDns = code == ERROR_HOST_LOOKUP || code == ERROR_CONNECT || code == ERROR_TIMEOUT ||
+                    desc.contains("ERR_NAME_NOT_RESOLVED", ignoreCase = true)
+                if (isTransientDns && view != null && failing.startsWith("http")) {
+                    val fHost = try { Uri.parse(failing).host?.lowercase(Locale.US).orEmpty() } catch (_: Exception) { "" }
+                    if (fHost.isNotEmpty() && !AdBlock.isBlocked(fHost)) {
+                        val key = "${tab.id}:$fHost"
+                        val now = System.currentTimeMillis()
+                        val prev = retriedSubframes[key] ?: 0L
+                        if (now - prev > 15_000L) {
+                            retriedSubframes[key] = now
+                            viewModelScope.launch(Dispatchers.Main) {
+                                delay(1600L)
+                                val quotedHost = JSONObject.quote(fHost)
+                                view.evaluateJavascript(
+                                    """(function(){try{var h=$quotedHost;var fs=document.querySelectorAll('iframe');for(var i=0;i<fs.length;i++){var s=fs[i].getAttribute('src')||fs[i].src||'';if(s&&s.toLowerCase().indexOf(h)>=0){var u=s;fs[i].src='about:blank';setTimeout(function(el,url){try{el.src=url;}catch(e){}},80,fs[i],u);}}}catch(e){}})();""",
+                                    null
+                                )
+                            }
+                        }
+                    }
+                }
                 return
             }
             if (recoverFromAd(view, failing)) return
@@ -1247,7 +1360,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
             if (view == null) return
             val wv = tab.webView
-            if (!prefs.getBoolean("video_player", true) || wv == null || !isRealPage(wv.url ?: tab.url)) {
+            val pageUrl = wv?.url ?: tab.url
+            val inlineOnly = isInlinePlaybackFallback(pageUrl)
+            if (!prefs.getBoolean("video_player", true) || inlineOnly || wv == null || !isRealPage(pageUrl)) {
                 customViewToken++
                 customViewCallback?.onCustomViewHidden()
                 customViewCallback = callback
@@ -1272,9 +1387,40 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             resultMsg: Message?
         ): Boolean {
             val href = view?.hitTestResult?.extra
-            if (!href.isNullOrEmpty() && AdBlock.isBlocked(Uri.parse(href).host)) {
-                return false
+            val adBlockOn = prefs.getBoolean("adblock", true)
+            val pageHost = try { Uri.parse(tab.url).host } catch (_: Exception) { null }
+            val fromHome = isHomeUrl(tab.url) || !isRealPage(tab.url)
+            val siteAllowed = fromHome || !adBlockOn || AdBlock.isSiteAllowlisted(pageHost)
+            val policy = AdBlock.popupPolicy(prefs)
+            val targetHost = try { if (!href.isNullOrEmpty()) Uri.parse(href).host else null } catch (_: Exception) { null }
+            val targetDom = AdBlock.registrableDomain(targetHost)
+            val approved = targetDom.isNotEmpty() && tab.lastApprovedRedirectDomain == targetDom
+
+            if (!siteAllowed && !approved) {
+                if (!href.isNullOrEmpty()) {
+                    val decision = AdBlock.evaluateRequest(
+                        requestUrl = href,
+                        requestHost = targetHost,
+                        pageUrl = tab.url,
+                        isPopup = true
+                    )
+                    if (decision.blocked) {
+                        recordBlockedPopup(tab, href, targetHost.orEmpty(), decision.reason)
+                        return false
+                    }
+                }
+                if (policy == AdBlock.POPUP_BLOCK && !isUserGesture) {
+                    val reason = "Popup blocked (no tap)"
+                    recordBlockedPopup(tab, href.orEmpty(), targetHost.orEmpty(), reason)
+                    return false
+                }
+                if (policy == AdBlock.POPUP_ASK && !isUserGesture) {
+                    val reason = "Popup needs confirmation"
+                    recordBlockedPopup(tab, href.orEmpty(), targetHost.orEmpty(), reason)
+                    return false
+                }
             }
+
             val transport = resultMsg?.obj as? WebView.WebViewTransport
             if (transport != null && view != null && holders.size < MAX_TABS) {
                 activeWebView()?.onPause()
@@ -1547,15 +1693,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val ac = "#${themeHex.accentHex}"
         val oa = "#${themeHex.onAccentHex}"
         val info = if (desc.isNotEmpty()) "$desc ($code)" else ""
+        val titleText = Lang.t("পেজ লোড হয়নি")
+        val bodyText = Lang.t("ইন্টারনেট সংযোগ দেখুন, তারপর আবার চেষ্টা করুন।")
+        val retryText = Lang.t("আবার চেষ্টা করুন")
         val html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
             "<style>body{background:$bg;color:$tx;font-family:sans-serif;text-align:center;padding:64px 24px}" +
             "p{color:$mu;font-size:14px;line-height:1.5}code{display:block;margin:14px auto;font-size:12px;color:$mu;word-break:break-all}" +
             "a{display:inline-block;margin-top:20px;padding:12px 24px;border-radius:999px;background:$ac;color:$oa;text-decoration:none;font-weight:600}</style></head>" +
-            Lang.t("<body><div style='font-size:40px'>📡</div><h2>পেজ লোড হয়নি</h2>") +
-            Lang.t("<p>ইন্টারনেট সংযোগ দেখুন, তারপর আবার চেষ্টা করুন।</p>") +
+            "<body><div style='font-size:40px'>📡</div><h2>$titleText</h2>" +
+            "<p>$bodyText</p>" +
             (if (info.isNotEmpty()) "<code>${info.replace("<", "&lt;")}</code>" else "") +
             "<code>${url.replace("<", "&lt;")}</code>" +
-            Lang.t("<a href='cryndal://reload'>আবার চেষ্টা করুন</a></body></html>")
+            "<a href='cryndal://reload'>$retryText</a></body></html>"
         view.loadDataWithBaseURL(url, html, "text/html", "UTF-8", url)
     }
 
@@ -4471,21 +4620,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun confirmPendingAdRule() {
         val rule = _pendingAdRule.value ?: return
-        val key = "ad_rules_${rule.host}"
-        val arr = try { JSONArray(prefs.getString(key, "[]") ?: "[]") } catch (_: Exception) { JSONArray() }
-        var exists = false
-        for (i in 0 until arr.length()) {
-            if (arr.optString(i) == rule.selector) {
-                exists = true
-                break
-            }
-        }
-        if (!exists) arr.put(rule.selector)
-        prefs.edit().putString(key, arr.toString()).apply()
+        AdBlock.addMyFilterRule(appCtx, rule.host, rule.selector)
         activeWebView()?.let { wv ->
             val escaped = JSONObject.quote(rule.selector)
             wv.evaluateJavascript(
-                "(function(){var s=document.createElement('style');s.textContent=$escaped+'{display:none!important}';document.head.appendChild(s);})();",
+                "(function(){var s=document.createElement('style');s.textContent=$escaped+'{display:none!important;visibility:hidden!important}';document.head.appendChild(s);})();",
                 null
             )
         }
@@ -4493,21 +4632,204 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _toastEvents.tryEmit(Lang.t("বিজ্ঞাপন নিয়ম সেভ হয়েছে"))
     }
 
-    private fun injectCustomAdRules(view: WebView, url: String) {
-        val host = try { Uri.parse(url).host?.lowercase(Locale.US) } catch (_: Exception) { null } ?: return
-        val raw = prefs.getString("ad_rules_$host", null) ?: return
-        try {
-            val arr = JSONArray(raw)
-            if (arr.length() == 0) return
-            val selectors = (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotBlank() } }
-            if (selectors.isEmpty()) return
-            val css = selectors.joinToString(",") + "{display:none!important}"
-            val quoted = JSONObject.quote(css)
-            view.evaluateJavascript(
-                "(function(){var s=document.createElement('style');s.textContent=$quoted;document.head.appendChild(s);})();",
-                null
+    private fun shouldBlockTapRedirect(tab: TabHolder, url: String, targetHost: String?): Boolean {
+        if (!prefs.getBoolean("adblock", true) || !AdBlock.isRedirectGuardEnabled(prefs)) return false
+        if (isHomeUrl(tab.url) || !isRealPage(tab.url)) return false
+        val pageHost = try { Uri.parse(tab.url).host } catch (_: Exception) { null }
+        if (AdBlock.isSiteAllowlisted(pageHost) || AdBlock.isRedirectAllowedForSite(pageHost)) return false
+
+        val targetDom = AdBlock.registrableDomain(targetHost)
+        val pageDom = AdBlock.registrableDomain(pageHost)
+        if (targetDom.isEmpty() || targetDom == pageDom) {
+            tab.redirectHopCount = 0
+            return false
+        }
+        if (tab.lastApprovedRedirectDomain == targetDom) {
+            return false
+        }
+
+        // 1. Check explicit filter / hosts blocklist match on target domain
+        val decision = AdBlock.evaluateRequest(
+            requestUrl = url,
+            requestHost = targetHost,
+            pageUrl = tab.url,
+            isMainFrame = true,
+            isPopup = true
+        )
+        if (decision.blocked) {
+            recordBlockedRedirect(tab, url, targetHost.orEmpty(), decision.reason)
+            return true
+        }
+
+        // 2. Check rapid multi-hop redirect chain across distinct domains within 2.5s
+        val now = System.currentTimeMillis()
+        if (now - tab.lastRedirectHopAtMs <= 2500L && tab.redirectBaseDomain != targetDom) {
+            tab.redirectHopCount += 1
+            tab.redirectBaseDomain = targetDom
+        } else {
+            tab.redirectHopCount = 1
+            tab.redirectBaseDomain = targetDom
+        }
+        tab.lastRedirectHopAtMs = now
+
+        if (tab.redirectHopCount >= 3) {
+            tab.redirectHopCount = 0
+            recordBlockedRedirect(tab, url, targetHost.orEmpty(), "Rapid redirect chain blocked")
+            return true
+        }
+        return false
+    }
+
+    private fun recordBlockedPopup(tab: TabHolder, url: String, host: String, reason: String) {
+        tab.blockedPopups += 1
+        _sessionBlockedAds.update { it + 1 }
+        recordNetworkLog(
+            tab.id,
+            NetworkLogEntry(
+                id = UUID.randomUUID().toString(),
+                url = url.ifBlank { "popup://blocked" },
+                host = host.ifBlank { prettyUrl(tab.url) },
+                isMainFrame = false,
+                blocked = true,
+                timestamp = System.currentTimeMillis(),
+                reason = reason,
+                kind = "POPUP"
             )
-        } catch (_: Exception) {
+        )
+        if (tab.id == _activeTabId.value) {
+            schedulePublishTabs()
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                showBlockedNavBanner(url, host, reason, isPopup = true)
+            }
+        }
+    }
+
+    private fun recordBlockedRedirect(tab: TabHolder, url: String, host: String, reason: String) {
+        tab.blockedRedirects += 1
+        _sessionBlockedAds.update { it + 1 }
+        recordNetworkLog(
+            tab.id,
+            NetworkLogEntry(
+                id = UUID.randomUUID().toString(),
+                url = url,
+                host = host,
+                isMainFrame = true,
+                blocked = true,
+                timestamp = System.currentTimeMillis(),
+                reason = reason,
+                kind = "REDIRECT"
+            )
+        )
+        if (tab.id == _activeTabId.value) {
+            schedulePublishTabs()
+            showBlockedNavBanner(url, host, reason, isPopup = false)
+        }
+    }
+
+    private fun showBlockedNavBanner(url: String, host: String, reason: String, isPopup: Boolean) {
+        blockedBannerJob?.cancel()
+        _blockedNavBanner.value = BlockedNavBanner(
+            url = url,
+            host = host.ifBlank { prettyUrl(url) },
+            reason = reason,
+            isPopup = isPopup
+        )
+        blockedBannerJob = viewModelScope.launch {
+            delay(6000L)
+            _blockedNavBanner.value = null
+        }
+    }
+
+    fun dismissBlockedNavBanner() {
+        blockedBannerJob?.cancel()
+        _blockedNavBanner.value = null
+    }
+
+    fun openBlockedNavAnyway() {
+        val banner = _blockedNavBanner.value ?: return
+        dismissBlockedNavBanner()
+        val dom = AdBlock.registrableDomain(banner.host)
+        activeHolder()?.let { it.lastApprovedRedirectDomain = dom }
+        if (banner.isPopup) {
+            openTab(banner.url, activeHolder()?.isIncognito == true)
+        } else {
+            activeWebView()?.loadUrl(banner.url)
+        }
+    }
+
+    fun toggleSiteAllowlist() {
+        val u = activeHolder()?.url ?: return
+        val host = try { Uri.parse(u).host } catch (_: Exception) { null } ?: return
+        val nextAllow = !AdBlock.isSiteAllowlisted(host)
+        AdBlock.setSiteAllowlisted(appCtx, host, nextAllow)
+        _toastEvents.tryEmit(
+            if (nextAllow) Lang.t("এই সাইটে অ্যাডব্লক বন্ধ করা হয়েছে")
+            else Lang.t("এই সাইটে অ্যাডব্লক চালু করা হয়েছে")
+        )
+        activeWebView()?.reload()
+    }
+
+    fun toggleSiteRedirectGuard() {
+        val u = activeHolder()?.url ?: return
+        val host = try { Uri.parse(u).host } catch (_: Exception) { null } ?: return
+        val nextAllowRedirects = !AdBlock.isRedirectAllowedForSite(host)
+        AdBlock.setRedirectAllowedForSite(appCtx, host, nextAllowRedirects)
+        _toastEvents.tryEmit(
+            if (nextAllowRedirects) Lang.t("এই সাইটে রিডাইরেক্ট গার্ড বন্ধ করা হয়েছে")
+            else Lang.t("এই সাইটে রিডাইরেক্ট গার্ড চালু করা হয়েছে")
+        )
+    }
+
+    private fun injectCosmeticAndShield(view: WebView, url: String) {
+        if (!prefs.getBoolean("adblock", true) || !isRealPage(url)) return
+        val host = try { Uri.parse(url).host?.lowercase(Locale.US) } catch (_: Exception) { null } ?: return
+        if (AdBlock.isSiteAllowlisted(host)) return
+
+        if (AdBlock.isCosmeticEnabled(prefs) && prefs.getBoolean("js", true)) {
+            val css = AdBlock.cosmeticCssForHost(host)
+            if (css.isNotEmpty()) {
+                val quoted = JSONObject.quote(css)
+                val js = """
+                    (function(){
+                      var css=$quoted;
+                      function apply(){
+                        if(!document.getElementById('cryndal-cosmetic')){
+                          var s=document.createElement('style');
+                          s.id='cryndal-cosmetic';
+                          s.textContent=css;
+                          (document.head||document.documentElement).appendChild(s);
+                        }
+                      }
+                      apply();
+                      if(!window.__cryndalCosmeticObs && window.MutationObserver){
+                        window.__cryndalCosmeticObs=new MutationObserver(function(){apply();});
+                        if(document.documentElement){
+                          window.__cryndalCosmeticObs.observe(document.documentElement,{childList:true,subtree:false});
+                        }
+                      }
+                    })();
+                """.trimIndent()
+                view.evaluateJavascript(js, null)
+            }
+        }
+        if (AdBlock.isScriptletsEnabled(prefs) && prefs.getBoolean("js", true)) {
+            val js = cachedShieldJs ?: readAsset("shield.js")?.also { cachedShieldJs = it }
+            if (js != null) {
+                view.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    @Volatile private var cachedShieldJs: String? = null
+
+    private inner class ShieldBridge(private val tab: TabHolder) {
+        @JavascriptInterface
+        fun onPopupBlocked(url: String?, reason: String?) {
+            viewModelScope.launch {
+                val u = url.orEmpty()
+                val host = try { if (u.isNotBlank()) Uri.parse(u).host.orEmpty() else "" } catch (_: Exception) { "" }
+                recordBlockedPopup(tab, u, host, reason.orEmpty().ifBlank { "Scripted popup blocked" })
+            }
         }
     }
 
@@ -4557,6 +4879,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val edit = prefs.edit()
             prefs.all.keys.filter { it.startsWith("ad_rules_") }.forEach { edit.remove(it) }
             edit.apply()
+            AdBlock.clearMyFilters(appCtx)
         }
         _clearDataDialog.value = false
         _toastEvents.tryEmit(Lang.t("মুছে ফেলা হয়েছে"))
@@ -4780,6 +5103,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun markInlinePlaybackFallback(pageUrl: String?) {
+        val host = try {
+            if (!pageUrl.isNullOrBlank()) Uri.parse(pageUrl).host?.lowercase(Locale.US) else null
+        } catch (_: Exception) {
+            null
+        } ?: try {
+            activeHolder()?.url?.let { Uri.parse(it).host?.lowercase(Locale.US) }
+        } catch (_: Exception) {
+            null
+        }
+        if (!host.isNullOrBlank()) {
+            inlineFallbackHosts.add(host)
+        }
+        activeWebView()?.evaluateJavascript("window.__bbPlayerDisabled=1;", null)
+        _toastEvents.tryEmit(Lang.t("এই পেজের ভিডিও ব্রাউজারেই চলবে"))
+    }
+
+    fun isInlinePlaybackFallback(pageUrl: String?): Boolean {
+        val host = try {
+            if (!pageUrl.isNullOrBlank()) Uri.parse(pageUrl).host?.lowercase(Locale.US) else null
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        return inlineFallbackHosts.contains(host)
+    }
+
     fun openPlayer(
         url: String,
         title: String?,
@@ -4793,10 +5142,35 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (url == lastPlayerOpenUrl && now - lastPlayerOpenAt < 1200L) return
         lastPlayerOpenUrl = url
         lastPlayerOpenAt = now
-        val ck = if (remote) {
-            try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
+        val pageUrl = activeHolder()?.url.orEmpty()
+        val meta = synchronized(sniffedMeta) { sniffedMeta[url] }
+        val ref = if (remote) {
+            meta?.referer?.takeIf { it.startsWith("http") }
+                ?: pageUrl.takeIf { it.startsWith("http") }
+                ?: url
         } else ""
-        val ref = if (remote) (activeHolder()?.url ?: url) else ""
+        val origin = if (remote) {
+            meta?.origin?.takeIf { it.startsWith("http") }
+                ?: try {
+                    val u = Uri.parse(ref)
+                    if (!u.scheme.isNullOrEmpty() && !u.authority.isNullOrEmpty()) "${u.scheme}://${u.authority}" else ""
+                } catch (_: Exception) {
+                    ""
+                }
+        } else ""
+        val ck = if (remote) {
+            val streamCookie = try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
+            val refHost = try { Uri.parse(ref).host } catch (_: Exception) { null }
+            val streamHost = try { Uri.parse(url).host } catch (_: Exception) { null }
+            if (streamCookie.isNotEmpty()) {
+                streamCookie
+            } else if (AdBlock.registrableDomain(refHost) == AdBlock.registrableDomain(streamHost) && ref.startsWith("http")) {
+                try { CookieManager.getInstance().getCookie(ref).orEmpty() } catch (_: Exception) { "" }
+            } else {
+                ""
+            }
+        } else ""
+        val ua = customAgent ?: meta?.userAgent?.takeIf { it.isNotBlank() } ?: uaMobile
         val name = title?.takeIf { it.isNotBlank() } ?: activeHolder()?.title.orEmpty()
         _playerEvents.tryEmit(
             PlayerLaunchRequest(
@@ -4804,8 +5178,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 title = name,
                 cookie = ck,
                 referer = ref,
-                agent = customAgent ?: uaMobile,
-                audioUrl = audioUrl
+                agent = ua,
+                audioUrl = audioUrl,
+                origin = origin,
+                pageUrl = pageUrl
             )
         )
     }
@@ -5351,7 +5727,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         return "$title.mp4"
     }
 
-    private fun noteMedia(view: WebView?, url: String?) {
+    private fun noteMedia(view: WebView?, url: String?, headers: Map<String, String>? = null) {
         if (view == null || url == null) return
         val u = url.substringBefore('#')
         val low = u.lowercase(Locale.US)
@@ -5361,6 +5737,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val kind = MediaFinder.classifyUrl(u)
         val isPlayableMedia = kind == "video" || kind == "stream" || kind == "audio"
         if (!isPlayableMedia && MEDIA_EXT.none { path.endsWith(it) }) return
+        if (!headers.isNullOrEmpty()) {
+            val ref = headers["Referer"] ?: headers["referer"].orEmpty()
+            val org = headers["Origin"] ?: headers["origin"].orEmpty()
+            val ua = headers["User-Agent"] ?: headers["user-agent"].orEmpty()
+            if (ref.isNotEmpty() || org.isNotEmpty() || ua.isNotEmpty()) {
+                synchronized(sniffedMeta) {
+                    if (sniffedMeta.size > 160) {
+                        val firstKey = sniffedMeta.keys.firstOrNull()
+                        if (firstKey != null) sniffedMeta.remove(firstKey)
+                    }
+                    sniffedMeta[u] = MediaRequestMeta(referer = ref, origin = org, userAgent = ua)
+                }
+            }
+        }
         synchronized(sniffed) {
             val map = sniffed.getOrPut(view) { LinkedHashMap() }
             map.remove(u)
@@ -5386,8 +5776,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun sniffedBest(view: WebView?): String? {
         val all = sniffedList(view)
         val streams = all.filter { u ->
-            val p = u.lowercase(Locale.US).substringBefore('?')
-            p.endsWith(".m3u8") || p.endsWith(".mpd")
+            MediaFinder.classifyUrl(u) == "stream"
         }
         if (streams.isNotEmpty()) {
             return streams.firstOrNull { u ->
@@ -5595,6 +5984,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         fun open(url: String?, title: String?): Boolean {
             if (!prefs.getBoolean("video_player", true)) return false
             if (url == null) return false
+            val currentPage = activeHolder()?.url
+            if (isInlinePlaybackFallback(currentPage)) return false
             var u = url
             if (u.startsWith("blob:") || u.startsWith("mediasource:")) {
                 u = sniffedBest(page) ?: sniffedBest(activeWebView()) ?: return false

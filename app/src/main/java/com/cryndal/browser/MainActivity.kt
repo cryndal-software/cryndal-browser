@@ -47,11 +47,13 @@ import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.RefreshRate
 import com.cryndal.browser.media.Notify
 import com.cryndal.browser.media.Pot
+import com.cryndal.browser.ui.AdBlockRoute
 import com.cryndal.browser.ui.BrowserRoute
 import com.cryndal.browser.ui.ExtensionsRoute
 import com.cryndal.browser.ui.PasswordsRoute
 import com.cryndal.browser.ui.ProfileRoute
 import com.cryndal.browser.ui.SettingsRoute
+import com.cryndal.browser.ui.adblock.AdBlockScreen
 import com.cryndal.browser.ui.browser.BrowserScreen
 import com.cryndal.browser.ui.browser.BrowserViewModel
 import com.cryndal.browser.ui.browser.PendingDownloadPerm
@@ -133,6 +135,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val playerLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.StartActivityForResult()
+            ) { res ->
+                if (res.resultCode == PlayerActivity.RESULT_FALLBACK_WEB) {
+                    val pageUrl = res.data?.getStringExtra("pageUrl")
+                    viewModel.markInlinePlaybackFallback(pageUrl)
+                }
+            }
+
             LaunchedEffect(Unit) {
                 viewModel.playerEvents.collect { req ->
                     val i = Intent(this@MainActivity, PlayerActivity::class.java).apply {
@@ -141,13 +152,15 @@ class MainActivity : ComponentActivity() {
                         putExtra("title", req.title)
                         putExtra("cookie", req.cookie)
                         putExtra("referer", req.referer)
+                        putExtra("origin", req.origin)
+                        putExtra("pageUrl", req.pageUrl)
                         putExtra("agent", req.agent)
                         if (req.url.startsWith("content://") || req.url.startsWith("file://")) {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
                     }
                     try {
-                        startActivity(i)
+                        playerLauncher.launch(i)
                     } catch (_: Exception) {
                     }
                 }
@@ -242,7 +255,8 @@ class MainActivity : ComponentActivity() {
                                 onOpenSettings = { navController.navigate(SettingsRoute) },
                                 onOpenProfile = { navController.navigate(ProfileRoute) },
                                 onOpenPasswords = { navController.navigate(PasswordsRoute) },
-                                onOpenExtensions = { navController.navigate(ExtensionsRoute) }
+                                onOpenExtensions = { navController.navigate(ExtensionsRoute) },
+                                onOpenAdBlock = { navController.navigate(AdBlockRoute) }
                             )
                         }
 
@@ -253,7 +267,8 @@ class MainActivity : ComponentActivity() {
                                 onSettingsChanged = { viewModel.onSettingsUpdated() },
                                 onPrepareBackup = { viewModel.prepareForBackup() },
                                 onBackupRestored = { viewModel.markRestoredForRestart() },
-                                onOpenExtensions = { navController.navigate(ExtensionsRoute) }
+                                onOpenExtensions = { navController.navigate(ExtensionsRoute) },
+                                onOpenAdBlock = { navController.navigate(AdBlockRoute) }
                             )
                         }
 
@@ -278,6 +293,13 @@ class MainActivity : ComponentActivity() {
                                 onBack = { navController.popBackStack() },
                                 onOpenUrlInBrowser = { url -> viewModel.openTab(url, incognito = false) },
                                 onExtensionsChanged = { viewModel.refreshExtensionsState() }
+                            )
+                        }
+
+                        composable<AdBlockRoute> {
+                            AdBlockScreen(
+                                onBack = { navController.popBackStack() },
+                                onSettingsChanged = { viewModel.onSettingsUpdated() }
                             )
                         }
                     }

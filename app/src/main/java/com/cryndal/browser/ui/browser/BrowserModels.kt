@@ -28,6 +28,8 @@ data class TabSnapshot(
     val canGoBack: Boolean,
     val canGoForward: Boolean,
     val blockedAds: Int = 0,
+    val blockedPopups: Int = 0,
+    val blockedRedirects: Int = 0,
     val thumb: Bitmap? = null
 )
 
@@ -151,7 +153,16 @@ data class NetworkLogEntry(
     val host: String,
     val isMainFrame: Boolean,
     val blocked: Boolean,
-    val timestamp: Long
+    val timestamp: Long,
+    val reason: String = "",
+    val kind: String = ""
+)
+
+data class BlockedNavBanner(
+    val url: String,
+    val host: String,
+    val reason: String,
+    val isPopup: Boolean
 )
 
 data class SniffedResource(
@@ -280,7 +291,13 @@ data class TabHolder(
     var openedWithoutGesture: Boolean = false,
     var webView: WebView? = null,
     var thumb: Bitmap? = null,
-    var lastThumbUrl: String = ""
+    var lastThumbUrl: String = "",
+    @Volatile var blockedPopups: Int = 0,
+    @Volatile var blockedRedirects: Int = 0,
+    var lastRedirectHopAtMs: Long = 0L,
+    var redirectHopCount: Int = 0,
+    var redirectBaseDomain: String = "",
+    var lastApprovedRedirectDomain: String = ""
 )
 
 enum class BrowserToolId {

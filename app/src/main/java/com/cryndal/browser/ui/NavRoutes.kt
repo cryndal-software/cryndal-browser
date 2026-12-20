@@ -29,3 +29,6 @@ data object PasswordsRoute
 
 @Serializable
 data object ExtensionsRoute
+
+@Serializable
+data object AdBlockRoute

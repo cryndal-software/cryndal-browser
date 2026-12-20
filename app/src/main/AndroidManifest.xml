@@ -83,7 +83,8 @@
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
             android:exported="false"
             android:launchMode="singleTop"
-            android:screenOrientation="sensorLandscape"
+            android:screenOrientation="sensor"
+            android:supportsPictureInPicture="true"
             android:theme="@style/Theme.CryndalBrowser.Player" />
 
         <provider

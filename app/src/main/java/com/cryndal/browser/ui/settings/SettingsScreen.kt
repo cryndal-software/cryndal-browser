@@ -126,7 +126,8 @@ fun SettingsScreen(
     onSettingsChanged: () -> Unit,
     onPrepareBackup: () -> Unit = {},
     onBackupRestored: () -> Unit = {},
-    onOpenExtensions: () -> Unit = {}
+    onOpenExtensions: () -> Unit = {},
+    onOpenAdBlock: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -522,17 +523,15 @@ fun SettingsScreen(
                             }
                         )
                         SectionDivider()
-                        SettingsSwitchRow(
+                        val adBlockStats by AdBlock.statsFlow.collectAsState()
+                        SettingsRow(
                             iconRes = R.drawable.ic_shield,
                             title = Lang.t("বিজ্ঞাপন ও ট্র্যাকার ব্লক"),
-                            subtitle = "${Lang.t("জানা বিজ্ঞাপন সার্ভার আগেই আটকে দেয়")} (${AdBlock.size()})",
-                            checked = adBlock,
-                            tag = "settings_adblock_switch",
-                            onCheckedChange = {
-                                adBlock = it
-                                prefs.edit().putBoolean("adblock", it).apply()
-                                onSettingsChanged()
-                            }
+                            subtitle = (if (adBlock) Lang.t("চালু") else Lang.t("বন্ধ আছে")) +
+                                " · ${adBlockStats.totalRules} ${Lang.t("নিয়ম সক্রিয়")}",
+                            tag = "settings_adblock_row",
+                            trailingChevron = true,
+                            onClick = onOpenAdBlock
                         )
                         SectionDivider()
                         SettingsSwitchRow(

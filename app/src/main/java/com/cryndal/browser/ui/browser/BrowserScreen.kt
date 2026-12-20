@@ -136,6 +136,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.cryndal.browser.R
+import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
@@ -154,7 +155,8 @@ fun BrowserScreen(
     onOpenSettings: () -> Unit,
     onOpenProfile: () -> Unit,
     onOpenPasswords: () -> Unit,
-    onOpenExtensions: () -> Unit = {}
+    onOpenExtensions: () -> Unit = {},
+    onOpenAdBlock: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -210,6 +212,7 @@ fun BrowserScreen(
     val profileHeader by viewModel.profileHeader.collectAsState()
     val pullToRefreshEnabled by viewModel.pullToRefreshEnabled.collectAsState()
     val undoClosedBanner by viewModel.undoClosedBanner.collectAsState()
+    val blockedNavBanner by viewModel.blockedNavBanner.collectAsState()
     val jsDialogPrompt by viewModel.jsDialogPrompt.collectAsState()
     val sitePermissionPrompt by viewModel.sitePermissionPrompt.collectAsState()
     val webNotificationPrompt by viewModel.webNotificationPrompt.collectAsState()
@@ -1301,6 +1304,86 @@ fun BrowserScreen(
                     }
                 }
             }
+
+            // Floating Blocked Popup / Redirect Banner with "Open anyway"
+            blockedNavBanner?.let { banner ->
+                if (!findVisible && !isFullscreenBrowser && overlay == BrowserOverlay.NONE &&
+                    !readAloud.isActive && !autoScroll.isActive && !markAdActive &&
+                    doneBanner == null && undoClosedBanner == null
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.inverseSurface,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(horizontal = 14.dp, vertical = 14.dp)
+                            .widthIn(max = 520.dp)
+                            .testTag("blocked_nav_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_shield),
+                                contentDescription = null,
+                                tint = cs.inversePrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (banner.isPopup) Lang.t("পপআপ ব্লক হয়েছে") else Lang.t("রিডাইরেক্ট ব্লক হয়েছে"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.inverseOnSurface.copy(alpha = 0.82f)
+                                )
+                                Text(
+                                    text = banner.host,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.inverseOnSurface
+                                )
+                                if (banner.reason.isNotBlank()) {
+                                    Text(
+                                        text = banner.reason,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.inverseOnSurface.copy(alpha = 0.72f)
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = viewModel::openBlockedNavAnyway,
+                                modifier = Modifier.testTag("blocked_nav_open_anyway")
+                            ) {
+                                Text(
+                                    text = Lang.t("তবুও খুলুন"),
+                                    color = cs.inversePrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            IconButton(
+                                onClick = viewModel::dismissBlockedNavBanner,
+                                modifier = Modifier.testTag("blocked_nav_dismiss")
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = stringResource(R.string.cd_close),
+                                    tint = cs.inverseOnSurface,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             }
 
             // Bottom Bar in Column flow so it never overlaps website bottom/login buttons
@@ -1599,36 +1682,57 @@ fun BrowserScreen(
 
     // Dialogs & Pickers
     if (siteSecurityVisible) {
-        val siteNotifAllowed = remember(activeTab?.url, activeTab?.isIncognito, siteNotifVersion) {
+        val activeUrl = activeTab?.url.orEmpty()
+        val activeHost = remember(activeUrl) {
+            try { Uri.parse(activeUrl).host } catch (_: Exception) { null }
+        }
+        val adStats by AdBlock.statsFlow.collectAsState()
+        val siteAllowlisted = remember(activeHost, adStats.allowlistedHosts) {
+            AdBlock.isSiteAllowlisted(activeHost)
+        }
+        val redirectsAllowed = remember(activeHost, adStats.redirectAllowlistedHosts) {
+            AdBlock.isRedirectAllowedForSite(activeHost)
+        }
+        val siteNotifAllowed = remember(activeUrl, activeTab?.isIncognito, siteNotifVersion) {
             viewModel.isSiteNotificationsAllowed(
-                url = activeTab?.url.orEmpty(),
+                url = activeUrl,
                 isIncognito = activeTab?.isIncognito == true
             )
         }
         SiteSecuritySheet(
-            url = activeTab?.url.orEmpty(),
+            url = activeUrl,
             isIncognito = activeTab?.isIncognito == true,
             blockedAdsOnTab = activeTab?.blockedAds ?: 0,
+            blockedPopupsOnTab = activeTab?.blockedPopups ?: 0,
+            blockedRedirectsOnTab = activeTab?.blockedRedirects ?: 0,
             sessionBlockedAds = sessionBlockedAds,
             adBlockEnabled = adBlockEnabled,
+            siteAllowlisted = siteAllowlisted,
+            redirectsAllowedOnSite = redirectsAllowed,
             jsEnabled = jsEnabled,
             imagesEnabled = imagesEnabled,
             desktopMode = desktopMode,
             notificationsAllowed = siteNotifAllowed,
             onToggleAdBlock = viewModel::toggleAdBlockPref,
+            onToggleSiteAllowlist = viewModel::toggleSiteAllowlist,
+            onToggleSiteRedirects = viewModel::toggleSiteRedirectGuard,
+            onOpenAdBlockSettings = {
+                viewModel.setSiteSecurityVisible(false)
+                onOpenAdBlock()
+            },
             onToggleJs = viewModel::toggleJsPref,
             onToggleImages = viewModel::toggleImagesPref,
             onToggleDesktop = viewModel::toggleDesktopMode,
             onToggleNotifications = {
                 viewModel.toggleSiteNotifications(
-                    url = activeTab?.url.orEmpty(),
+                    url = activeUrl,
                     isIncognito = activeTab?.isIncognito == true
                 )
             },
             onOpenReader = viewModel::openReaderMode,
             onOpenSource = viewModel::openPageSource,
             onSaveOffline = { viewModel.savePageOffline(context) },
-            onClearSiteCookies = { viewModel.clearSiteCookies(activeTab?.url.orEmpty()) },
+            onClearSiteCookies = { viewModel.clearSiteCookies(activeUrl) },
             onDismiss = { viewModel.setSiteSecurityVisible(false) }
         )
     }

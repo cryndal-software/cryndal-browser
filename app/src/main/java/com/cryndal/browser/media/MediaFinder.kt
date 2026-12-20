@@ -27,8 +27,8 @@ data class MediaCandidate(
 )
 
 object MediaFinder {
-    private val VIDEO_EXT = listOf(".mp4", ".m4v", ".webm", ".mkv", ".mov", ".avi", ".3gp", ".ts")
-    private val STREAM_EXT = listOf(".m3u8", ".mpd")
+    private val VIDEO_EXT = listOf(".mp4", ".m4v", ".webm", ".mkv", ".mov", ".avi", ".3gp", ".flv", ".wmv", ".ogv", ".ts")
+    private val STREAM_EXT = listOf(".m3u8", ".mpd", ".m3u", ".ism", ".f4m")
     private val AUDIO_EXT = listOf(".mp3", ".m4a", ".aac", ".ogg", ".wav", ".flac", ".opus", ".weba")
     private val PHOTO_EXT = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".bmp")
     private val FILE_EXT = listOf(".pdf", ".zip", ".apk", ".rar", ".7z")
@@ -266,12 +266,50 @@ object MediaFinder {
             AUDIO_EXT.any { path.endsWith(it) } -> "audio"
             PHOTO_EXT.any { path.endsWith(it) } -> "photo"
             FILE_EXT.any { path.endsWith(it) } -> "file"
+            Regex("[?&/](mime|mime_type|type|content-type)=application(%2f|/)(vnd\\.apple\\.mpegurl|x-mpegurl)").containsMatchIn(lower) ||
+                Regex("[?&](format|ext|type)=(m3u8|hls|mpd|dash)\\b").containsMatchIn(lower) ||
+                Regex("\\.m3u8([?&_/-]|$)").containsMatchIn(lower) ||
+                Regex("\\.mpd([?&_/-]|$)").containsMatchIn(lower) ||
+                (Regex("/(hls|dash)/").containsMatchIn(path) && Regex("(master|playlist|manifest|index)").containsMatchIn(path)) -> "stream"
             Regex("[?&/](mime|mime_type|type|content-type)=video(%2f|/)").containsMatchIn(lower) ||
-                Regex("[?&](format|ext)=mp4\\b").containsMatchIn(lower) -> "video"
+                Regex("[?&](format|ext)=(mp4|mkv|webm|mov)\\b").containsMatchIn(lower) -> "video"
             Regex("[?&/](mime|mime_type|type|content-type)=audio(%2f|/)").containsMatchIn(lower) ||
                 Regex("[?&](format|ext)=(mp3|m4a|aac|ogg)\\b").containsMatchIn(lower) -> "audio"
             Regex("[?&/](mime|mime_type|type|content-type)=image(%2f|/)").containsMatchIn(lower) ||
                 Regex("[?&](format|fm|ext)=(jpg|jpeg|png|webp)\\b").containsMatchIn(lower) -> "photo"
+            else -> null
+        }
+    }
+
+    fun inferPlayerMime(url: String, contentTypeHint: String? = null): String? {
+        val hint = contentTypeHint?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
+        when {
+            hint == "application/vnd.apple.mpegurl" || hint == "application/x-mpegurl" || hint == "audio/mpegurl" ->
+                return "application/x-mpegURL"
+            hint == "application/dash+xml" ->
+                return "application/dash+xml"
+            hint.startsWith("video/") -> return hint
+            hint.startsWith("audio/") -> return hint
+        }
+        val clean = url.substringBefore('#').lowercase(Locale.US)
+        val path = clean.substringBefore('?')
+        return when {
+            path.endsWith(".m3u8") || path.endsWith(".m3u") ||
+                Regex("[?&](format|ext|type)=(m3u8|hls)\\b").containsMatchIn(clean) ||
+                Regex("\\.m3u8([?&_/-]|$)").containsMatchIn(clean) ||
+                (path.contains("/hls/") && (path.contains("master") || path.contains("playlist") || path.contains("index"))) ->
+                "application/x-mpegURL"
+            path.endsWith(".mpd") ||
+                Regex("[?&](format|ext|type)=(mpd|dash)\\b").containsMatchIn(clean) ||
+                Regex("\\.mpd([?&_/-]|$)").containsMatchIn(clean) ->
+                "application/dash+xml"
+            path.endsWith(".mp4") || path.endsWith(".m4v") -> "video/mp4"
+            path.endsWith(".webm") -> "video/webm"
+            path.endsWith(".mkv") -> "video/x-matroska"
+            path.endsWith(".mov") -> "video/quicktime"
+            path.endsWith(".3gp") -> "video/3gpp"
+            path.endsWith(".mp3") -> "audio/mpeg"
+            path.endsWith(".m4a") -> "audio/mp4"
             else -> null
         }
     }

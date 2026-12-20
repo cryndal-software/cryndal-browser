@@ -74,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -1325,13 +1326,20 @@ fun SiteSecuritySheet(
     url: String,
     isIncognito: Boolean,
     blockedAdsOnTab: Int,
+    blockedPopupsOnTab: Int = 0,
+    blockedRedirectsOnTab: Int = 0,
     sessionBlockedAds: Int,
     adBlockEnabled: Boolean,
+    siteAllowlisted: Boolean = false,
+    redirectsAllowedOnSite: Boolean = false,
     jsEnabled: Boolean,
     imagesEnabled: Boolean,
     desktopMode: Boolean,
     notificationsAllowed: Boolean = false,
     onToggleAdBlock: () -> Unit,
+    onToggleSiteAllowlist: () -> Unit = {},
+    onToggleSiteRedirects: () -> Unit = {},
+    onOpenAdBlockSettings: () -> Unit = {},
     onToggleJs: () -> Unit,
     onToggleImages: () -> Unit,
     onToggleDesktop: () -> Unit,
@@ -1441,12 +1449,15 @@ fun SiteSecuritySheet(
                             text = Lang.t("বিজ্ঞাপন ও ট্র্যাকার ব্লক হয়েছে"),
                             style = MaterialTheme.typography.labelLarge
                         )
-                        val ruleCount = remember { AdBlock.size() }
+                        val adStats by AdBlock.statsFlow.collectAsState()
+                        val breakdown = if (blockedPopupsOnTab > 0 || blockedRedirectsOnTab > 0) {
+                            " · " + Lang.t("পপআপ") + ": " + blockedPopupsOnTab + " · " + Lang.t("রিডাইরেক্ট") + ": " + blockedRedirectsOnTab
+                        } else ""
                         Text(
                             text = Lang.t("এই পেজে: %1\$s · সেশনে: %2\$s · %3\$s নিয়ম সক্রিয়")
                                 .replace("%1\$s", blockedAdsOnTab.toString())
                                 .replace("%2\$s", sessionBlockedAds.toString())
-                                .replace("%3\$s", ruleCount.toString()),
+                                .replace("%3\$s", adStats.totalRules.toString()) + breakdown,
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
@@ -1495,6 +1506,22 @@ fun SiteSecuritySheet(
                     if (isReal) {
                         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
                         ShieldToggleRow(
+                            iconRes = R.drawable.ic_shield,
+                            label = Lang.t("এই সাইটে বিজ্ঞাপন ব্লক বন্ধ"),
+                            checked = siteAllowlisted,
+                            tag = "shield_site_allowlist_switch",
+                            onToggle = onToggleSiteAllowlist
+                        )
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+                        ShieldToggleRow(
+                            iconRes = R.drawable.ic_public,
+                            label = Lang.t("এই সাইটে রিডাইরেক্ট চালু"),
+                            checked = redirectsAllowedOnSite,
+                            tag = "shield_site_redirect_switch",
+                            onToggle = onToggleSiteRedirects
+                        )
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
+                        ShieldToggleRow(
                             iconRes = R.drawable.ic_notifications,
                             label = Lang.t("নোটিফিকেশন"),
                             checked = notificationsAllowed,
@@ -1510,6 +1537,12 @@ fun SiteSecuritySheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+                    AssistChip(
+                        onClick = { onDismiss(); onOpenAdBlockSettings() },
+                        label = { Text(Lang.t("ব্লক সেটিংস")) },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_shield), contentDescription = null, modifier = Modifier.size(16.dp)) },
+                        modifier = Modifier.testTag("shield_open_adblock_settings")
+                    )
                     AssistChip(
                         onClick = { onDismiss(); onOpenReader() },
                         label = { Text(Lang.t("রিডার মোড")) },

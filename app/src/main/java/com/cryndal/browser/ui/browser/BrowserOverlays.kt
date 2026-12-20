@@ -2558,11 +2558,30 @@ fun NetworkLogSheet(
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
-                                    Text(
-                                        text = if (entry.isMainFrame) "DOCUMENT" else "RESOURCE",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = cs.onSurfaceVariant
-                                    )
+                                    val kindLabel = entry.kind.ifBlank {
+                                        if (entry.isMainFrame) "DOCUMENT" else "RESOURCE"
+                                    }
+                                    val isSpecialNav = kindLabel == "POPUP" || kindLabel == "REDIRECT"
+                                    if (isSpecialNav) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = cs.tertiaryContainer
+                                        ) {
+                                            Text(
+                                                text = kindLabel,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = cs.onTertiaryContainer,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            text = kindLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                    }
                                     Text(
                                         text = entry.host,
                                         style = MaterialTheme.typography.labelMedium,
@@ -2570,6 +2589,16 @@ fun NetworkLogSheet(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (entry.reason.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = entry.reason,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (entry.blocked) cs.error else cs.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
