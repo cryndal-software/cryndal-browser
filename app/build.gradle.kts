@@ -33,8 +33,8 @@ android {
         applicationId = "com.cryndal.browser"
         minSdk = 21
         targetSdk = 36
-        versionCode = 320
-        versionName = "3.2.0"
+        versionCode = 321
+        versionName = "3.2.1"
         resourceConfigurations += listOf("en", "bn")
     }
 

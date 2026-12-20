@@ -28,7 +28,7 @@
 
   <p>
     <a href="https://github.com/cryndal-software/cryndal-browser/releases">
-      <img src="https://img.shields.io/badge/Version-3.2.0-0B57D0?style=flat-square" alt="Version 3.2.0" />
+      <img src="https://img.shields.io/badge/Version-3.2.1-0B57D0?style=flat-square" alt="Version 3.2.1" />
     </a>
     <a href="https://github.com/cryndal-software/cryndal-browser/actions/workflows/build.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/cryndal-software/cryndal-browser/build.yml?branch=main&style=flat-square&label=Build" alt="Build Status" />
@@ -59,7 +59,7 @@
 ---
 
 > [!TIP]
-> **Cryndal Browser v3.2.0 (`versionCode 320`) is here.** A rebuilt ad blocker with filter lists, custom ABP/EasyList rules, popup and tap-redirect protection, cosmetic filtering and per-site allowlists, plus a redesigned video player with picture-in-picture, rotation modes, a quality picker, codec info and external player handoff. It installs over 3.1.2 and keeps your data.
+> **Cryndal Browser v3.2.1 (`versionCode 321`) is here.** YouTube downloads now open in **Cryndal Tube**. If the Tube app is missing, the browser finds its latest release, downloads it with a progress bar, verifies the APK and offers to install it, with retry and cancel. YouTube and Netflix pages keep their own player instead of being taken over by the built-in one, and the new Tube strings are translated into all 20 interface languages.
 
 ---
 
@@ -105,7 +105,7 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 - **Decoder & Stream Info**: Choose Auto, HW, SW or legacy decoder with automatic hardware-to-software fallback, see resolution, video/audio codec and stream format, open the stream in an external player (VLC/MX) or the browser, and get clear messages for 403/401 blocks, expired links, network errors and unsupported codecs.
 - **Categorized Website Media Sniffer**: Scans webpages (including DOM elements, lazy attributes, posters, iframes, and cross-origin network/resource streams), finds the best HLS/DASH master playlist, ranks video quality variants, stops listing the same stream twice, and organizes detected media into **Videos**, **Photos** (with live grid previews), **Audio**, and **Files** tabs.
 - **Multi-Connection Downloader**: Built-in parallel HTTP downloader with pause/resume, progress notifications, and optional handoff to external download managers (such as ADM or 1DM).
-- **YouTube Support & On-Device Muxing**: Resolves streams up to 1080p and merges separate video/audio tracks directly on the device into standard MP4 files via `MediaMuxer` (with optional `plugin/` helper support).
+- **YouTube via Cryndal Tube**: The YouTube download button opens the video in **Cryndal Tube**, which resolves streams up to 1080p and merges video and audio into standard MP4 files. If the Tube app is not installed, the browser downloads its latest release from GitHub, checks the APK and offers to install it, with a progress bar, retry and cancel.
 
 ### Privacy, Security & Developer Tools
 - **Site Panel**: Shows the encrypted connection, blocked, popup and redirect counts, per-site switches to allow ads or redirects, JavaScript, images and desktop site toggles, reader mode, view source, save offline, clear site cookies and a shortcut to Block settings.

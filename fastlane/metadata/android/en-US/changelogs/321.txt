@@ -1,0 +1,9 @@
+3.2.1
+
+- YouTube downloads now open in Cryndal Tube. If the Tube app is not installed,
+  the browser finds its latest release, downloads it with a progress bar, checks
+  the APK and offers to install it, with retry and cancel.
+- YouTube and Netflix pages keep their own video player; the built-in player no
+  longer takes those pages over.
+- The YouTube download button is now a compact round button.
+- Cryndal Tube strings translated into all 20 interface languages.
