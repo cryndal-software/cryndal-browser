@@ -274,7 +274,7 @@
   "আওয়াজ চালু": "Ses açık",
   "অডিও ট্র্যাক": "Ses parçası",
   "অডিও ট্র্যাক নেই": "Ses parçası yok",
-  "চলবে না": "desteklenmiyor",
+  "চলবে না": "Desteklenmiyor",
   "সফটওয়্যার ডিকোডার": "Yazılım çözücü",
   "হার্ডওয়্যার ডিকোডার": "Donanım çözücü",
   "প্লেয়ারে চালান": "Oynatıcıda oynat",
@@ -798,5 +798,13 @@
   "ল্যান্ডস্কেপ": "Landscape",
   "সর্বদা পোর্ট্রেটে রাখবে": "Always stay in portrait mode",
   "সর্বদা ল্যান্ডস্কেপে রাখবে": "Always stay in landscape mode",
-  "স্ক্রিন রোটেশন": "Screen rotation"
+  "স্ক্রিন রোটেশন": "Screen rotation",
+  "কোয়ালিটি": "Kalite",
+  "ভিডিও কোয়ালিটি": "Video kalitesi",
+  "অটো (উচ্চ মান)": "Otomatik (Yüksek)",
+  "নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে": "Yüksek kalitede başlar ve ağa uyum sağlar",
+  "সর্বোচ্চ": "En yüksek",
+  "সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে": "Her zaman en yüksek çözünürlüğe sabitler",
+  "এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে": "Bu video için yalnızca bir kalite mevcut",
+  "কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি": "Ayrı kalite parçası bulunamadı"
 }

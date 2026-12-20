@@ -274,7 +274,7 @@
   "আওয়াজ চালু": "Bunyi hidup",
   "অডিও ট্র্যাক": "Trek audio",
   "অডিও ট্র্যাক নেই": "Tiada trek audio",
-  "চলবে না": "tidak disokong",
+  "চলবে না": "Tidak disokong",
   "সফটওয়্যার ডিকোডার": "Penyahkod perisian",
   "হার্ডওয়্যার ডিকোডার": "Penyahkod perkakasan",
   "প্লেয়ারে চালান": "Main dalam pemain",
@@ -798,5 +798,13 @@
   "ল্যান্ডস্কেপ": "Landscape",
   "সর্বদা পোর্ট্রেটে রাখবে": "Always stay in portrait mode",
   "সর্বদা ল্যান্ডস্কেপে রাখবে": "Always stay in landscape mode",
-  "স্ক্রিন রোটেশন": "Screen rotation"
+  "স্ক্রিন রোটেশন": "Screen rotation",
+  "কোয়ালিটি": "Kualiti",
+  "ভিডিও কোয়ালিটি": "Kualiti video",
+  "অটো (উচ্চ মান)": "Auto (Tinggi)",
+  "নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে": "Mula tinggi dan menyesuaikan mengikut rangkaian",
+  "সর্বোচ্চ": "Tertinggi",
+  "সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে": "Sentiasa kunci pada resolusi tertinggi",
+  "এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে": "Hanya satu kualiti tersedia untuk video ini",
+  "কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি": "Tiada trek kualiti berasingan ditemui"
 }

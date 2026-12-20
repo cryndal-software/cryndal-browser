@@ -274,7 +274,7 @@
   "আওয়াজ চালু": "Suara aktif",
   "অডিও ট্র্যাক": "Trek audio",
   "অডিও ট্র্যাক নেই": "Tidak ada trek audio",
-  "চলবে না": "tidak didukung",
+  "চলবে না": "Tidak didukung",
   "সফটওয়্যার ডিকোডার": "Dekoder perangkat lunak",
   "হার্ডওয়্যার ডিকোডার": "Dekoder perangkat keras",
   "প্লেয়ারে চালান": "Putar di pemutar",
@@ -798,5 +798,13 @@
   "ল্যান্ডস্কেপ": "Lanskap",
   "সর্বদা পোর্ট্রেটে রাখবে": "Always stay in portrait mode",
   "সর্বদা ল্যান্ডস্কেপে রাখবে": "Always stay in landscape mode",
-  "স্ক্রিন রোটেশন": "Rotasi layar"
+  "স্ক্রিন রোটেশন": "Rotasi layar",
+  "কোয়ালিটি": "Kualitas",
+  "ভিডিও কোয়ালিটি": "Kualitas video",
+  "অটো (উচ্চ মান)": "Otomatis (Tinggi)",
+  "নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে": "Mulai tinggi dan menyesuaikan jaringan",
+  "সর্বোচ্চ": "Tertinggi",
+  "সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে": "Selalu kunci ke resolusi tertinggi",
+  "এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে": "Hanya satu kualitas tersedia untuk video ini",
+  "কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি": "Tidak ada trek kualitas terpisah"
 }

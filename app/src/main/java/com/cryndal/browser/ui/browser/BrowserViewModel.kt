@@ -4654,10 +4654,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             requestHost = targetHost,
             pageUrl = tab.url,
             isMainFrame = true,
-            isPopup = true
+            isPopup = tab.openedWithoutGesture
         )
         if (decision.blocked) {
             recordBlockedRedirect(tab, url, targetHost.orEmpty(), decision.reason)
+            return true
+        }
+        if (!decision.isException && AdBlock.isBlocked(targetHost)) {
+            recordBlockedRedirect(tab, url, targetHost.orEmpty(), "Blocked host: ${targetHost.orEmpty()}")
             return true
         }
 

@@ -185,6 +185,9 @@ object AdBlock {
             isThirdParty: Boolean
         ): Boolean {
             if (typeMask != 0 && (typeMask and reqType.bit) == 0) return false
+            if (pageHostLower.isEmpty() && (thirdParty != null || includeDomains != null || excludeDomains != null)) {
+                return false
+            }
             if (thirdParty != null && thirdParty != isThirdParty) return false
             if (includeDomains != null && includeDomains.none { hostMatches(pageHostLower, it) }) return false
             if (excludeDomains != null && excludeDomains.any { hostMatches(pageHostLower, it) }) return false
@@ -762,6 +765,11 @@ object AdBlock {
             if (line.isEmpty() || line[0] == '!' || line[0] == '#') return
             if (line[0] == '[') return // [Adblock Plus 2.0] header
 
+            // Skip extended/procedural/scriptlet injection syntax unsupported by plain CSS injector
+            if (line.contains("#?#") || line.contains("#$#") || line.contains("#$?#") ||
+                line.contains("#@?#") || line.contains("#@$#")
+            ) return
+
             // Cosmetic rule: ## or #@#
             val excIdx = line.indexOf("#@#")
             if (excIdx >= 0) {
@@ -771,7 +779,7 @@ object AdBlock {
                 if (domPart.isBlank()) return
                 domPart.split(',').forEach { rawDom ->
                     val d = cleanHost(rawDom)
-                    if (d.isNotEmpty()) {
+                    if (d.isNotEmpty() && !d.startsWith("~")) {
                         hostCosmeticExceptions.getOrPut(d) { HashSet() }.add(sel)
                     }
                 }
@@ -782,8 +790,13 @@ object AdBlock {
                 val domPart = line.substring(0, cosIdx)
                 val sel = line.substring(cosIdx + 2).trim()
                 // Skip ABP scriptlet/extended procedural syntax in CSS injector safely
-                if (sel.isEmpty() || sel.startsWith("+js(") || sel.contains(":has-text(") ||
-                    sel.contains(":xpath(") || SAFE_CSS_REJECT.containsMatchIn(sel)
+                if (sel.isEmpty() || sel.startsWith("+js(") || sel.startsWith("^") ||
+                    sel.contains(":has-text(") || sel.contains(":xpath(") ||
+                    sel.contains(":matches-css(") || sel.contains(":matches-path(") ||
+                    sel.contains(":upward(") || sel.contains(":remove(") ||
+                    sel.contains(":style(") || sel.contains(":-abp-") ||
+                    sel.contains(":watch-attr(") || sel.contains(":others(") ||
+                    sel.contains(":nth-ancestor(") || SAFE_CSS_REJECT.containsMatchIn(sel)
                 ) return
                 if (domPart.isBlank()) {
                     if (genericCosmetic.size < MAX_GENERIC_COSMETIC && genericCosmeticSeen.add(sel)) {
@@ -982,8 +995,8 @@ object AdBlock {
                     opt == "important" -> important = true
                     opt == "script" -> typeMask = typeMask or AdRequestType.SCRIPT.bit
                     opt == "image" -> typeMask = typeMask or AdRequestType.IMAGE.bit
-                    opt == "stylesheet" -> typeMask = typeMask or AdRequestType.STYLESHEET.bit
-                    opt == "subdocument" -> typeMask = typeMask or AdRequestType.SUBDOCUMENT.bit
+                    opt == "stylesheet" || opt == "css" -> typeMask = typeMask or AdRequestType.STYLESHEET.bit
+                    opt == "subdocument" || opt == "frame" -> typeMask = typeMask or AdRequestType.SUBDOCUMENT.bit
                     opt == "xmlhttprequest" || opt == "xhr" -> typeMask = typeMask or AdRequestType.XHR.bit
                     opt == "media" -> typeMask = typeMask or AdRequestType.MEDIA.bit
                     opt == "document" -> typeMask = typeMask or AdRequestType.DOCUMENT.bit
@@ -1006,7 +1019,10 @@ object AdBlock {
                             }
                         }
                     }
-                    // Ignore unsupported modifiers like redirect=, csp=, generichide
+                    // Skip any rule with unsupported modifiers ($badfilter, $generichide, $elemhide,
+                    // $csp=, $removeparam=, $redirect=, $denyallow=, $header=, $ping, $font, etc.)
+                    // so they never degrade into overly broad full-domain block rules.
+                    else -> return null
                 }
             }
         }
@@ -1035,6 +1051,9 @@ object AdBlock {
             anchorStart = true
             pattern = pattern.substring(1)
         }
+
+        // Never compile an empty match-all network rule
+        if (domainAnchor == null && pattern.isEmpty()) return null
 
         return NetRule(
             raw = rawLine,

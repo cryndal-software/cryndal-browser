@@ -274,7 +274,7 @@
   "আওয়াজ চালু": "Đã bật âm thanh",
   "অডিও ট্র্যাক": "Kênh âm thanh",
   "অডিও ট্র্যাক নেই": "Không có kênh âm thanh",
-  "চলবে না": "không hỗ trợ",
+  "চলবে না": "Không hỗ trợ",
   "সফটওয়্যার ডিকোডার": "Bộ giải mã phần mềm",
   "হার্ডওয়্যার ডিকোডার": "Bộ giải mã phần cứng",
   "প্লেয়ারে চালান": "Phát trong trình phát",
@@ -798,5 +798,13 @@
   "ল্যান্ডস্কেপ": "Ngang",
   "সর্বদা পোর্ট্রেটে রাখবে": "Always stay in portrait mode",
   "সর্বদা ল্যান্ডস্কেপে রাখবে": "Always stay in landscape mode",
-  "স্ক্রিন রোটেশন": "Xoay màn hình"
+  "স্ক্রিন রোটেশন": "Xoay màn hình",
+  "কোয়ালিটি": "Chất lượng",
+  "ভিডিও কোয়ালিটি": "Chất lượng video",
+  "অটো (উচ্চ মান)": "Tự động (Cao)",
+  "নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে": "Bắt đầu ở mức cao và tự thích ứng mạng",
+  "সর্বোচ্চ": "Cao nhất",
+  "সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে": "Luôn khóa ở độ phân giải cao nhất",
+  "এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে": "Video này chỉ có một chất lượng",
+  "কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি": "Không tìm thấy luồng chất lượng riêng"
 }

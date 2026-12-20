@@ -274,7 +274,7 @@
   "আওয়াজ চালু": "Son activé",
   "অডিও ট্র্যাক": "Piste audio",
   "অডিও ট্র্যাক নেই": "Aucune piste audio",
-  "চলবে না": "non pris en charge",
+  "চলবে না": "Non pris en charge",
   "সফটওয়্যার ডিকোডার": "Décodeur logiciel",
   "হার্ডওয়্যার ডিকোডার": "Décodeur matériel",
   "প্লেয়ারে চালান": "Lire dans le lecteur",
@@ -798,5 +798,13 @@
   "ল্যান্ডস্কেপ": "Paysage",
   "সর্বদা পোর্ট্রেটে রাখবে": "Always stay in portrait mode",
   "সর্বদা ল্যান্ডস্কেপে রাখবে": "Always stay in landscape mode",
-  "স্ক্রিন রোটেশন": "Rotation de l'écran"
+  "স্ক্রিন রোটেশন": "Rotation de l'écran",
+  "কোয়ালিটি": "Qualité",
+  "ভিডিও কোয়ালিটি": "Qualité vidéo",
+  "অটো (উচ্চ মান)": "Auto (Haute)",
+  "নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে": "Démarre en haute qualité et s'adapte au réseau",
+  "সর্বোচ্চ": "Maximale",
+  "সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে": "Toujours verrouiller la résolution maximale",
+  "এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে": "Une seule qualité est disponible pour cette vidéo",
+  "কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি": "Aucune piste de qualité distincte trouvée"
 }

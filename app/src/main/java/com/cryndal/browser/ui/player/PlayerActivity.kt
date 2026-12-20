@@ -58,16 +58,22 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets as ComposeWindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -135,6 +141,9 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import com.cryndal.browser.R
 import com.cryndal.browser.core.Lang
@@ -183,6 +192,20 @@ private data class TrackOption(
     val selected: Boolean
 )
 
+private data class VideoQualityOption(
+    val label: String,
+    val detail: String,
+    val shortEdge: Int,
+    val width: Int,
+    val height: Int,
+    val bitrate: Int,
+    val frameRate: Float,
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val supported: Boolean,
+    val selected: Boolean
+)
+
 private data class PlaybackErrorInfo(
     val title: String,
     val detail: String,
@@ -200,6 +223,9 @@ class PlayerActivity : ComponentActivity() {
 
     companion object {
         const val RESULT_FALLBACK_WEB = 4201
+        private const val QUALITY_AUTO = 0
+        private const val QUALITY_HIGHEST = -1
+        private const val DEFAULT_INITIAL_BITRATE_BPS = 12_000_000L
         private const val DEFAULT_UA =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
     }
@@ -257,6 +283,9 @@ class PlayerActivity : ComponentActivity() {
     private var showRemainingTime by mutableStateOf(false)
     private var audioTracks by mutableStateOf<List<TrackOption>>(emptyList())
     private var subtitleTracks by mutableStateOf<List<TrackOption>>(emptyList())
+    private var videoQualities by mutableStateOf<List<VideoQualityOption>>(emptyList())
+    private var selectedQualityTarget by mutableIntStateOf(QUALITY_AUTO)
+    private var appliedQualityOverrideOnce = false
     private var playbackError by mutableStateOf<PlaybackErrorInfo?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -274,6 +303,13 @@ class PlayerActivity : ComponentActivity() {
         val savedRotation = prefs.getString("player_rotation_mode", RotationMode.AUTO.name)
         rotationMode = RotationMode.entries.firstOrNull { it.name == savedRotation } ?: RotationMode.AUTO
         requestedOrientation = rotationMode.orientation
+        selectedQualityTarget = prefs.getInt("player_quality_target", QUALITY_AUTO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
 
         url = intent.getStringExtra("url").orEmpty().trim()
         audioUrl = intent.getStringExtra("audioUrl").orEmpty().trim()
@@ -467,7 +503,34 @@ class PlayerActivity : ComponentActivity() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
+        // Start with a high initial bandwidth estimate and uncapped viewport/resolution
+        // so adaptive 1080p/1440p/4K streams do not get stuck at 360p (especially in portrait).
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(this)
+            .setInitialBitrateEstimate(DEFAULT_INITIAL_BITRATE_BPS)
+            .build()
+        val adaptiveFactory = AdaptiveTrackSelection.Factory(
+            /* minDurationForQualityIncreaseMs = */ 2_000,
+            /* maxDurationForQualityDecreaseMs = */ 15_000,
+            /* minDurationToRetainAfterDiscardMs = */ 8_000,
+            /* bandwidthFraction = */ 0.85f
+        )
+        val trackSelector = DefaultTrackSelector(this, adaptiveFactory).apply {
+            parameters = buildUponParameters()
+                .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
+                .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                .setMaxVideoBitrate(Int.MAX_VALUE)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(false)
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+                .setForceHighestSupportedBitrate(selectedQualityTarget == QUALITY_HIGHEST)
+                .build()
+        }
+        appliedQualityOverrideOnce = false
+
         val player = ExoPlayer.Builder(this, renderersFactory)
+            .setTrackSelector(trackSelector)
+            .setBandwidthMeter(bandwidthMeter)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
@@ -511,6 +574,7 @@ class PlayerActivity : ComponentActivity() {
             override fun onTracksChanged(tracks: Tracks) {
                 val aOpts = mutableListOf<TrackOption>()
                 val tOpts = mutableListOf<TrackOption>()
+                val rawVOpts = mutableListOf<VideoQualityOption>()
                 var aCount = 0
                 var tCount = 0
                 var vCodec = ""
@@ -520,11 +584,54 @@ class PlayerActivity : ComponentActivity() {
                     when (g.type) {
                         C.TRACK_TYPE_VIDEO -> {
                             for (tIdx in 0 until g.length) {
-                                if (g.isTrackSelected(tIdx)) {
-                                    val fmt = g.getTrackFormat(tIdx)
+                                val fmt = g.getTrackFormat(tIdx)
+                                val w = fmt.width.coerceAtLeast(0)
+                                val h = fmt.height.coerceAtLeast(0)
+                                val shortEdge = when {
+                                    w > 0 && h > 0 -> minOf(w, h)
+                                    h > 0 -> h
+                                    else -> 0
+                                }
+                                val br = fmt.bitrate.coerceAtLeast(0)
+                                val fps = fmt.frameRate.takeIf { it > 0f } ?: 0f
+                                val selected = g.isTrackSelected(tIdx)
+                                if (selected) {
                                     val mimeShort = fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.US).orEmpty()
-                                    val fps = if (fmt.frameRate > 0f) " ${fmt.frameRate.toInt()}fps" else ""
-                                    vCodec = "$mimeShort$fps".trim()
+                                    val fpsStr = if (fps > 0f) " ${fps.toInt()}fps" else ""
+                                    vCodec = "$mimeShort$fpsStr".trim()
+                                }
+                                if (shortEdge > 0) {
+                                    val baseLabel = when {
+                                        shortEdge >= 2160 -> "4K (${shortEdge}p)"
+                                        else -> "${shortEdge}p"
+                                    }
+                                    val label = if (fps >= 48f) "$baseLabel ${fps.toInt()}fps" else baseLabel
+                                    val detail = buildString {
+                                        if (w > 0 && h > 0) append("${w}×${h}")
+                                        if (br > 0) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append(formatBitrate(br))
+                                        }
+                                        if (!g.isTrackSupported(tIdx)) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append(Lang.t("চলবে না"))
+                                        }
+                                    }
+                                    rawVOpts.add(
+                                        VideoQualityOption(
+                                            label = label,
+                                            detail = detail,
+                                            shortEdge = shortEdge,
+                                            width = w,
+                                            height = h,
+                                            bitrate = br,
+                                            frameRate = fps,
+                                            groupIndex = gIdx,
+                                            trackIndex = tIdx,
+                                            supported = g.isTrackSupported(tIdx),
+                                            selected = selected
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -573,10 +680,41 @@ class PlayerActivity : ComponentActivity() {
                         }
                     }
                 }
+                // Deduplicate video qualities by (shortEdge, fps bucket, supported) keeping selected or highest bitrate
+                val dedupedVOpts = rawVOpts
+                    .groupBy { Triple(it.shortEdge, if (it.frameRate >= 48f) 60 else 30, it.supported) }
+                    .values
+                    .map { group ->
+                        group.firstOrNull { it.selected } ?: group.maxByOrNull { it.bitrate } ?: group.first()
+                    }
+                    .sortedWith(
+                        compareByDescending<VideoQualityOption> { it.supported }
+                            .thenByDescending { it.shortEdge }
+                            .thenByDescending { it.frameRate }
+                            .thenByDescending { it.bitrate }
+                    )
                 audioTracks = aOpts
                 subtitleTracks = tOpts
+                videoQualities = dedupedVOpts
                 if (vCodec.isNotEmpty()) videoCodecLabel = vCodec
                 if (aCodec.isNotEmpty()) audioCodecLabel = aCodec
+
+                // Re-apply a previously pinned resolution target once after player start / HW->SW switch
+                if (!appliedQualityOverrideOnce && selectedQualityTarget > 0 && dedupedVOpts.isNotEmpty()) {
+                    appliedQualityOverrideOnce = true
+                    val supportedOpts = dedupedVOpts.filter { it.supported }
+                    val exact = supportedOpts.firstOrNull { it.shortEdge == selectedQualityTarget }
+                        ?: supportedOpts.filter { it.shortEdge <= selectedQualityTarget }.maxByOrNull { it.shortEdge }
+                    if (exact != null && !exact.selected) {
+                        val g = player.currentTracks.groups.getOrNull(exact.groupIndex)
+                        if (g != null) {
+                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                                .setForceHighestSupportedBitrate(false)
+                                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, exact.trackIndex))
+                                .build()
+                        }
+                    }
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -833,6 +971,65 @@ class PlayerActivity : ComponentActivity() {
         PrefsStore.prefs(this).edit().putString("player_rotation_mode", mode.name).apply()
     }
 
+    private fun saveQualityTarget(target: Int) {
+        selectedQualityTarget = target
+        PrefsStore.prefs(this).edit().putInt("player_quality_target", target).apply()
+    }
+
+    private fun applyQualityAuto() {
+        saveQualityTarget(QUALITY_AUTO)
+        val p = exoPlayer ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setForceHighestSupportedBitrate(false)
+            .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
+            .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .build()
+    }
+
+    private fun applyQualityHighest() {
+        saveQualityTarget(QUALITY_HIGHEST)
+        val p = exoPlayer ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+            .setForceHighestSupportedBitrate(true)
+            .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
+            .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .build()
+    }
+
+    private fun applyQualityOption(opt: VideoQualityOption) {
+        saveQualityTarget(opt.shortEdge)
+        val p = exoPlayer ?: return
+        val g = p.currentTracks.groups.getOrNull(opt.groupIndex) ?: return
+        p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .setForceHighestSupportedBitrate(false)
+            .setViewportSize(Int.MAX_VALUE, Int.MAX_VALUE, false)
+            .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, opt.trackIndex))
+            .build()
+    }
+
+    private fun qualityPillLabel(): String {
+        val current = resolutionBadge()
+        return when (selectedQualityTarget) {
+            QUALITY_HIGHEST -> if (current.isNotEmpty()) current else Lang.t("সর্বোচ্চ")
+            QUALITY_AUTO -> if (current.isNotEmpty()) current else Lang.t("কোয়ালিটি")
+            else -> "${selectedQualityTarget}p"
+        }
+    }
+
+    private fun formatBitrate(bps: Int): String {
+        return if (bps >= 1_000_000) {
+            String.format(Locale.US, "%.1f Mbps", bps / 1_000_000f)
+        } else {
+            "${(bps / 1000).coerceAtLeast(1)} kbps"
+        }
+    }
+
     private fun currentPos(): Long {
         return if (useLegacy) {
             (legacyVideoView?.currentPosition ?: 0).toLong()
@@ -914,6 +1111,7 @@ class PlayerActivity : ComponentActivity() {
         var controlsVisible by remember { mutableStateOf(true) }
         var showAudioDialog by remember { mutableStateOf(false) }
         var showSubtitleDialog by remember { mutableStateOf(false) }
+        var showQualityDialog by remember { mutableStateOf(false) }
         var showSpeedDialog by remember { mutableStateOf(false) }
         var showDecoderDialog by remember { mutableStateOf(false) }
         var showRotationDialog by remember { mutableStateOf(false) }
@@ -1211,7 +1409,11 @@ class PlayerActivity : ComponentActivity() {
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .statusBarsPadding()
+                    .windowInsetsPadding(
+                        ComposeWindowInsets.statusBars
+                            .union(ComposeWindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                    )
                     .padding(top = 64.dp)
             ) {
                 Surface(
@@ -1284,6 +1486,11 @@ class PlayerActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.86f))
+                        .windowInsetsPadding(
+                            ComposeWindowInsets.statusBars
+                                .union(ComposeWindowInsets.navigationBars)
+                                .union(ComposeWindowInsets.displayCutout)
+                        )
                         .padding(24.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1412,6 +1619,9 @@ class PlayerActivity : ComponentActivity() {
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.CenterStart)
+                    .windowInsetsPadding(
+                        ComposeWindowInsets.displayCutout.only(WindowInsetsSides.Start)
+                    )
                     .padding(start = 24.dp)
             ) {
                 Surface(
@@ -1456,17 +1666,21 @@ class PlayerActivity : ComponentActivity() {
                 exit = fadeOut()
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Top Bar
+                    // Top Bar (clears camera notch/cutout in both portrait and landscape)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.TopCenter)
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Black.copy(alpha = 0.80f), Color.Transparent)
+                                    listOf(Color.Black.copy(alpha = 0.84f), Color.Black.copy(alpha = 0.38f), Color.Transparent)
                                 )
                             )
-                            .statusBarsPadding()
+                            .windowInsetsPadding(
+                                ComposeWindowInsets.statusBars
+                                    .union(ComposeWindowInsets.displayCutout)
+                                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                            )
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1491,14 +1705,22 @@ class PlayerActivity : ComponentActivity() {
                             )
                             val badge = resolutionBadge()
                             if (badge.isNotEmpty() || videoCodecLabel.isNotEmpty()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     if (badge.isNotEmpty()) {
                                         Text(
-                                            text = badge,
+                                            text = "$badge ▾",
                                             color = cs.primary,
                                             fontSize = 11.sp,
                                             fontFamily = JetBrainsMonoFamily,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .clickable { showQualityDialog = true }
+                                                .padding(horizontal = 2.dp, vertical = 1.dp)
+                                                .testTag("player_quality_badge")
                                         )
                                     }
                                     if (videoCodecLabel.isNotEmpty()) {
@@ -1594,6 +1816,11 @@ class PlayerActivity : ComponentActivity() {
                                 expanded = showMoreMenu,
                                 onDismissRequest = { showMoreMenu = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text("${Lang.t("কোয়ালিটি")}: ${qualityPillLabel()}") },
+                                    leadingIcon = { Icon(painterResource(R.drawable.ic_settings), contentDescription = null) },
+                                    onClick = { showMoreMenu = false; showQualityDialog = true }
+                                )
                                 DropdownMenuItem(
                                     text = { Text("${Lang.t("রোটেশন")}: ${Lang.t(rotationMode.labelKey)}") },
                                     leadingIcon = { Icon(painterResource(R.drawable.ic_screen_rotation), contentDescription = null) },
@@ -1711,7 +1938,11 @@ class PlayerActivity : ComponentActivity() {
                                     listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
                                 )
                             )
-                            .navigationBarsPadding()
+                            .windowInsetsPadding(
+                                ComposeWindowInsets.navigationBars
+                                    .union(ComposeWindowInsets.displayCutout)
+                                    .only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                            )
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         val effectiveDuration = durationMs.coerceAtLeast(1L)
@@ -1815,6 +2046,13 @@ class PlayerActivity : ComponentActivity() {
                                 )
                             }
                             ControlPill(
+                                iconRes = R.drawable.ic_settings,
+                                text = qualityPillLabel(),
+                                active = selectedQualityTarget != QUALITY_AUTO,
+                                tag = "player_quality_button",
+                                onClick = { showQualityDialog = true }
+                            )
+                            ControlPill(
                                 iconRes = R.drawable.ic_audiotrack,
                                 text = Lang.t("অডিও"),
                                 active = audioTracks.size > 1,
@@ -1868,6 +2106,160 @@ class PlayerActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+
+        // Video Quality / Resolution Dialog
+        if (showQualityDialog) {
+            AlertDialog(
+                onDismissRequest = { showQualityDialog = false },
+                title = { Text(Lang.t("ভিডিও কোয়ালিটি")) },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        // Auto (High initial bitrate, adapts smoothly)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    applyQualityAuto()
+                                    showQualityDialog = false
+                                    hudOverlay = HudOverlay("HD", Lang.t("অটো (উচ্চ মান)"))
+                                }
+                                .padding(vertical = 11.dp, horizontal = 12.dp)
+                                .testTag("player_quality_auto"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = Lang.t("অটো (উচ্চ মান)"),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selectedQualityTarget == QUALITY_AUTO) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                Text(
+                                    text = Lang.t("নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            if (selectedQualityTarget == QUALITY_AUTO) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        // Highest supported (locked max)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    applyQualityHighest()
+                                    showQualityDialog = false
+                                    hudOverlay = HudOverlay("4K", Lang.t("সর্বোচ্চ"))
+                                }
+                                .padding(vertical = 11.dp, horizontal = 12.dp)
+                                .testTag("player_quality_highest"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = Lang.t("সর্বোচ্চ"),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selectedQualityTarget == QUALITY_HIGHEST) FontWeight.SemiBold else FontWeight.Normal
+                                )
+                                Text(
+                                    text = Lang.t("সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                            }
+                            if (selectedQualityTarget == QUALITY_HIGHEST) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_check),
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        if (videoQualities.isNotEmpty()) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            videoQualities.forEach { opt ->
+                                val isPinned = selectedQualityTarget == opt.shortEdge
+                                val isActive = isPinned || (selectedQualityTarget != QUALITY_AUTO && selectedQualityTarget != QUALITY_HIGHEST && opt.selected)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(enabled = opt.supported) {
+                                            applyQualityOption(opt)
+                                            showQualityDialog = false
+                                            hudOverlay = HudOverlay("HD", opt.label)
+                                        }
+                                        .padding(vertical = 11.dp, horizontal = 12.dp)
+                                        .testTag("player_quality_${opt.shortEdge}p"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = opt.label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (opt.supported) cs.onSurface else cs.onSurfaceVariant
+                                        )
+                                        if (opt.detail.isNotEmpty()) {
+                                            Text(
+                                                text = opt.detail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontFamily = JetBrainsMonoFamily,
+                                                color = cs.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (isActive || (selectedQualityTarget == QUALITY_AUTO && opt.selected)) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_check),
+                                            contentDescription = null,
+                                            tint = if (isActive) cs.primary else cs.onSurfaceVariant,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (videoQualities.size == 1) {
+                                Text(
+                                    text = Lang.t("এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে"),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = Lang.t("কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showQualityDialog = false }) { Text(Lang.t("বন্ধ")) }
+                }
+            )
         }
 
         // Rotation Mode Dialog (Auto / Landscape / Portrait)

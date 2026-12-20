@@ -875,7 +875,16 @@ object Lang {
         "ল্যান্ডস্কেপ" to "Landscape",
         "সর্বদা পোর্ট্রেটে রাখবে" to "Always stay in portrait mode",
         "সর্বদা ল্যান্ডস্কেপে রাখবে" to "Always stay in landscape mode",
-        "স্ক্রিন রোটেশন" to "Screen rotation"
+        "স্ক্রিন রোটেশন" to "Screen rotation",
+        "কোয়ালিটি" to "Quality",
+        "ভিডিও কোয়ালিটি" to "Video quality",
+        "অটো (উচ্চ মান)" to "Auto (High)",
+        "নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে" to "Starts high and adapts to your network",
+        "সর্বোচ্চ" to "Highest",
+        "সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে" to "Always lock to the highest resolution",
+        "এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে" to "Only one quality is available for this video",
+        "কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি" to "No separate quality tracks found",
+        "চলবে না" to "Unsupported"
     )
 
     fun init(context: Context, p: SharedPreferences?) {

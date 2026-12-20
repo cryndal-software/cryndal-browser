@@ -274,7 +274,7 @@
   "আওয়াজ চালু": "Ton ein",
   "অডিও ট্র্যাক": "Audiospur",
   "অডিও ট্র্যাক নেই": "Keine Audiospur",
-  "চলবে না": "nicht unterstützt",
+  "চলবে না": "Nicht unterstützt",
   "সফটওয়্যার ডিকোডার": "Software-Decoder",
   "হার্ডওয়্যার ডিকোডার": "Hardware-Decoder",
   "প্লেয়ারে চালান": "Im Player abspielen",
@@ -798,5 +798,13 @@
   "ল্যান্ডস্কেপ": "Querformat",
   "সর্বদা পোর্ট্রেটে রাখবে": "Always stay in portrait mode",
   "সর্বদা ল্যান্ডস্কেপে রাখবে": "Always stay in landscape mode",
-  "স্ক্রিন রোটেশন": "Bildschirmdrehung"
+  "স্ক্রিন রোটেশন": "Bildschirmdrehung",
+  "কোয়ালিটি": "Qualität",
+  "ভিডিও কোয়ালিটি": "Videoqualität",
+  "অটো (উচ্চ মান)": "Auto (Hoch)",
+  "নেটওয়ার্ক অনুযায়ী সেরা মান চালাবে": "Startet hoch und passt sich dem Netzwerk an",
+  "সর্বোচ্চ": "Höchste",
+  "সবসময় সর্বোচ্চ রেজোলিউশনে রাখবে": "Immer auf höchste Auflösung festlegen",
+  "এই ভিডিওতে একটি মাত্র কোয়ালিটি আছে": "Für dieses Video ist nur eine Qualität verfügbar",
+  "কোনো আলাদা কোয়ালিটি ট্র্যাক পাওয়া যায়নি": "Keine separaten Qualitätsspuren gefunden"
 }
