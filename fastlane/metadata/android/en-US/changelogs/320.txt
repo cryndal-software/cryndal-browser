@@ -1,0 +1,37 @@
+3.2.0
+
+- Powerful ad blocker, rebuilt from the ground up:
+  - A full Block settings screen with a master switch, live blocked counters
+    and a breakdown of rules, popups and redirects.
+  - Filter list subscriptions: EasyList, EasyPrivacy, Peter Lowe's Ad &
+    Tracking List and Fanboy's Annoyance & Popup List, plus any list added by
+    URL. Update all at once, or let it refresh once a day on Wi-Fi.
+  - My filters: write ABP / EasyList rules yourself; Mark as Ad rules are
+    saved here too, with import and export.
+  - Cosmetic filtering hides empty ad boxes and overlays at page load, and
+    safe scriptlets stop cross-origin iframe window.open and popunders.
+  - Popup policy: block, ask first or allow. Scripted popups and popunders
+    without a tap are caught.
+  - Tap redirect guard stops unexpected redirects to other domains after taps.
+  - Per-site control: allow ads on this site, allow redirects on this site,
+    and an allowlist. The site panel shows popup and redirect counts and opens
+    Block settings. A blocked page shows the reason in a banner.
+- Video player redesigned:
+  - Picture-in-picture on Android 8.0 and newer.
+  - Screen rotation: auto (follows the phone sensor), landscape or portrait.
+  - Video quality menu: Auto (High), Highest, or a specific resolution. It
+    picks the right HLS/DASH master playlist, ranks quality variants and
+    remembers your choice.
+  - Video info panel: resolution, video and audio codec, stream format,
+    decoder (Auto, HW, SW, legacy), subtitle tracks, loop, screen lock, and
+    an option to open the stream in an external player (VLC/MX) or the browser.
+  - Automatic fallback from the hardware decoder to the software decoder with
+    a message, and clearer errors for 403/401 blocks, expired links, network
+    errors and unsupported codecs.
+  - Media detector finds the best master playlist, ranks video quality and
+    stops listing the same stream twice.
+- New ad blocker, player and video quality labels translated into all 20
+  interface languages.
+- Many bug fixes across ad blocking, popup and redirect handling, playback,
+  quality switching, picture-in-picture and navigation.
+- Installs over 3.1.2 and keeps your data.

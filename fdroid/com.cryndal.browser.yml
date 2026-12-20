@@ -50,6 +50,13 @@ RepoType: git
 Repo: https://github.com/cryndal-software/cryndal-browser.git
 
 Builds:
+  - versionName: 3.2.0
+    versionCode: 320
+    commit: v3.2.0
+    subdir: .
+    gradle:
+      - assembleRelease
+    output: app/build/outputs/apk/release/app-release-unsigned.apk
   - versionName: 3.1.2
     versionCode: 312
     commit: v3.1.2
@@ -81,5 +88,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 3.1.2
-CurrentVersionCode: 312
+CurrentVersion: 3.2.0
+CurrentVersionCode: 320

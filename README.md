@@ -28,7 +28,7 @@
 
   <p>
     <a href="https://github.com/cryndal-software/cryndal-browser/releases">
-      <img src="https://img.shields.io/badge/Version-3.1.2-0B57D0?style=flat-square" alt="Version 3.1.2" />
+      <img src="https://img.shields.io/badge/Version-3.2.0-0B57D0?style=flat-square" alt="Version 3.2.0" />
     </a>
     <a href="https://github.com/cryndal-software/cryndal-browser/actions/workflows/build.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/cryndal-software/cryndal-browser/build.yml?branch=main&style=flat-square&label=Build" alt="Build Status" />
@@ -59,7 +59,7 @@
 ---
 
 > [!TIP]
-> **Cryndal Browser v3.1.2 (`versionCode 312`) is here.** Pick what opens on launch — continue where you left off, the Home page or a specific website — and choose the browser engine: the built-in Cryndal WebView with ad blocking, extensions and userscripts, or Chrome Custom Tab. The tab grid can be reordered by holding a tab, tab previews survive a restart, and a round of bugs is fixed. It installs over 3.1.1 and keeps your data.
+> **Cryndal Browser v3.2.0 (`versionCode 320`) is here.** A rebuilt ad blocker with filter lists, custom ABP/EasyList rules, popup and tap-redirect protection, cosmetic filtering and per-site allowlists, plus a redesigned video player with picture-in-picture, rotation modes, a quality picker, codec info and external player handoff. It installs over 3.1.2 and keeps your data.
 
 ---
 
@@ -91,13 +91,15 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 - **JavaScript Dialogs & Permissions**: `alert`, `confirm`, `prompt` and the leave-page warning show as native dialogs, site permission requests are answered in-app, and `data:` URL downloads are saved.
 
 ### Media Player & Smart Downloads
-- **Built-in Media3 ExoPlayer**: Plays `MP4`, `WebM`, `MKV`, `MOV`, `MP3`, `M4A`, `HLS (.m3u8)`, and `DASH (.mpd)` streams with gesture controls (brightness, volume, seek), aspect ratio modes (`Fit`, `Fill`, `Stretch`), `0.5x`–`2.0x` playback speed, audio track switching, and hardware/software decoder fallback.
+- **Built-in Media3 ExoPlayer**: Plays `MP4`, `WebM`, `MKV`, `MOV`, `MP3`, `M4A`, `HLS (.m3u8)`, and `DASH (.mpd)` streams with gesture controls (brightness, volume, seek), aspect ratio modes (`Fit`, `Fill`, `Stretch`), `0.5x`–`2.0x` playback speed, audio track switching, subtitles, loop and screen lock.
+- **Picture-in-Picture, Rotation & Quality Picker**: Picture-in-picture on Android 8.0+, rotation modes (auto sensor, landscape, portrait), and a video quality menu with Auto (High), Highest or a specific resolution that picks the right HLS/DASH master playlist and remembers your choice.
+- **Decoder & Stream Info**: Choose Auto, HW, SW or legacy decoder with automatic hardware-to-software fallback, see resolution, video/audio codec and stream format, open the stream in an external player (VLC/MX) or the browser, and get clear messages for 403/401 blocks, expired links, network errors and unsupported codecs.
 - **Categorized Website Media Sniffer**: Scans webpages (including DOM elements, lazy attributes, posters, iframes, and cross-origin network/resource streams) and organizes detected media into **Videos**, **Photos** (with live grid previews), **Audio**, and **Files** tabs.
 - **Multi-Connection Downloader**: Built-in parallel HTTP downloader with pause/resume, progress notifications, and optional handoff to external download managers (such as ADM or 1DM).
 - **YouTube Support & On-Device Muxing**: Resolves streams up to 1080p and merges separate video/audio tracks directly on the device into standard MP4 files via `MediaMuxer` (with optional `plugin/` helper support).
 
 ### Privacy, Security & Developer Tools
-- **Built-in Ad & Tracker Blocker**: Blocks known advertising and tracking domains (`adblock.txt`), includes a **Site Panel** with a live blocked-ad counter and per-site switches, plus an interactive **Mark as Ad** selector to hide unwanted page elements.
+- **Full Ad & Tracker Blocker**: A dedicated Block settings screen with a master switch, live counters and filter list subscriptions (EasyList, EasyPrivacy, Peter Lowe's list, Fanboy's Annoyance & Popup List, plus any list by URL) that update once a day on Wi-Fi. Write your own ABP/EasyList rules, import or export filters, hide empty ad boxes with cosmetic filtering, and stop popups, popunders and tap redirects with a popup policy (block / ask first / allow), a tap redirect guard and per-site allowlists. The **Site Panel** shows blocked, popup and redirect counts and per-site switches, and **Mark as Ad** saves its rule to My filters.
 - **Inspector Tools**: Live **Network Log** (showing allowed vs. blocked requests) and **Resource Sniffer** for inspecting page assets.
 - **SSL Certificate Warnings**: Alerts you before loading sites with untrusted or invalid certificates.
 - **Encrypted Password Vault & Autofill**: Credentials are encrypted locally using the **Android Keystore**, protected behind **Biometric / Device Lock** authentication, with one-tap login autofill and passphrase-encrypted full backups.
