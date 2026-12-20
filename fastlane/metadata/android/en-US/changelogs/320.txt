@@ -34,4 +34,3 @@
   interface languages.
 - Many bug fixes across ad blocking, popup and redirect handling, playback,
   quality switching, picture-in-picture and navigation.
-- Installs over 3.1.2 and keeps your data.
