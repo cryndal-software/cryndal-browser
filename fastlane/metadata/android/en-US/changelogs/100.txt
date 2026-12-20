@@ -1,8 +1,6 @@
 2.0.0
 
-- The browser is now Cryndal Browser, package com.cryndal.browser, signed with
-  the single Cryndal key. It installs as a new app; uninstall the old Skyble
-  Browser after taking a backup.
+- The browser is now Cryndal Browser.
 - Full backup and restore: settings, bookmarks, history, favourite sites, the
   profile name and avatar, and the password vault in one passphrase-encrypted
   file. Restoring brings everything back and restarts the app.

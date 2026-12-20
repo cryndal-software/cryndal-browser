@@ -1,7 +1,6 @@
 3.0
 
-- New codebase in Kotlin and Jetpack Compose. Same package, installs over 2.0.0
-  and keeps your data.
+- New codebase in Kotlin and Jetpack Compose.
 - AI assistant: 72 providers, your own API key, model and thinking level, page
   context, attachments, prompt chips and AI search on the start page.
 - Media detector: every video, audio file and photo on a page in one list with

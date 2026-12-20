@@ -16,4 +16,3 @@
   background, a tab whose preview is unchanged is no longer redrawn, opening
   Chrome Custom Tab without Chrome falls back to WebView with a message, and
   restore picks an open webpage when the last tab was Home.
-- Installs over 3.1.1 and keeps your data.

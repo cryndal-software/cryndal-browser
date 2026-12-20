@@ -13,4 +13,3 @@
   pull-to-refresh no longer fires while typing or searching in the page; the
   bottom bar no longer hides by default; small AI, autofill and auto-scroll
   buttons get a full touch target.
-- Installs over 3.1.0 and keeps your data.
