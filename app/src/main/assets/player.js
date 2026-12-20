@@ -54,25 +54,85 @@
     return !!u && /^(blob|mediasource):/i.test(String(u).trim());
   }
 
+  function resRank(u, el) {
+    var s = '';
+    if (el && el.getAttribute) {
+      s = (el.getAttribute('data-res') || el.getAttribute('label') || el.getAttribute('size') || el.getAttribute('res') || '') + ' ';
+    }
+    s += String(u || '').toLowerCase();
+    if (/(?:^|[^\d])(2160|4k)(?:p|[^\d]|$)/i.test(s)) return 2160;
+    if (/(?:^|[^\d])1440(?:p|[^\d]|$)/i.test(s)) return 1440;
+    if (/(?:^|[^\d])1080(?:p|[^\d]|$)/i.test(s)) return 1080;
+    if (/(?:^|[^\d])720(?:p|[^\d]|$)/i.test(s)) return 720;
+    if (/(?:^|[^\d])540(?:p|[^\d]|$)/i.test(s)) return 540;
+    if (/(?:^|[^\d])480(?:p|[^\d]|$)/i.test(s)) return 480;
+    if (/(?:^|[^\d])360(?:p|[^\d]|$)/i.test(s)) return 360;
+    if (/(?:^|[^\d])240(?:p|[^\d]|$)/i.test(s)) return 240;
+    if (/(?:^|[^\d])144(?:p|[^\d]|$)/i.test(s)) return 144;
+    return 0;
+  }
+
+  function masterScore(u) {
+    var low = String(u || '').toLowerCase();
+    var path = low.split('?')[0].split('#')[0];
+    var score = 0;
+    if (/(?:^|\/)(master|main|manifest)(?:[._/-]|$)/i.test(path)) score += 120;
+    if (/(?:^|[/_-])(abr|auto|multi|all)(?:[._/-]|$)/i.test(path)) score += 50;
+    if (/(?:^|\/)playlist(?:[._/-]|$)/i.test(path)) score += 35;
+    if (/\.mpd$/i.test(path)) score += 30;
+    // Penalize audio/subtitle-only playlists
+    if (/(?:^|[/_-])(audio|sound|sub|subs|subtitle|caption|vtt|a\d+|index-a\d*)(?:[._/-]|$)/i.test(path)) score -= 200;
+    // Penalize single-quality child variant playlists (e.g. 360p/index.m3u8, chunklist_b400000.m3u8)
+    if (/(chunklist|level_\d|variant|index-v\d|v\d+-a\d|_b\d{5,}|bw\d{5,}|prog_index|media-\d)/i.test(low)) score -= 100;
+    if (/(?:^|[/_-])(144|240|360|480|540|720|1080|1440|2160)p?(?:[._/-]|$)/i.test(path)) score -= 70;
+    if (/(?:^|[/_-])(low|tiny|mobile|small)(?:[._/-]|$)/i.test(path)) score -= 50;
+    // Shallower paths are typically master playlists sitting above child quality folders
+    var depth = path.split('/').length;
+    score -= depth * 2;
+    return score;
+  }
+
   function perfMediaUrl() {
     try {
       var entries = performance.getEntriesByType('resource');
-      var fallback = '';
-      for (var i = entries.length - 1; i >= 0; i--) {
-        var name = entries[i] && entries[i].name;
+      var bestStream = '';
+      var bestStreamScore = -99999;
+      var bestVideo = '';
+      var bestVideoRank = -1;
+      var bestVideoSize = -1;
+      var seen = {};
+      for (var i = 0; i < entries.length; i++) {
+        var en = entries[i];
+        var name = en && en.name;
         if (!name) continue;
         var u = direct(name);
-        if (!u) continue;
+        if (!u || seen[u]) continue;
+        seen[u] = 1;
         var low = u.toLowerCase();
         var path = low.split('?')[0].split('#')[0];
         if (/\.(ts|m4s|cmfv|cmfa|vtt|srt|jpg|jpeg|png|webp|gif|js|css|json)$/i.test(path)) continue;
         if (/googlevideo\.com\/videoplayback/i.test(low) && /[?&]range=/i.test(low)) continue;
-        if (/\.(m3u8|mpd)$/i.test(path)) return u;
-        if (!fallback && (/\.(mp4|m4v|webm|mkv|mov)$/i.test(path) || entries[i].initiatorType === 'video')) {
-          fallback = u;
+        var isStream = /\.(m3u8|mpd)$/i.test(path) ||
+          (/[?&](format|ext|type)=(m3u8|hls|mpd|dash)\b/i.test(low));
+        if (isStream) {
+          var sc = masterScore(u);
+          if (sc > bestStreamScore) {
+            bestStreamScore = sc;
+            bestStream = u;
+          }
+          continue;
+        }
+        if (/\.(mp4|m4v|webm|mkv|mov)$/i.test(path) || en.initiatorType === 'video') {
+          var r = resRank(u, null);
+          var sz = en.transferSize || en.encodedBodySize || 0;
+          if (r > bestVideoRank || (r === bestVideoRank && sz >= bestVideoSize)) {
+            bestVideoRank = r;
+            bestVideoSize = sz;
+            bestVideo = u;
+          }
         }
       }
-      return fallback;
+      return bestStream || bestVideo;
     } catch (e) {
       return '';
     }
@@ -80,6 +140,22 @@
 
   function pickSrc(v) {
     if (!v) return '';
+    var ss = v.querySelectorAll ? v.querySelectorAll('source') : [];
+    var bestSource = '';
+    var bestRank = -1;
+    for (var k = 0; k < ss.length; k++) {
+      var x = direct(ss[k].src || (ss[k].getAttribute && (ss[k].getAttribute('src') || ss[k].getAttribute('data-src'))));
+      if (!x) continue;
+      var sr = resRank(x, ss[k]);
+      if (sr > bestRank) {
+        bestRank = sr;
+        bestSource = x;
+      }
+    }
+    var cur = direct(v.currentSrc);
+    if (bestSource && bestRank > 0 && (!cur || bestRank > resRank(cur, null))) {
+      return bestSource;
+    }
     var attrs = ['currentSrc', 'src'];
     for (var i = 0; i < attrs.length; i++) {
       var s = direct(v[attrs[i]]);
@@ -90,12 +166,7 @@
       var ds = direct(v.getAttribute && v.getAttribute(dAttrs[j]));
       if (ds) return ds;
     }
-    var ss = v.querySelectorAll ? v.querySelectorAll('source') : [];
-    for (var k = 0; k < ss.length; k++) {
-      var x = direct(ss[k].src || (ss[k].getAttribute && (ss[k].getAttribute('src') || ss[k].getAttribute('data-src'))));
-      if (x) return x;
-    }
-    return '';
+    return bestSource;
   }
 
   function findVideoDeep(root) {

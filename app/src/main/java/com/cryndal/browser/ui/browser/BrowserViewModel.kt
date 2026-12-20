@@ -163,7 +163,8 @@ data class PlayerLaunchRequest(
     val agent: String,
     val audioUrl: String = "",
     val origin: String = "",
-    val pageUrl: String = ""
+    val pageUrl: String = "",
+    val qualitiesJson: String = ""
 )
 
 private data class MediaRequestMeta(
@@ -5097,6 +5098,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     vids.add(m)
                 }
             }
+            vids.sortWith(
+                compareByDescending<MediaCandidate> { if (it.kind == "stream") 1 else 0 }
+                    .thenByDescending { if (it.kind == "stream") streamMasterScore(it.url) else mediaQualityRank(it.url) }
+            )
             if (vids.isEmpty()) {
                 _toastEvents.tryEmit(Lang.t("এই পেজে ভিডিও পাওয়া যায়নি"))
             } else if (vids.size == 1) {
@@ -5137,21 +5142,50 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         url: String,
         title: String?,
         audioUrl: String = "",
-        customAgent: String? = null
+        customAgent: String? = null,
+        qualitiesJson: String = ""
     ) {
         val remote = url.startsWith("http://") || url.startsWith("https://")
         val local = url.startsWith("content://") || url.startsWith("file://")
         if (!remote && !local) return
+
+        // If handed a single-quality child .m3u8/.mpd (e.g. 360p/index.m3u8) while a master
+        // playlist from the same host was already sniffed, upgrade to the master playlist so
+        // ExoPlayer receives all qualities (1080p/720p/480p/360p).
+        val activeWv = activeWebView()
+        var targetUrl = url
+        if (remote && MediaFinder.classifyUrl(url) == "stream" && qualitiesJson.isEmpty()) {
+            val best = sniffedBest(activeWv)
+            if (!best.isNullOrEmpty() && best != url && MediaFinder.classifyUrl(best) == "stream") {
+                val bestHost = try { Uri.parse(best).host } catch (_: Exception) { null }
+                val curHost = try { Uri.parse(url).host } catch (_: Exception) { null }
+                if (bestHost != null && bestHost.equals(curHost, ignoreCase = true) &&
+                    streamMasterScore(best) >= streamMasterScore(url) + 40
+                ) {
+                    targetUrl = best
+                }
+            }
+        }
+
         val now = System.currentTimeMillis()
-        if (url == lastPlayerOpenUrl && now - lastPlayerOpenAt < 1200L) return
-        lastPlayerOpenUrl = url
+        if (targetUrl == lastPlayerOpenUrl && now - lastPlayerOpenAt < 1200L) return
+        lastPlayerOpenUrl = targetUrl
         lastPlayerOpenAt = now
+
+        val finalQualitiesJson = if (qualitiesJson.isNotEmpty()) {
+            qualitiesJson
+        } else if (remote && MediaFinder.classifyUrl(targetUrl) == "video") {
+            buildSiblingQualitiesJson(targetUrl, sniffedList(activeWv))
+        } else {
+            ""
+        }
+
         val pageUrl = activeHolder()?.url.orEmpty()
-        val meta = synchronized(sniffedMeta) { sniffedMeta[url] }
+        val meta = synchronized(sniffedMeta) { sniffedMeta[targetUrl] ?: sniffedMeta[url] }
         val ref = if (remote) {
             meta?.referer?.takeIf { it.startsWith("http") }
                 ?: pageUrl.takeIf { it.startsWith("http") }
-                ?: url
+                ?: targetUrl
         } else ""
         val origin = if (remote) {
             meta?.origin?.takeIf { it.startsWith("http") }
@@ -5163,9 +5197,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
         } else ""
         val ck = if (remote) {
-            val streamCookie = try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
+            val streamCookie = try { CookieManager.getInstance().getCookie(targetUrl).orEmpty() } catch (_: Exception) { "" }
             val refHost = try { Uri.parse(ref).host } catch (_: Exception) { null }
-            val streamHost = try { Uri.parse(url).host } catch (_: Exception) { null }
+            val streamHost = try { Uri.parse(targetUrl).host } catch (_: Exception) { null }
             if (streamCookie.isNotEmpty()) {
                 streamCookie
             } else if (AdBlock.registrableDomain(refHost) == AdBlock.registrableDomain(streamHost) && ref.startsWith("http")) {
@@ -5178,14 +5212,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val name = title?.takeIf { it.isNotBlank() } ?: activeHolder()?.title.orEmpty()
         _playerEvents.tryEmit(
             PlayerLaunchRequest(
-                url = url,
+                url = targetUrl,
                 title = name,
                 cookie = ck,
                 referer = ref,
                 agent = ua,
                 audioUrl = audioUrl,
                 origin = origin,
-                pageUrl = pageUrl
+                pageUrl = pageUrl,
+                qualitiesJson = finalQualitiesJson
             )
         )
     }
@@ -5211,7 +5246,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             videoUrl: String,
             title: String?,
             audioUrl: String = "",
-            customAgent: String? = null
+            customAgent: String? = null,
+            qualitiesJson: String = ""
         ) {
             if (token != customViewToken) {
                 try { callback?.onCustomViewHidden() } catch (_: Exception) {}
@@ -5227,7 +5263,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     null
                 )
             } catch (_: Exception) {}
-            openPlayer(videoUrl, title, audioUrl = audioUrl, customAgent = customAgent)
+            openPlayer(
+                videoUrl,
+                title,
+                audioUrl = audioUrl,
+                customAgent = customAgent,
+                qualitiesJson = qualitiesJson
+            )
         }
 
         val currentUrl = wv.url ?: tab.url
@@ -5281,20 +5323,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 viewModelScope.launch {
                     val streams = withContext(Dispatchers.IO) {
                         var found = if (playerJson.isNotEmpty()) Tube.parsePlayerJson(playerJson) else emptyList()
-                        if (found.isEmpty() && id != null) {
-                            found = withTimeoutOrNull(4500L) { Tube.resolve(id) }.orEmpty()
+                        val maxHeight = found.maxOfOrNull { mediaQualityRank(it.quality) } ?: 0
+                        // Web player JSON often leaves 720p/1080p ciphered and only exposes muxed 360p;
+                        // resolve full adaptive streams whenever we got empty OR only <=360p.
+                        if ((found.isEmpty() || maxHeight <= 360) && id != null) {
+                            val resolved = withTimeoutOrNull(6000L) { Tube.resolve(id) }.orEmpty()
+                            if (resolved.isNotEmpty()) {
+                                val resolvedMax = resolved.maxOfOrNull { mediaQualityRank(it.quality) } ?: 0
+                                if (found.isEmpty() || resolvedMax > maxHeight) {
+                                    found = resolved
+                                }
+                            }
                         }
-                        found
+                        found.sortedByDescending { mediaQualityRank(it.quality) }
                     }
-                    val picked = streams.firstOrNull { it.quality.startsWith("720") }
-                        ?: streams.firstOrNull { it.audioUrl.isEmpty() }
+                    val picked = streams.firstOrNull { mediaQualityRank(it.quality) >= 1080 }
+                        ?: streams.firstOrNull { mediaQualityRank(it.quality) >= 720 }
                         ?: streams.firstOrNull()
                     if (picked != null && picked.url.startsWith("http")) {
                         handOffToPlayer(
                             videoUrl = picked.url,
                             title = videoTitle.ifBlank { tab.title },
                             audioUrl = picked.audioUrl,
-                            customAgent = Tube.uaForUrl(picked.url)
+                            customAgent = Tube.uaForUrl(picked.url),
+                            qualitiesJson = buildQualitiesJsonFromTube(streams)
                         )
                     } else {
                         fallbackToWebFullscreen()
@@ -5365,17 +5417,59 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             var perfUrl='';
             try{
                 var entries=performance.getEntriesByType('resource');
-                var fb='';
-                for(var i=entries.length-1;i>=0;i--){
-                    var u=direct(entries[i]&&entries[i].name);
-                    if(!u)continue;
+                var bestStream='';
+                var bestStreamScore=-99999;
+                var bestVideo='';
+                var bestVideoRank=-1;
+                var bestVideoSize=-1;
+                var seen={};
+                function resRank(s){
+                    s=String(s||'').toLowerCase();
+                    if(/(?:^|[^\d])(2160|4k)(?:p|[^\d]|$)/i.test(s))return 2160;
+                    if(/(?:^|[^\d])1440(?:p|[^\d]|$)/i.test(s))return 1440;
+                    if(/(?:^|[^\d])1080(?:p|[^\d]|$)/i.test(s))return 1080;
+                    if(/(?:^|[^\d])720(?:p|[^\d]|$)/i.test(s))return 720;
+                    if(/(?:^|[^\d])540(?:p|[^\d]|$)/i.test(s))return 540;
+                    if(/(?:^|[^\d])480(?:p|[^\d]|$)/i.test(s))return 480;
+                    if(/(?:^|[^\d])360(?:p|[^\d]|$)/i.test(s))return 360;
+                    if(/(?:^|[^\d])240(?:p|[^\d]|$)/i.test(s))return 240;
+                    if(/(?:^|[^\d])144(?:p|[^\d]|$)/i.test(s))return 144;
+                    return 0;
+                }
+                function masterScore(u){
+                    var low=String(u||'').toLowerCase();
+                    var p=low.split('?')[0].split('#')[0];
+                    var sc=0;
+                    if(/(?:^|\/)(master|main|manifest)(?:[._\/-]|$)/i.test(p))sc+=120;
+                    if(/(?:^|[\/_-])(abr|auto|multi|all)(?:[._\/-]|$)/i.test(p))sc+=50;
+                    if(/(?:^|\/)playlist(?:[._\/-]|$)/i.test(p))sc+=35;
+                    if(/\.mpd$/i.test(p))sc+=30;
+                    if(/(?:^|[\/_-])(audio|sound|sub|subs|subtitle|caption|vtt|a\d+|index-a\d*)(?:[._\/-]|$)/i.test(p))sc-=200;
+                    if(/(chunklist|level_\d|variant|index-v\d|v\d+-a\d|_b\d{5,}|bw\d{5,}|prog_index|media-\d)/i.test(low))sc-=100;
+                    if(/(?:^|[\/_-])(144|240|360|480|540|720|1080|1440|2160)p?(?:[._\/-]|$)/i.test(p))sc-=70;
+                    if(/(?:^|[\/_-])(low|tiny|mobile|small)(?:[._\/-]|$)/i.test(p))sc-=50;
+                    sc-=p.split('/').length*2;
+                    return sc;
+                }
+                for(var i=0;i<entries.length;i++){
+                    var en=entries[i];
+                    var u=direct(en&&en.name);
+                    if(!u||seen[u])continue;
+                    seen[u]=1;
                     var low=u.toLowerCase();var path=low.split('?')[0].split('#')[0];
                     if(/\.(ts|m4s|cmfv|cmfa|vtt|srt|jpg|jpeg|png|webp|gif|js|css|json)$/i.test(path))continue;
                     if(/googlevideo\.com\/videoplayback/i.test(low)&&/[?&]range=/i.test(low))continue;
-                    if(/\.(m3u8|mpd)$/i.test(path)){perfUrl=u;break;}
-                    if(!fb&&(/\.(mp4|m4v|webm|mkv|mov)$/i.test(path)||entries[i].initiatorType==='video'))fb=u;
+                    if(/\.(m3u8|mpd)$/i.test(path)||/[?&](format|ext|type)=(m3u8|hls|mpd|dash)\b/i.test(low)){
+                        var s=masterScore(u);
+                        if(s>bestStreamScore){bestStreamScore=s;bestStream=u;}
+                        continue;
+                    }
+                    if(/\.(mp4|m4v|webm|mkv|mov)$/i.test(path)||en.initiatorType==='video'){
+                        var r=resRank(u);var sz=en.transferSize||en.encodedBodySize||0;
+                        if(r>bestVideoRank||(r===bestVideoRank&&sz>=bestVideoSize)){bestVideoRank=r;bestVideoSize=sz;bestVideo=u;}
+                    }
                 }
-                if(!perfUrl)perfUrl=fb;
+                perfUrl=bestStream||bestVideo;
             }catch(e){}
             var metaUrl='';
             var mt=document.querySelector('meta[property="og:video"],meta[property="og:video:url"],meta[property="og:video:secure_url"],meta[name="twitter:player:stream"]');
@@ -5409,7 +5503,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             } catch (_: Exception) {}
 
             val sniffedUrl = sniffedBest(wv).orEmpty()
+            val bestStreamCandidate = listOf(sniffedUrl, perf, url)
+                .filter { it.startsWith("http") && MediaFinder.classifyUrl(it) == "stream" }
+                .maxByOrNull { streamMasterScore(it) }
+                .orEmpty()
+            val urlLowRes = url.startsWith("http") && mediaQualityRank(url) in 1..480
             val candidate = when {
+                bestStreamCandidate.isNotEmpty() && (url.isEmpty() || MediaFinder.classifyUrl(url) == "stream" || urlLowRes) ->
+                    bestStreamCandidate
                 url.startsWith("http") -> url
                 sniffedUrl.startsWith("http") -> sniffedUrl
                 perf.startsWith("http") -> perf
@@ -5777,23 +5878,117 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun mediaQualityRank(raw: String?): Int {
+        val s = raw.orEmpty().lowercase(Locale.US)
+        return when {
+            Regex("(?:^|[^\\d])(2160|4k)(?:p|[^\\d]|$)").containsMatchIn(s) -> 2160
+            Regex("(?:^|[^\\d])1440(?:p|[^\\d]|$)").containsMatchIn(s) -> 1440
+            Regex("(?:^|[^\\d])1080(?:p|[^\\d]|$)").containsMatchIn(s) -> 1080
+            Regex("(?:^|[^\\d])720(?:p|[^\\d]|$)").containsMatchIn(s) -> 720
+            Regex("(?:^|[^\\d])540(?:p|[^\\d]|$)").containsMatchIn(s) -> 540
+            Regex("(?:^|[^\\d])480(?:p|[^\\d]|$)").containsMatchIn(s) -> 480
+            Regex("(?:^|[^\\d])360(?:p|[^\\d]|$)").containsMatchIn(s) -> 360
+            Regex("(?:^|[^\\d])240(?:p|[^\\d]|$)").containsMatchIn(s) -> 240
+            Regex("(?:^|[^\\d])144(?:p|[^\\d]|$)").containsMatchIn(s) -> 144
+            else -> 0
+        }
+    }
+
+    private fun streamMasterScore(url: String): Int {
+        val low = url.lowercase(Locale.US)
+        val path = low.substringBefore('?').substringBefore('#')
+        var score = 0
+        if (Regex("(?:^|/)(master|main|manifest)(?:[._/-]|$)").containsMatchIn(path)) score += 120
+        if (Regex("(?:^|[/_-])(abr|auto|multi|all)(?:[._/-]|$)").containsMatchIn(path)) score += 50
+        if (Regex("(?:^|/)playlist(?:[._/-]|$)").containsMatchIn(path)) score += 35
+        if (path.endsWith(".mpd")) score += 30
+        if (Regex("(?:^|[/_-])(audio|sound|sub|subs|subtitle|caption|vtt|a\\d+|index-a\\d*)(?:[._/-]|$)").containsMatchIn(path)) {
+            score -= 200
+        }
+        if (Regex("(chunklist|level_\\d|variant|index-v\\d|v\\d+-a\\d|_b\\d{5,}|bw\\d{5,}|prog_index|media-\\d)").containsMatchIn(low)) {
+            score -= 100
+        }
+        if (Regex("(?:^|[/_-])(144|240|360|480|540|720|1080|1440|2160)p?(?:[._/-]|$)").containsMatchIn(path)) {
+            score -= 70
+        }
+        if (Regex("(?:^|[/_-])(low|tiny|mobile|small)(?:[._/-]|$)").containsMatchIn(path)) {
+            score -= 50
+        }
+        score -= path.count { it == '/' } * 2
+        return score
+    }
+
+    private fun buildQualitiesJsonFromTube(streams: List<com.cryndal.browser.media.TubeStream>): String {
+        if (streams.size <= 1) return ""
+        val arr = JSONArray()
+        for (s in streams) {
+            if (!s.url.startsWith("http")) continue
+            arr.put(JSONObject().apply {
+                put("label", s.quality)
+                put("detail", s.sizeText)
+                put("url", s.url)
+                put("audioUrl", s.audioUrl)
+                put("height", mediaQualityRank(s.quality))
+                put("agent", Tube.uaForUrl(s.url))
+            })
+        }
+        return if (arr.length() > 1) arr.toString() else ""
+    }
+
+    private fun buildSiblingQualitiesJson(selectedUrl: String, allSniffed: List<String>): String {
+        val selHost = try { Uri.parse(selectedUrl).host } catch (_: Exception) { null } ?: return ""
+        val selRank = mediaQualityRank(selectedUrl)
+        if (selRank == 0) return ""
+        val candidates = allSniffed.filter { u ->
+            if (!u.startsWith("http")) return@filter false
+            if (MediaFinder.classifyUrl(u) != "video") return@filter false
+            val h = try { Uri.parse(u).host } catch (_: Exception) { null }
+            h != null && h.equals(selHost, ignoreCase = true) && mediaQualityRank(u) > 0
+        }.distinctBy { mediaQualityRank(it) }
+            .sortedByDescending { mediaQualityRank(it) }
+        if (candidates.size <= 1) return ""
+        val arr = JSONArray()
+        for (u in candidates) {
+            val h = mediaQualityRank(u)
+            arr.put(JSONObject().apply {
+                put("label", if (h >= 2160) "4K (${h}p)" else "${h}p")
+                put("detail", "")
+                put("url", u)
+                put("audioUrl", "")
+                put("height", h)
+                put("agent", "")
+            })
+        }
+        return if (arr.length() > 1) arr.toString() else ""
+    }
+
     private fun sniffedBest(view: WebView?): String? {
-        val all = sniffedList(view)
-        val streams = all.filter { u ->
+        // Chronological (oldest first) so ties favor the master playlist loaded before child variants
+        val chrono = sniffedList(view).asReversed()
+        val streams = chrono.filter { u ->
             MediaFinder.classifyUrl(u) == "stream"
         }
         if (streams.isNotEmpty()) {
-            return streams.firstOrNull { u ->
-                val p = u.lowercase(Locale.US).substringBefore('?')
-                "master" in p || "playlist" in p || "index" in p
-            } ?: streams.first()
+            var best = streams.first()
+            var bestScore = streamMasterScore(best)
+            for (i in 1 until streams.size) {
+                val u = streams[i]
+                val s = streamMasterScore(u)
+                if (s > bestScore) {
+                    best = u
+                    bestScore = s
+                }
+            }
+            return best
         }
-        return all.firstOrNull { u ->
+        val videos = chrono.filter { u ->
             val low = u.lowercase(Locale.US)
-            if ("googlevideo.com/videoplayback" in low) return@firstOrNull false
-            val k = MediaFinder.classifyUrl(u)
-            k == "video" || k == "stream"
+            if ("googlevideo.com/videoplayback" in low) return@filter false
+            MediaFinder.classifyUrl(u) == "video"
         }
+        if (videos.isEmpty()) return null
+        // Pick highest resolution hint, preferring most recent on tie
+        return videos.asReversed().maxByOrNull { mediaQualityRank(it) }
     }
 
     private fun syncYouTubeTheme() {

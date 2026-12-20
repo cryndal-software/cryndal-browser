@@ -154,6 +154,7 @@ import com.cryndal.browser.ui.theme.CryndalTheme
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
 import com.cryndal.browser.ui.theme.ThemeMode
 import kotlinx.coroutines.delay
+import org.json.JSONArray
 import java.util.Locale
 
 private enum class AspectMode(val labelKey: String) {
@@ -204,6 +205,15 @@ private data class VideoQualityOption(
     val trackIndex: Int,
     val supported: Boolean,
     val selected: Boolean
+)
+
+private data class ExternalQualityOption(
+    val label: String,
+    val detail: String,
+    val height: Int,
+    val url: String,
+    val audioUrl: String,
+    val agent: String
 )
 
 private data class PlaybackErrorInfo(
@@ -284,6 +294,8 @@ class PlayerActivity : ComponentActivity() {
     private var audioTracks by mutableStateOf<List<TrackOption>>(emptyList())
     private var subtitleTracks by mutableStateOf<List<TrackOption>>(emptyList())
     private var videoQualities by mutableStateOf<List<VideoQualityOption>>(emptyList())
+    private var externalQualities by mutableStateOf<List<ExternalQualityOption>>(emptyList())
+    private var activeExternalUrl by mutableStateOf("")
     private var selectedQualityTarget by mutableIntStateOf(QUALITY_AUTO)
     private var appliedQualityOverrideOnce = false
     private var playbackError by mutableStateOf<PlaybackErrorInfo?>(null)
@@ -319,9 +331,22 @@ class PlayerActivity : ComponentActivity() {
         origin = intent.getStringExtra("origin").orEmpty().trim().ifEmpty { deriveOrigin(referer) }
         pageUrl = intent.getStringExtra("pageUrl").orEmpty().ifEmpty { referer }
         agent = intent.getStringExtra("agent").orEmpty().ifBlank { DEFAULT_UA }
+        externalQualities = parseExternalQualities(intent.getStringExtra("qualitiesJson"))
         if (url.isEmpty()) {
             finish()
             return
+        }
+        activeExternalUrl = url
+        // If user previously pinned a specific resolution and we have separate stream URLs, match it on open
+        if (selectedQualityTarget > 0 && externalQualities.size > 1) {
+            val matched = externalQualities.firstOrNull { it.height == selectedQualityTarget }
+                ?: externalQualities.filter { it.height in 1..selectedQualityTarget }.maxByOrNull { it.height }
+            if (matched != null && matched.url.startsWith("http")) {
+                url = matched.url
+                audioUrl = matched.audioUrl
+                if (matched.agent.isNotBlank()) agent = matched.agent
+                activeExternalUrl = matched.url
+            }
         }
 
         immersive()
@@ -978,6 +1003,13 @@ class PlayerActivity : ComponentActivity() {
 
     private fun applyQualityAuto() {
         saveQualityTarget(QUALITY_AUTO)
+        if (externalQualities.size > 1) {
+            val best = externalQualities.first()
+            if (activeExternalUrl != best.url) {
+                switchExternalQuality(best, saveTarget = false)
+            }
+            return
+        }
         val p = exoPlayer ?: return
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
@@ -990,6 +1022,13 @@ class PlayerActivity : ComponentActivity() {
 
     private fun applyQualityHighest() {
         saveQualityTarget(QUALITY_HIGHEST)
+        if (externalQualities.size > 1) {
+            val best = externalQualities.first()
+            if (activeExternalUrl != best.url) {
+                switchExternalQuality(best, saveTarget = false)
+            }
+            return
+        }
         val p = exoPlayer ?: return
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
@@ -1011,6 +1050,46 @@ class PlayerActivity : ComponentActivity() {
             .setMaxVideoBitrate(Int.MAX_VALUE)
             .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, opt.trackIndex))
             .build()
+    }
+
+    private fun parseExternalQualities(raw: String?): List<ExternalQualityOption> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<ExternalQualityOption>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val u = o.optString("url", "")
+                if (!u.startsWith("http")) continue
+                val h = o.optInt("height", 0)
+                val label = o.optString("label", if (h > 0) "${h}p" else "HD").ifBlank { if (h > 0) "${h}p" else "HD" }
+                list.add(
+                    ExternalQualityOption(
+                        label = label,
+                        detail = o.optString("detail", ""),
+                        height = h,
+                        url = u,
+                        audioUrl = o.optString("audioUrl", ""),
+                        agent = o.optString("agent", "")
+                    )
+                )
+            }
+            list.sortedByDescending { it.height }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun switchExternalQuality(opt: ExternalQualityOption, saveTarget: Boolean = true) {
+        val resume = currentPos()
+        url = opt.url
+        audioUrl = opt.audioUrl
+        if (opt.agent.isNotBlank()) agent = opt.agent
+        activeExternalUrl = opt.url
+        if (saveTarget && opt.height > 0) saveQualityTarget(opt.height)
+        streamFormat = StreamFormat.AUTO
+        resetRecoveryFlags()
+        startFromCurrentConfig(resumeMs = resume)
     }
 
     private fun qualityPillLabel(): String {
@@ -2192,7 +2271,52 @@ class PlayerActivity : ComponentActivity() {
                             }
                         }
 
-                        if (videoQualities.isNotEmpty()) {
+                        if (externalQualities.size > 1) {
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                            externalQualities.forEach { opt ->
+                                val isActive = activeExternalUrl == opt.url
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            switchExternalQuality(opt)
+                                            showQualityDialog = false
+                                            hudOverlay = HudOverlay("HD", opt.label)
+                                        }
+                                        .padding(vertical = 11.dp, horizontal = 12.dp)
+                                        .testTag("player_quality_ext_${opt.height}p"),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = opt.label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontFamily = JetBrainsMonoFamily,
+                                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = cs.onSurface
+                                        )
+                                        if (opt.detail.isNotEmpty()) {
+                                            Text(
+                                                text = opt.detail,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontFamily = JetBrainsMonoFamily,
+                                                color = cs.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (isActive) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_check),
+                                            contentDescription = null,
+                                            tint = cs.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (videoQualities.isNotEmpty()) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                             videoQualities.forEach { opt ->
                                 val isPinned = selectedQualityTarget == opt.shortEdge

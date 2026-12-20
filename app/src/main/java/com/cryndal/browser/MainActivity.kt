@@ -155,6 +155,7 @@ class MainActivity : ComponentActivity() {
                         putExtra("origin", req.origin)
                         putExtra("pageUrl", req.pageUrl)
                         putExtra("agent", req.agent)
+                        if (req.qualitiesJson.isNotEmpty()) putExtra("qualitiesJson", req.qualitiesJson)
                         if (req.url.startsWith("content://") || req.url.startsWith("file://")) {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
