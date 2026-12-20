@@ -104,17 +104,13 @@ class MainActivity : ComponentActivity() {
                             Manifest.permission.WRITE_EXTERNAL_STORAGE
                         ) == PackageManager.PERMISSION_GRANTED
                     if (storageOk) {
-                        if (pending.tubeData != null && pending.tubeIndex >= 0) {
-                            viewModel.startTubeMuxer(this, pending.tubeData, pending.tubeIndex)
-                        } else {
-                            viewModel.proceedDownload(
-                                pending.url,
-                                pending.ua,
-                                pending.cd,
-                                pending.mime,
-                                pending.length
-                            )
-                        }
+                        viewModel.proceedDownload(
+                            pending.url,
+                            pending.ua,
+                            pending.cd,
+                            pending.mime,
+                            pending.length
+                        )
                     } else {
                         Toast.makeText(
                             this,
@@ -213,17 +209,13 @@ class MainActivity : ComponentActivity() {
                         permLauncher.launch(req.toTypedArray())
                     } else {
                         pendingPermDownload = null
-                        if (pending.tubeData != null && pending.tubeIndex >= 0) {
-                            viewModel.startTubeMuxer(this@MainActivity, pending.tubeData, pending.tubeIndex)
-                        } else {
-                            viewModel.proceedDownload(
-                                pending.url,
-                                pending.ua,
-                                pending.cd,
-                                pending.mime,
-                                pending.length
-                            )
-                        }
+                        viewModel.proceedDownload(
+                            pending.url,
+                            pending.ua,
+                            pending.cd,
+                            pending.mime,
+                            pending.length
+                        )
                     }
                 }
             }

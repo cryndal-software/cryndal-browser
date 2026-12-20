@@ -105,10 +105,10 @@ import com.cryndal.browser.media.DownloadApps
 import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.MediaCandidate
 import com.cryndal.browser.media.MediaFinder
-import com.cryndal.browser.media.Muxer
 import com.cryndal.browser.media.Notify
 import com.cryndal.browser.media.Pot
 import com.cryndal.browser.media.Tube
+import com.cryndal.browser.media.TubeInstaller
 import com.cryndal.browser.media.Updater
 import com.cryndal.browser.security.Autofill
 import com.cryndal.browser.security.Creds
@@ -125,6 +125,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -178,9 +179,7 @@ data class PendingDownloadPerm(
     val ua: String?,
     val cd: String?,
     val mime: String?,
-    val length: Long,
-    val tubeData: TubePickerData? = null,
-    val tubeIndex: Int = -1
+    val length: Long
 )
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
@@ -197,10 +196,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             "https://bn.wikipedia.org",
             "https://translate.google.com"
         )
-        private val TUBE_PKGS = arrayOf("com.skyble.tube", "com.skyble.tube.plugin")
-        private val TUBE_ACTIONS = arrayOf("com.skyble.tube.OPEN", "com.skyble.tube.plugin.OPEN")
-        private const val PLUGIN_APK_URL =
-            "https://github.com/cryndal-software/skyble-tube/releases/latest/download/SkybleTube-1.3.apk"
+        private val TUBE_PKGS = arrayOf("com.cryndal.tube", "com.skyble.tube", "com.skyble.tube.plugin")
+        private val TUBE_ACTIONS = arrayOf(
+            "com.cryndal.tube.OPEN",
+            "com.skyble.tube.OPEN",
+            "com.skyble.tube.plugin.OPEN"
+        )
         private val MEDIA_EXT = arrayOf(".m3u8", ".mpd", ".mp4", ".m4v", ".webm", ".mkv", ".mp3", ".m4a")
     }
 
@@ -323,6 +324,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _tubePicker = MutableStateFlow<TubePickerData?>(null)
     val tubePicker: StateFlow<TubePickerData?> = _tubePicker.asStateFlow()
+
+    private val _tubeInstallPhase = MutableStateFlow<TubeInstallPhase>(TubeInstallPhase.Idle)
+    val tubeInstallPhase: StateFlow<TubeInstallPhase> = _tubeInstallPhase.asStateFlow()
+    private var tubeDownloadJob: Job? = null
 
     private val _downloadPicker = MutableStateFlow<DownloadPickerData?>(null)
     val downloadPicker: StateFlow<DownloadPickerData?> = _downloadPicker.asStateFlow()
@@ -718,6 +723,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _isDefaultBrowser.value = isDef
             if (isDef) {
                 _defaultBrowserPromptVisible.value = false
+            }
+            if (_tubeInstallPhase.value is TubeInstallPhase.ReadyToInstall && isTubeHelperInstalled()) {
+                _tubePicker.value = null
+                _tubeInstallPhase.value = TubeInstallPhase.Idle
             }
             if (showResultToast) {
                 _toastEvents.tryEmit(
@@ -1362,7 +1371,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (view == null) return
             val wv = tab.webView
             val pageUrl = wv?.url ?: tab.url
-            val inlineOnly = isInlinePlaybackFallback(pageUrl)
+            val inlineOnly = isInlinePlaybackFallback(pageUrl) || isWebOnlyVideoHost(pageUrl)
             if (!prefs.getBoolean("video_player", true) || inlineOnly || wv == null || !isRealPage(pageUrl)) {
                 customViewToken++
                 customViewCallback?.onCustomViewHidden()
@@ -3016,7 +3025,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun dismissTubePicker() {
+        tubeDownloadJob?.cancel()
+        tubeDownloadJob = null
+        _tubeInstallPhase.value = TubeInstallPhase.Idle
         _tubePicker.value = null
+        try {
+            val part = File(appCtx.cacheDir, "cryndal-tube-latest.apk.part")
+            if (part.exists()) part.delete()
+        } catch (_: Exception) {
+        }
     }
 
     fun dismissDownloadPicker() {
@@ -5084,6 +5101,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun playInPlayer() {
         val wv = activeWebView() ?: return
+        if (isWebOnlyVideoHost(activeHolder()?.url) || isWebOnlyVideoHost(wv.url)) {
+            _toastEvents.tryEmit(Lang.t("এই পেজের ভিডিও ব্রাউজারেই চলবে"))
+            return
+        }
         wv.evaluateJavascript(MediaFinder.JS) { value ->
             val seen = LinkedHashSet<String>()
             val vids = mutableListOf<MediaCandidate>()
@@ -5148,6 +5169,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val remote = url.startsWith("http://") || url.startsWith("https://")
         val local = url.startsWith("content://") || url.startsWith("file://")
         if (!remote && !local) return
+        if (remote && isWebOnlyStreamOrHost(url)) return
 
         // If handed a single-quality child .m3u8/.mpd (e.g. 360p/index.m3u8) while a master
         // playlist from the same host was already sniffed, upgrade to the master playlist so
@@ -5273,86 +5295,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
 
         val currentUrl = wv.url ?: tab.url
-        if (Tube.isYouTube(currentUrl)) {
-            val ytInspectJs = """(function(){try{
-                var href=location.href||'';
-                var canon=(document.querySelector('link[rel="canonical"]')||{}).href||'';
-                var meta=(document.querySelector('meta[itemprop="videoId"]')||{}).content||'';
-                var vid='';var title='';var playerJson='';
-                var mp=document.getElementById('movie_player');
-                var pr=null;
-                if(mp&&mp.getPlayerResponse){try{pr=mp.getPlayerResponse();}catch(e){}}
-                if((!pr||!pr.streamingData)&&window.ytInitialPlayerResponse){pr=window.ytInitialPlayerResponse;}
-                if(pr){
-                    if(pr.videoDetails&&pr.videoDetails.videoId)vid=String(pr.videoDetails.videoId);
-                    if(pr.videoDetails&&pr.videoDetails.title)title=String(pr.videoDetails.title);
-                    if(pr.streamingData){try{playerJson=JSON.stringify(pr);}catch(e){}}
-                }
-                if(!title){
-                    var mt=document.querySelector('meta[name="title"]');
-                    title=(mt&&mt.content)||document.title||'';
-                }
-                return JSON.stringify({href:href,canon:canon,meta:meta,vid:vid,title:title,player:playerJson});
-            }catch(e){return '';}})();"""
-            wv.evaluateJavascript(ytInspectJs) { raw ->
-                var href = currentUrl
-                var canon = ""
-                var meta = ""
-                var vid = ""
-                var videoTitle = tab.title
-                var playerJson = ""
-                try {
-                    val decoded = if (raw != null) JSONTokener(raw).nextValue() as? String else null
-                    if (!decoded.isNullOrEmpty()) {
-                        val o = JSONObject(decoded)
-                        href = o.optString("href", href).ifEmpty { href }
-                        canon = o.optString("canon", "")
-                        meta = o.optString("meta", "")
-                        vid = o.optString("vid", "")
-                        videoTitle = o.optString("title", videoTitle).replace(" - YouTube", "").trim()
-                        playerJson = o.optString("player", "")
-                    }
-                } catch (_: Exception) {}
-
-                val id = Tube.videoId(href)
-                    ?: Tube.videoId(currentUrl)
-                    ?: Tube.videoId(canon)
-                    ?: vid.takeIf { Tube.isBareId(it) }
-                    ?: meta.takeIf { Tube.isBareId(it) }
-
-                viewModelScope.launch {
-                    val streams = withContext(Dispatchers.IO) {
-                        var found = if (playerJson.isNotEmpty()) Tube.parsePlayerJson(playerJson) else emptyList()
-                        val maxHeight = found.maxOfOrNull { mediaQualityRank(it.quality) } ?: 0
-                        // Web player JSON often leaves 720p/1080p ciphered and only exposes muxed 360p;
-                        // resolve full adaptive streams whenever we got empty OR only <=360p.
-                        if ((found.isEmpty() || maxHeight <= 360) && id != null) {
-                            val resolved = withTimeoutOrNull(6000L) { Tube.resolve(id) }.orEmpty()
-                            if (resolved.isNotEmpty()) {
-                                val resolvedMax = resolved.maxOfOrNull { mediaQualityRank(it.quality) } ?: 0
-                                if (found.isEmpty() || resolvedMax > maxHeight) {
-                                    found = resolved
-                                }
-                            }
-                        }
-                        found.sortedByDescending { mediaQualityRank(it.quality) }
-                    }
-                    val picked = streams.firstOrNull { mediaQualityRank(it.quality) >= 1080 }
-                        ?: streams.firstOrNull { mediaQualityRank(it.quality) >= 720 }
-                        ?: streams.firstOrNull()
-                    if (picked != null && picked.url.startsWith("http")) {
-                        handOffToPlayer(
-                            videoUrl = picked.url,
-                            title = videoTitle.ifBlank { tab.title },
-                            audioUrl = picked.audioUrl,
-                            customAgent = Tube.uaForUrl(picked.url),
-                            qualitiesJson = buildQualitiesJsonFromTube(streams)
-                        )
-                    } else {
-                        fallbackToWebFullscreen()
-                    }
-                }
-            }
+        if (isWebOnlyVideoHost(currentUrl)) {
+            fallbackToWebFullscreen()
             return
         }
 
@@ -5544,7 +5488,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 _toastEvents.tryEmit(Lang.t("আগে কোনো ইউটিউব ভিডিও খুলুন"))
                 return
             }
-            resolveAndShowTubePicker(pageUrl, directId, tubeFileName(), "")
+            val cleanTitle = activeHolder()?.title.orEmpty().replace(" - YouTube", "").trim()
+            openInCryndalTube(canonicalYouTubeUrl(pageUrl, directId), directId, cleanTitle)
             return
         }
 
@@ -5554,21 +5499,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             var meta=(document.querySelector('meta[itemprop="videoId"]')||{}).content||'';
             var vid='';
             var title='';
-            var playerJson='';
             var mp=document.getElementById('movie_player');
             var pr=null;
             if(mp&&mp.getPlayerResponse){try{pr=mp.getPlayerResponse();}catch(e){}}
-            if((!pr||!pr.streamingData)&&window.ytInitialPlayerResponse){pr=window.ytInitialPlayerResponse;}
-            if(pr){
-                if(pr.videoDetails&&pr.videoDetails.videoId)vid=String(pr.videoDetails.videoId);
-                if(pr.videoDetails&&pr.videoDetails.title)title=String(pr.videoDetails.title);
-                if(pr.streamingData){try{playerJson=JSON.stringify(pr);}catch(e){}}
+            if((!pr||!pr.videoDetails)&&window.ytInitialPlayerResponse){pr=window.ytInitialPlayerResponse;}
+            if(pr&&pr.videoDetails){
+                if(pr.videoDetails.videoId)vid=String(pr.videoDetails.videoId);
+                if(pr.videoDetails.title)title=String(pr.videoDetails.title);
             }
             if(!title){
                 var mt=document.querySelector('meta[name="title"]');
                 title=(mt&&mt.content)||document.title||'';
             }
-            return JSON.stringify({href:href,canon:canon,meta:meta,vid:vid,title:title,player:playerJson});
+            return JSON.stringify({href:href,canon:canon,meta:meta,vid:vid,title:title});
         }catch(e){return '';}})();"""
 
         wv.evaluateJavascript(inspectJs) { raw ->
@@ -5577,7 +5520,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             var meta = ""
             var vid = ""
             var videoTitle = ""
-            var playerJson = ""
             try {
                 val decoded = if (raw != null) JSONTokener(raw).nextValue() as? String else null
                 if (!decoded.isNullOrEmpty()) {
@@ -5587,7 +5529,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     meta = o.optString("meta", "")
                     vid = o.optString("vid", "")
                     videoTitle = o.optString("title", "")
-                    playerJson = o.optString("player", "")
                 }
             } catch (_: Exception) {
             }
@@ -5613,54 +5554,87 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val cleanTitle = videoTitle
                 .replace(" - YouTube", "")
                 .trim()
-                .ifEmpty { holder?.title?.trim().orEmpty() }
-                .ifEmpty { "video" }
-                .replace(Regex("[\\\\/:*?\"<>|]"), "_")
-                .take(60) + ".mp4"
+                .ifEmpty { holder?.title?.replace(" - YouTube", "")?.trim().orEmpty() }
 
-            resolveAndShowTubePicker(href, id, cleanTitle, playerJson)
+            openInCryndalTube(canonicalYouTubeUrl(href, id), id, cleanTitle)
         }
     }
 
-    private fun resolveAndShowTubePicker(
-        pageUrl: String,
-        id: String,
-        fileName: String,
-        webPlayerJson: String
-    ) {
-        _toastEvents.tryEmit(Lang.t("ভিডিওর লিংক খোঁজা হচ্ছে…"))
-        viewModelScope.launch(Dispatchers.IO) {
-            var streams = Tube.resolve(id)
-            if (streams.isEmpty() && webPlayerJson.isNotEmpty()) {
-                streams = Tube.parsePlayerJson(webPlayerJson)
-            }
-            _tubePicker.value = TubePickerData(
-                pageUrl = pageUrl,
-                videoId = id,
-                fileName = fileName,
-                streams = streams,
-                errorWhy = if (streams.isEmpty()) Tube.friendlyError() else ""
-            )
+    private fun canonicalYouTubeUrl(rawUrl: String, videoId: String): String {
+        val rawId = Tube.videoId(rawUrl)
+        if (rawId == videoId && (rawUrl.contains("/watch") || rawUrl.contains("/shorts/"))) {
+            return rawUrl
+        }
+        return if (rawUrl.contains("/shorts/")) {
+            "https://m.youtube.com/shorts/$videoId"
+        } else {
+            "https://m.youtube.com/watch?v=$videoId"
         }
     }
 
-    fun startTubeMuxer(activity: Activity?, data: TubePickerData, index: Int) {
-        _tubePicker.value = null
-        if (!hasStoragePermissionForLegacyDownload()) {
-            _permissionEvents.tryEmit(
-                PendingDownloadPerm(
-                    url = data.pageUrl,
-                    ua = null,
-                    cd = null,
-                    mime = "video/mp4",
-                    length = 0L,
-                    tubeData = data,
-                    tubeIndex = index
+    private fun openInCryndalTube(videoUrl: String, videoId: String, title: String) {
+        val idx = tubeAppIndex()
+        if (idx >= 0) {
+            if (!launchTubePopup(idx, videoUrl, title)) {
+                _toastEvents.tryEmit(Lang.t("Tube অ্যাপ খোলা যায়নি"))
+                _tubePicker.value = TubePickerData(
+                    pageUrl = videoUrl,
+                    videoId = videoId,
+                    fileName = title
                 )
+            }
+        } else {
+            _tubePicker.value = TubePickerData(
+                pageUrl = videoUrl,
+                videoId = videoId,
+                fileName = title
             )
-            return
         }
-        Muxer.start(activity, appCtx, data.videoId, data.streams, index, data.fileName)
+    }
+
+    private fun launchTubePopup(idx: Int, videoUrl: String, title: String): Boolean {
+        val pkg = TUBE_PKGS[idx]
+        val pm = appCtx.packageManager
+        val candidates = buildList {
+            // Cryndal Tube uses ACTION_SEND (text/plain) for its Share-Over-App floating download popup
+            add(
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, videoUrl)
+                    if (title.isNotBlank()) putExtra(Intent.EXTRA_SUBJECT, title)
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            add(
+                Intent(TUBE_ACTIONS[idx]).apply {
+                    setPackage(pkg)
+                    putExtra("url", videoUrl)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            add(
+                Intent(Intent.ACTION_VIEW, Uri.parse(videoUrl)).apply {
+                    setPackage(pkg)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            pm.getLaunchIntentForPackage(pkg)?.apply {
+                putExtra("url", videoUrl)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }?.let { add(it) }
+        }
+
+        for (intent in candidates) {
+            try {
+                if (intent.resolveActivity(pm) != null) {
+                    appCtx.startActivity(intent)
+                    return true
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return false
     }
 
     fun isTubeHelperInstalled(): Boolean = tubeAppIndex() >= 0
@@ -5676,23 +5650,102 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         return -1
     }
 
-    fun launchOrDownloadTubeHelper(pageUrl: String) {
-        _tubePicker.value = null
+    private fun isWebOnlyVideoHost(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        if (Tube.isYouTube(url)) return true
+        val host = try {
+            Uri.parse(url).host?.lowercase(Locale.US).orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        return host == "netflix.com" || host.endsWith(".netflix.com")
+    }
+
+    private fun isWebOnlyStreamOrHost(url: String?): Boolean {
+        if (isWebOnlyVideoHost(url)) return true
+        val host = try {
+            Uri.parse(url).host?.lowercase(Locale.US).orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        return host == "googlevideo.com" || host.endsWith(".googlevideo.com") ||
+            host == "nflxvideo.net" || host.endsWith(".nflxvideo.net") ||
+            host == "nflxso.net" || host.endsWith(".nflxso.net")
+    }
+
+    fun launchOrDownloadTubeHelper(pageUrl: String, title: String = "") {
         val idx = tubeAppIndex()
         if (idx >= 0) {
-            val i = Intent(TUBE_ACTIONS[idx]).apply {
-                setPackage(TUBE_PKGS[idx])
-                putExtra("url", pageUrl)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            try {
-                appCtx.startActivity(i)
-            } catch (_: Exception) {
+            _tubePicker.value = null
+            _tubeInstallPhase.value = TubeInstallPhase.Idle
+            if (!launchTubePopup(idx, pageUrl, title)) {
                 _toastEvents.tryEmit(Lang.t("Tube অ্যাপ খোলা যায়নি"))
             }
         } else {
-            askDownload(PLUGIN_APK_URL, uaMobile, null, "application/vnd.android.package-archive", 0L)
-            _toastEvents.tryEmit(Lang.t("ডাউনলোড শেষ হলে ফাইলটা খুলে ইনস্টল করো"))
+            startCryndalTubeInstall()
+        }
+    }
+
+    fun startCryndalTubeInstall() {
+        if (tubeDownloadJob?.isActive == true) return
+        _tubeInstallPhase.value = TubeInstallPhase.Fetching
+        tubeDownloadJob = viewModelScope.launch {
+            val release = withContext(Dispatchers.IO) {
+                TubeInstaller.resolveLatestRelease()
+            }
+            if (release == null) {
+                _tubeInstallPhase.value = TubeInstallPhase.Error(
+                    Lang.t("ক্রিন্ডাল টিউব ডাউনলোড করা যায়নি।")
+                )
+                return@launch
+            }
+            _tubeInstallPhase.value = TubeInstallPhase.Downloading(
+                version = release.version,
+                downloadedBytes = 0L,
+                totalBytes = -1L
+            )
+            val apkFile = withContext(Dispatchers.IO) {
+                TubeInstaller.downloadApk(
+                    context = appCtx,
+                    apkUrl = release.apkUrl,
+                    isCancelled = { !coroutineContext.isActive },
+                    onProgress = { downloaded, total ->
+                        _tubeInstallPhase.value = TubeInstallPhase.Downloading(
+                            version = release.version,
+                            downloadedBytes = downloaded,
+                            totalBytes = total
+                        )
+                    }
+                )
+            }
+            if (!isActive) return@launch
+            if (apkFile == null) {
+                _tubeInstallPhase.value = TubeInstallPhase.Error(
+                    Lang.t("ক্রিন্ডাল টিউব ডাউনলোড করা যায়নি।")
+                )
+                return@launch
+            }
+            ApkProvider.shared = apkFile
+            val installUri = Uri.parse("content://${ApkProvider.AUTHORITY}/cryndal-tube.apk")
+            _tubeInstallPhase.value = TubeInstallPhase.ReadyToInstall(
+                version = release.version,
+                apkUri = installUri.toString()
+            )
+            _apkInstallEvents.tryEmit(installUri)
+        }
+    }
+
+    fun relaunchCryndalTubeApkInstall(apkUriString: String) {
+        try {
+            val file = File(appCtx.cacheDir, "cryndal-tube-latest.apk")
+            if (file.exists()) {
+                ApkProvider.shared = file
+                _apkInstallEvents.tryEmit(Uri.parse(apkUriString))
+            } else {
+                startCryndalTubeInstall()
+            }
+        } catch (_: Exception) {
+            startCryndalTubeInstall()
         }
     }
 
@@ -5823,13 +5876,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             kind == "file" -> "application/octet-stream"
             else -> "video/*"
         }
-    }
-
-    private fun tubeFileName(): String {
-        var title = activeHolder()?.title?.trim().orEmpty().ifEmpty { "video" }
-        title = title.replace(Regex("[\\\\/:*?\"<>|]"), "_")
-        if (title.length > 60) title = title.substring(0, 60)
-        return "$title.mp4"
     }
 
     private fun noteMedia(view: WebView?, url: String?, headers: Map<String, String>? = null) {
@@ -6096,7 +6142,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun buildApkInstallIntent(apkUri: Uri): Intent? {
         return try {
             var installUri = apkUri
-            if ("content" == apkUri.scheme) {
+            if ("content" == apkUri.scheme && apkUri.authority != ApkProvider.AUTHORITY) {
                 val tmp = File(appCtx.cacheDir, "cryndal-update.apk")
                 appCtx.contentResolver.openInputStream(apkUri)?.use { input ->
                     tmp.outputStream().use { output -> input.copyTo(output) }
@@ -6184,7 +6230,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (!prefs.getBoolean("video_player", true)) return false
             if (url == null) return false
             val currentPage = activeHolder()?.url
-            if (isInlinePlaybackFallback(currentPage)) return false
+            if (isInlinePlaybackFallback(currentPage) ||
+                isWebOnlyVideoHost(currentPage) ||
+                isWebOnlyVideoHost(page.url) ||
+                isWebOnlyStreamOrHost(url)
+            ) return false
             var u = url
             if (u.startsWith("blob:") || u.startsWith("mediasource:")) {
                 u = sniffedBest(page) ?: sniffedBest(activeWebView()) ?: return false

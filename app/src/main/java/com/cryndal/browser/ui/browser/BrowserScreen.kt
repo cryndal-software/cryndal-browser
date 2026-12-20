@@ -183,6 +183,7 @@ fun BrowserScreen(
     val mediaPicker by viewModel.mediaPicker.collectAsState()
     val videoPlayerPicker by viewModel.videoPlayerPicker.collectAsState()
     val tubePicker by viewModel.tubePicker.collectAsState()
+    val tubeInstallPhase by viewModel.tubeInstallPhase.collectAsState()
     val downloadPicker by viewModel.downloadPicker.collectAsState()
     val translateSheet by viewModel.translateSheet.collectAsState()
     val langPickerSheet by viewModel.langPickerSheet.collectAsState()
@@ -1793,8 +1794,10 @@ fun BrowserScreen(
         TubePickerDialog(
             data = data,
             tubeInstalled = viewModel.isTubeHelperInstalled(),
-            onPickQuality = { idx -> viewModel.startTubeMuxer(activity, data, idx) },
-            onHelperApp = { viewModel.launchOrDownloadTubeHelper(data.pageUrl) },
+            installPhase = tubeInstallPhase,
+            onHelperApp = { viewModel.launchOrDownloadTubeHelper(data.pageUrl, data.fileName) },
+            onRetryInstall = viewModel::startCryndalTubeInstall,
+            onInstallApk = viewModel::relaunchCryndalTubeApkInstall,
             onShare = { viewModel.shareCurrentPage(context, data.pageUrl) },
             onDismiss = viewModel::dismissTubePicker
         )
@@ -2170,7 +2173,6 @@ private fun TopAddressBar(
     val isReal = url.startsWith("http://") || url.startsWith("https://")
     val isHttps = url.startsWith("https://")
     val isYt = Tube.isYouTube(url)
-    val isYtVideo = isYt && Tube.videoId(url) != null
 
     var textFieldValue by remember { mutableStateOf(TextFieldValue(addressText)) }
     var wasFocused by remember { mutableStateOf(false) }
@@ -2432,33 +2434,27 @@ private fun TopAddressBar(
         }
 
         if (isYt) {
-            Surface(
-                shape = RoundedCornerShape(19.dp),
-                color = cs.primary,
-                shadowElevation = 1.dp,
+            Box(
                 modifier = Modifier
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(19.dp))
+                    .size(48.dp)
                     .testTag("tube_pill_button")
-                    .clickable(onClick = onTubeClick)
+                    .clickable(onClick = onTubeClick),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = CircleShape,
+                    color = cs.primary,
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.size(38.dp)
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_download),
-                        contentDescription = null,
-                        tint = cs.onPrimary,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = if (isYtVideo) Lang.t("ভিডিও") else Lang.t("ডাউনলোড"),
-                        color = cs.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.labelLarge
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_download),
+                            contentDescription = Lang.t("ডাউনলোড করুন"),
+                            tint = cs.onPrimary,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
         } else if (isReal) {

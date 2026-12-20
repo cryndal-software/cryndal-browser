@@ -16,7 +16,6 @@ import android.webkit.PermissionRequest
 import android.webkit.SslErrorHandler
 import android.webkit.WebView
 import com.cryndal.browser.media.DownloadApps
-import com.cryndal.browser.media.TubeStream
 
 data class TabSnapshot(
     val id: String,
@@ -88,10 +87,23 @@ data class DownloadPickerData(
 data class TubePickerData(
     val pageUrl: String,
     val videoId: String?,
-    val fileName: String,
-    val streams: List<TubeStream>,
-    val errorWhy: String
+    val fileName: String
 )
+
+sealed class TubeInstallPhase {
+    data object Idle : TubeInstallPhase()
+    data object Fetching : TubeInstallPhase()
+    data class Downloading(
+        val version: String,
+        val downloadedBytes: Long,
+        val totalBytes: Long
+    ) : TubeInstallPhase()
+    data class ReadyToInstall(
+        val version: String,
+        val apkUri: String
+    ) : TubeInstallPhase()
+    data class Error(val message: String) : TubeInstallPhase()
+}
 
 data class PendingSslWarning(
     val url: String,

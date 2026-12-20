@@ -19,6 +19,7 @@
         android:maxSdkVersion="28" />
 
     <queries>
+        <package android:name="com.cryndal.tube" />
         <package android:name="com.skyble.tube" />
         <package android:name="com.skyble.tube.plugin" />
         <package android:name="com.dv.adm" />

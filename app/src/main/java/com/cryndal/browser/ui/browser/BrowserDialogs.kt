@@ -62,6 +62,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -908,69 +909,194 @@ fun MediaPickerDialog(
 fun TubePickerDialog(
     data: TubePickerData,
     tubeInstalled: Boolean,
-    onPickQuality: (Int) -> Unit,
+    installPhase: TubeInstallPhase,
     onHelperApp: () -> Unit,
+    onRetryInstall: () -> Unit,
+    onInstallApk: (String) -> Unit,
     onShare: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val isBusy = installPhase is TubeInstallPhase.Fetching ||
+        installPhase is TubeInstallPhase.Downloading
+
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(Lang.t("ভিডিও ডাউনলোড")) },
+        onDismissRequest = { if (!isBusy) onDismiss() },
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_download),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = { Text(Lang.t("ক্রিন্ডাল টিউব")) },
         text = {
-            if (data.streams.isEmpty()) {
-                val base = Lang.t("এই ভিডিওটা এখন নামানো যাচ্ছে না। ভিডিওটা সরানো হলে বা সার্ভার ব্লক করলে এমন হয়।")
-                val full = if (data.errorWhy.isEmpty()) base else "$base\n\n${data.errorWhy}"
-                Text(full, style = MaterialTheme.typography.bodyMedium)
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(240.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(data.streams.indices.toList()) { idx ->
-                        val s = data.streams[idx]
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                when (installPhase) {
+                    TubeInstallPhase.Idle -> {
+                        Text(
+                            text = Lang.t("ইউটিউব ভিডিও ডাউনলোড করতে ক্রিন্ডাল টিউব অ্যাপ লাগবে। ইনস্টল করার পর ডাউনলোড বাটনে চাপলেই পপআপ চালু হবে।"),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (data.fileName.isNotBlank()) {
+                            Text(
+                                text = data.fileName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    TubeInstallPhase.Fetching -> {
+                        Text(
+                            text = Lang.t("সর্বশেষ সংস্করণ খোঁজা হচ্ছে…"),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        LinearProgressIndicator(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("tube_quality_$idx")
-                                .clickable { onPickQuality(idx) }
+                                .testTag("tube_install_progress")
+                        )
+                    }
+
+                    is TubeInstallPhase.Downloading -> {
+                        val hasTotal = installPhase.totalBytes > 0L
+                        val fraction = if (hasTotal) {
+                            (installPhase.downloadedBytes.toFloat() / installPhase.totalBytes.toFloat())
+                                .coerceIn(0f, 1f)
+                        } else 0f
+                        val percent = (fraction * 100f).toInt()
+                        val versionLabel = if (installPhase.version.isNotBlank()) {
+                            "Cryndal Tube v${installPhase.version}"
+                        } else {
+                            Lang.t("ক্রিন্ডাল টিউব")
+                        }
+                        Text(
+                            text = "${Lang.t("ডাউনলোড হচ্ছে…")} ($versionLabel)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (hasTotal) {
+                            LinearProgressIndicator(
+                                progress = { fraction },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("tube_install_progress")
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("tube_install_progress")
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(s.quality, fontWeight = FontWeight.SemiBold)
-                                if (s.sizeText.isNotEmpty()) {
-                                    Text(
-                                        s.sizeText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            Text(
+                                text = if (hasTotal) {
+                                    "${formatMegabytes(installPhase.downloadedBytes)} / ${formatMegabytes(installPhase.totalBytes)}"
+                                } else {
+                                    formatMegabytes(installPhase.downloadedBytes)
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (hasTotal) {
+                                Text(
+                                    text = "$percent%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
+                    }
+
+                    is TubeInstallPhase.ReadyToInstall -> {
+                        Text(
+                            text = Lang.t("ডাউনলোড সম্পন্ন, ইনস্টল করার জন্য প্রস্তুত"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        if (installPhase.version.isNotBlank()) {
+                            Text(
+                                text = "Cryndal Tube v${installPhase.version}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    is TubeInstallPhase.Error -> {
+                        Text(
+                            text = installPhase.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error
+                        )
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onHelperApp, modifier = Modifier.testTag("tube_helper_button")) {
-                Text(if (tubeInstalled) Lang.t("Tube অ্যাপে খোলো") else Lang.t("হেল্পার অ্যাপ"))
+            when (installPhase) {
+                TubeInstallPhase.Idle -> {
+                    TextButton(
+                        onClick = onHelperApp,
+                        modifier = Modifier.testTag("tube_helper_button")
+                    ) {
+                        Text(if (tubeInstalled) Lang.t("Tube অ্যাপে খোলো") else Lang.t("ক্রিন্ডাল টিউব ইনস্টল"))
+                    }
+                }
+
+                TubeInstallPhase.Fetching, is TubeInstallPhase.Downloading -> {
+                    TextButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.testTag("tube_cancel_download_button")
+                    ) {
+                        Text(Lang.t("বাতিল"))
+                    }
+                }
+
+                is TubeInstallPhase.ReadyToInstall -> {
+                    TextButton(
+                        onClick = { onInstallApk(installPhase.apkUri) },
+                        modifier = Modifier.testTag("tube_install_apk_button")
+                    ) {
+                        Text(Lang.t("ইনস্টল"))
+                    }
+                }
+
+                is TubeInstallPhase.Error -> {
+                    TextButton(
+                        onClick = onRetryInstall,
+                        modifier = Modifier.testTag("tube_retry_button")
+                    ) {
+                        Text(Lang.t("আবার চেষ্টা করুন"))
+                    }
+                }
             }
         },
         dismissButton = {
-            Row {
-                if (data.streams.isEmpty()) {
-                    TextButton(onClick = onShare) { Text(Lang.t("লিংক শেয়ার")) }
+            if (!isBusy) {
+                Row {
+                    if (installPhase is TubeInstallPhase.Idle || installPhase is TubeInstallPhase.Error) {
+                        TextButton(onClick = onShare, modifier = Modifier.testTag("tube_share_button")) {
+                            Text(Lang.t("লিংক শেয়ার"))
+                        }
+                    }
+                    TextButton(onClick = onDismiss) { Text(Lang.t("বাতিল")) }
                 }
-                TextButton(onClick = onDismiss) { Text(Lang.t("বাতিল")) }
             }
         }
     )
+}
+
+private fun formatMegabytes(bytes: Long): String {
+    val mb = bytes.coerceAtLeast(0L) / (1024.0 * 1024.0)
+    return String.format(Locale.US, "%.1f MB", mb)
 }
 
 @Composable

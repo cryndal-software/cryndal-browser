@@ -33,8 +33,8 @@
     }
   }
 
-  function isYouTubeHost() {
-    return /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/i.test(location.hostname || '');
+  function isWebOnlyPlayerHost() {
+    return /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|netflix\.com)$/i.test(location.hostname || '');
   }
 
   function direct(u) {
@@ -192,7 +192,7 @@
 
   function take(v, force) {
     checkHref();
-    if (window.__bbPlayerDisabled || !v) return false;
+    if (window.__bbPlayerDisabled || isWebOnlyPlayerHost() || !v) return false;
     if (!window.BBPlayer || !window.BBPlayer.open) return false;
 
     var now = Date.now();
@@ -200,7 +200,6 @@
     if (v.__bbLastOpen && now - v.__bbLastOpen < cooldown) return false;
 
     if (!force) {
-      if (isYouTubeHost()) return false;
       if (taken >= 2) return false;
       if (v.muted || v.volume === 0) return false;
       var d = v.duration;
@@ -249,7 +248,7 @@
   }
 
   function tryLater(v, force) {
-    if (window.__bbPlayerDisabled || !v) return;
+    if (window.__bbPlayerDisabled || isWebOnlyPlayerHost() || !v) return;
     if (!v.__bbId) v.__bbId = String(Math.random()).slice(2);
     if (take(v, !!force)) return;
     var n = tries[v.__bbId] || 0;
@@ -309,12 +308,12 @@
 
     doc.addEventListener('webkitbeginfullscreen', function (e) {
       if (e.target && e.target.tagName === 'VIDEO') {
-        if (!isYouTubeHost()) onVideo(e.target, true);
+        if (!isWebOnlyPlayerHost()) onVideo(e.target, true);
       }
     }, true);
 
     function handleFs() {
-      if (window.__bbPlayerDisabled || isYouTubeHost()) return;
+      if (window.__bbPlayerDisabled || isWebOnlyPlayerHost()) return;
       var fsEl = doc.fullscreenElement || doc.webkitFullscreenElement;
       if (!fsEl) return;
       var v = findVideoDeep(fsEl) || findVideoDeep(doc);
@@ -338,7 +337,7 @@
   window.__bbScanVideos = function () {
     hookDoc(document);
     scanIframes();
-    if (window.__bbPlayerDisabled || isYouTubeHost()) return;
+    if (window.__bbPlayerDisabled || isWebOnlyPlayerHost()) return;
     try {
       var vids = document.querySelectorAll('video');
       for (var i = 0; i < vids.length; i++) {
