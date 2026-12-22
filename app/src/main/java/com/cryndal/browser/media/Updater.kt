@@ -11,6 +11,7 @@ package com.cryndal.browser.media
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.cryndal.browser.BuildConfig
 import com.cryndal.browser.core.PrefsStore
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -66,6 +67,10 @@ object Updater {
         current: String,
         cb: (UpdateCheckResult) -> Unit
     ) {
+        if (BuildConfig.FDROID) {
+            cb(UpdateCheckResult(null, null, "", RELEASES, true))
+            return
+        }
         val ui = Handler(Looper.getMainLooper())
         val appCtx = context.applicationContext
         Thread {

@@ -10,6 +10,7 @@ package com.cryndal.browser.media
 
 import android.content.Context
 import android.os.Build
+import com.cryndal.browser.BuildConfig
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,6 +39,7 @@ object TubeInstaller {
     )
 
     fun resolveLatestRelease(): ReleaseInfo? {
+        if (BuildConfig.FDROID) return null
         fromGitHubApi()?.let { return it }
         val tag = tagFromRedirect() ?: tagFromAtom() ?: return null
         val apkUrl = apkFromExpandedAssets(tag) ?: return null
@@ -53,6 +55,7 @@ object TubeInstaller {
         isCancelled: () -> Boolean,
         onProgress: (downloaded: Long, total: Long) -> Unit
     ): File? {
+        if (BuildConfig.FDROID) return null
         val targetFile = File(context.cacheDir, "cryndal-tube-latest.apk")
         val partFile = File(context.cacheDir, "cryndal-tube-latest.apk.part")
         if (partFile.exists()) partFile.delete()

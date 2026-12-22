@@ -707,6 +707,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onStartupUpdateCheck() {
+        if (BuildConfig.FDROID) return
         if (!prefs.getBoolean("auto_update_check", true)) return
         if (!startupUpdateChecked || Updater.due(appCtx)) {
             startupUpdateChecked = true
@@ -5681,12 +5682,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (!launchTubePopup(idx, pageUrl, title)) {
                 _toastEvents.tryEmit(Lang.t("Tube অ্যাপ খোলা যায়নি"))
             }
+        } else if (BuildConfig.FDROID) {
+            _tubePicker.value = null
+            _tubeInstallPhase.value = TubeInstallPhase.Idle
+            openTab("https://github.com/cryndal-software/cryndal-tube/releases/latest")
         } else {
             startCryndalTubeInstall()
         }
     }
 
     fun startCryndalTubeInstall() {
+        if (BuildConfig.FDROID) return
         if (tubeDownloadJob?.isActive == true) return
         _tubeInstallPhase.value = TubeInstallPhase.Fetching
         tubeDownloadJob = viewModelScope.launch {
@@ -6053,6 +6059,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     // ---- Updates & Network Check ----
 
     fun checkUpdates(manual: Boolean) {
+        if (BuildConfig.FDROID) return
         updateCheckedAt = System.currentTimeMillis()
         if (manual) _toastEvents.tryEmit(Lang.t("আপডেট খোঁজা হচ্ছে…"))
         Updater.checkDetailed(appCtx, Updater.currentVersion(appCtx)) { res ->

@@ -810,52 +810,54 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        SectionDivider()
-                        SettingsSwitchRow(
-                            iconRes = R.drawable.ic_refresh,
-                            title = Lang.t("অটো আপডেট চেক"),
-                            subtitle = Lang.t("অ্যাপ খুললেই ব্যাকগ্রাউন্ডে নতুন ভার্সন খোঁজে"),
-                            checked = autoUpdateCheck,
-                            tag = "settings_auto_update_switch",
-                            onCheckedChange = {
-                                autoUpdateCheck = it
-                                prefs.edit().putBoolean("auto_update_check", it).apply()
-                                onSettingsChanged()
-                            }
-                        )
-                        SectionDivider()
-                        SettingsRow(
-                            iconRes = R.drawable.ic_refresh,
-                            title = Lang.t("আপডেট চেক"),
-                            subtitle = "GitHub Releases · v${BuildConfig.VERSION_NAME}",
-                            tag = "settings_check_updates_row",
-                            trailingChevron = true,
-                            onClick = {
-                                Toast.makeText(context, Lang.t("আপডেট খোঁজা হচ্ছে…"), Toast.LENGTH_SHORT).show()
-                                Updater.checkDetailed(context, Updater.currentVersion(context)) { res ->
-                                    when {
-                                        res.failed -> Toast.makeText(
-                                            context,
-                                            Lang.t("আপডেট চেক করা যায়নি"),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        res.version == null -> Toast.makeText(
-                                            context,
-                                            Lang.t("আপনি সর্বশেষ সংস্করণ ব্যবহার করছেন"),
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                        else -> {
-                                            pendingUpdatePrompt = UpdatePromptData(
-                                                version = res.version,
-                                                apkUrl = res.apkUrl,
-                                                notes = res.notes,
-                                                releaseUrl = res.releaseUrl
-                                            )
+                        if (!BuildConfig.FDROID) {
+                            SectionDivider()
+                            SettingsSwitchRow(
+                                iconRes = R.drawable.ic_refresh,
+                                title = Lang.t("অটো আপডেট চেক"),
+                                subtitle = Lang.t("অ্যাপ খুললেই ব্যাকগ্রাউন্ডে নতুন ভার্সন খোঁজে"),
+                                checked = autoUpdateCheck,
+                                tag = "settings_auto_update_switch",
+                                onCheckedChange = {
+                                    autoUpdateCheck = it
+                                    prefs.edit().putBoolean("auto_update_check", it).apply()
+                                    onSettingsChanged()
+                                }
+                            )
+                            SectionDivider()
+                            SettingsRow(
+                                iconRes = R.drawable.ic_refresh,
+                                title = Lang.t("আপডেট চেক"),
+                                subtitle = "GitHub Releases · v${BuildConfig.VERSION_NAME}",
+                                tag = "settings_check_updates_row",
+                                trailingChevron = true,
+                                onClick = {
+                                    Toast.makeText(context, Lang.t("আপডেট খোঁজা হচ্ছে…"), Toast.LENGTH_SHORT).show()
+                                    Updater.checkDetailed(context, Updater.currentVersion(context)) { res ->
+                                        when {
+                                            res.failed -> Toast.makeText(
+                                                context,
+                                                Lang.t("আপডেট চেক করা যায়নি"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            res.version == null -> Toast.makeText(
+                                                context,
+                                                Lang.t("আপনি সর্বশেষ সংস্করণ ব্যবহার করছেন"),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            else -> {
+                                                pendingUpdatePrompt = UpdatePromptData(
+                                                    version = res.version,
+                                                    apkUrl = res.apkUrl,
+                                                    notes = res.notes,
+                                                    releaseUrl = res.releaseUrl
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                            }
-                        )
+                            )
+                        }
                         SectionDivider()
                         SettingsRow(
                             iconRes = R.drawable.ic_public,

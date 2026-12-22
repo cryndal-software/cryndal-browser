@@ -13,6 +13,11 @@ name: Build APK
 
 on:
   workflow_dispatch:
+    inputs:
+      fdroid:
+        description: Build the F-Droid variant
+        type: boolean
+        default: false
   push:
     branches: [ main ]
 
@@ -62,7 +67,11 @@ jobs:
           CRYNDAL_STORE_PASSWORD: ${{ secrets.CRYNDAL_KEYSTORE_PASSWORD }}
           CRYNDAL_KEY_ALIAS: ${{ secrets.CRYNDAL_KEY_ALIAS }}
           CRYNDAL_KEY_PASSWORD: ${{ secrets.CRYNDAL_KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+          FDROID_BUILD: ${{ inputs.fdroid }}
+        run: |
+          EXTRA=""
+          if [ "$FDROID_BUILD" = "true" ]; then EXTRA="-Pfdroid=true"; fi
+          gradle assembleRelease --no-daemon --stacktrace $EXTRA
 
       - name: Package and verify APK
         run: |

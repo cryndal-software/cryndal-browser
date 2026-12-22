@@ -24,6 +24,7 @@ fun signingValue(envName: String, propertyName: String): String? =
         ?: localSigningProperties.getProperty(propertyName)?.takeIf { it.isNotBlank() }
 
 val releaseStorePath = signingValue("CRYNDAL_STORE_FILE", "storeFile")
+val fDroidBuild = providers.gradleProperty("fdroid").orNull?.toBoolean() ?: false
 
 android {
     namespace = "com.cryndal.browser"
@@ -36,6 +37,7 @@ android {
         versionCode = 321
         versionName = "3.2.1"
         resourceConfigurations += listOf("en", "bn")
+        buildConfigField("boolean", "FDROID", fDroidBuild.toString())
     }
 
     signingConfigs {

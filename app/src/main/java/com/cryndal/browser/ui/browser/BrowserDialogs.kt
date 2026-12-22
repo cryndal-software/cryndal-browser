@@ -1895,12 +1895,14 @@ fun AboutDialog(
                     onClick = { openExternal("https://github.com/cryndal-software/cryndal-browser") }
                 )
                 HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.6f))
-                AboutLinkRow(
-                    iconRes = R.drawable.ic_refresh,
-                    title = Lang.t("আপডেট চেক"),
-                    subtitle = "GitHub Releases · v${BuildConfig.VERSION_NAME}",
-                    onClick = { onDismiss(); onCheckUpdates() }
-                )
+                if (!BuildConfig.FDROID) {
+                    AboutLinkRow(
+                        iconRes = R.drawable.ic_refresh,
+                        title = Lang.t("আপডেট চেক"),
+                        subtitle = "GitHub Releases · v${BuildConfig.VERSION_NAME}",
+                        onClick = { onDismiss(); onCheckUpdates() }
+                    )
+                }
                 AboutLinkRow(
                     iconRes = R.drawable.ic_shield,
                     title = Lang.t("নেটওয়ার্ক পরীক্ষা"),
