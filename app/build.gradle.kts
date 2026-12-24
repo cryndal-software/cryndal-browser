@@ -120,6 +120,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer.hls)
     implementation(libs.androidx.media3.common)
     implementation(libs.androidx.media3.datasource)
+    implementation(libs.nextlib.media3ext)
     implementation(libs.androidx.biometric)
     implementation(libs.zxing.core)
 

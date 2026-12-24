@@ -27,7 +27,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Rational
-import android.view.TextureView
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -136,7 +136,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -145,6 +147,9 @@ import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.common.Format
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import com.cryndal.browser.R
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
@@ -172,9 +177,9 @@ private enum class RotationMode(val labelKey: String, val orientation: Int, val 
 }
 
 private enum class DecoderMode(val label: String) {
-    AUTO("Auto (HW → SW)"),
-    HW("HW"),
-    SW("SW"),
+    AUTO("Auto (HW → FFmpeg SW)"),
+    HW("HW (+ FFmpeg Audio)"),
+    SW("SW (FFmpeg)"),
     LEGACY("Legacy")
 }
 
@@ -253,7 +258,7 @@ class PlayerActivity : ComponentActivity() {
     private var agent: String = ""
 
     private var exoPlayer: ExoPlayer? = null
-    private var videoSurfaceView: TextureView? = null
+    private var videoSurfaceView: SurfaceView? = null
     private var legacyVideoView: VideoView? = null
 
     private var decoderMode by mutableStateOf(DecoderMode.AUTO)
@@ -262,6 +267,10 @@ class PlayerActivity : ComponentActivity() {
     private var autoSwitchedToSw by mutableStateOf(false)
     private var useLegacy by mutableStateOf(false)
     private var stripOriginHeader by mutableStateOf(false)
+    private var hasRenderedFirstFrame by mutableStateOf(false)
+    private var hasVideoTrack by mutableStateOf(false)
+    private var activeVideoDecoderName by mutableStateOf("")
+    private var activeAudioDecoderName by mutableStateOf("")
 
     // Recovery step guards to prevent infinite loops
     private var triedStripOrigin = false
@@ -497,6 +506,10 @@ class PlayerActivity : ComponentActivity() {
         activeSw = forceSw
         isBuffering = true
         playbackError = null
+        hasRenderedFirstFrame = false
+        hasVideoTrack = false
+        activeVideoDecoderName = ""
+        activeAudioDecoderName = ""
         lastShownPos = resumeMs
         positionMs = resumeMs
 
@@ -511,16 +524,26 @@ class PlayerActivity : ComponentActivity() {
         }
         val dsFactory = DefaultDataSource.Factory(this, httpFactory)
 
-        val renderersFactory = DefaultRenderersFactory(this).apply {
+        // NextRenderersFactory bundles real FFmpeg software video & audio decoders:
+        //  - Video: 10-bit HEVC/H.264/VP9, MPEG-2/4, VC-1, FLV, etc.
+        //  - Audio: AC3, E-AC3, DTS, DTS-HD, TrueHD, MLP, 5.1/7.1 downmix, FLAC, ALAC, Opus, Vorbis, WMA, MP2
+        // In AUTO/HW mode, EXTENSION_RENDERER_MODE_ON uses HW first and seamlessly lets FFmpeg decode
+        // any unsupported track. In SW mode (or automatic HW->SW fallback), EXTENSION_RENDERER_MODE_PREFER
+        // prioritizes FFmpeg software decoders with MediaCodec SW as backup.
+        val renderersFactory = NextRenderersFactory(this).apply {
             setEnableDecoderFallback(true)
-            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+            setExtensionRendererMode(
+                if (forceSw) DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+                else DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            )
             if (forceSw) {
                 setMediaCodecSelector(swOnlySelector())
-                forceDisableMediaCodecAsynchronousQueueing()
             }
         }
 
-        val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory)
+        val extractorsFactory = DefaultExtractorsFactory()
+            .setConstantBitrateSeekingEnabled(true)
+        val mediaSourceFactory = DefaultMediaSourceFactory(dsFactory, extractorsFactory)
             .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(4))
 
         val audioAttrs = AudioAttributes.Builder()
@@ -623,7 +646,8 @@ class PlayerActivity : ComponentActivity() {
                                 if (selected) {
                                     val mimeShort = fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.US).orEmpty()
                                     val fpsStr = if (fps > 0f) " ${fps.toInt()}fps" else ""
-                                    vCodec = "$mimeShort$fpsStr".trim()
+                                    val bitDepth = if ((fmt.colorInfo?.lumaBitdepth ?: 0) >= 10) " 10-bit" else ""
+                                    vCodec = "$mimeShort$bitDepth$fpsStr".trim()
                                 }
                                 if (shortEdge > 0) {
                                     val baseLabel = when {
@@ -633,6 +657,10 @@ class PlayerActivity : ComponentActivity() {
                                     val label = if (fps >= 48f) "$baseLabel ${fps.toInt()}fps" else baseLabel
                                     val detail = buildString {
                                         if (w > 0 && h > 0) append("${w}×${h}")
+                                        if ((fmt.colorInfo?.lumaBitdepth ?: 0) >= 10) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("10-bit")
+                                        }
                                         if (br > 0) {
                                             if (isNotEmpty()) append(" · ")
                                             append(formatBitrate(br))
@@ -664,14 +692,20 @@ class PlayerActivity : ComponentActivity() {
                             for (tIdx in 0 until g.length) {
                                 aCount++
                                 val fmt = g.getTrackFormat(tIdx)
+                                val chLabel = channelLayoutLabel(fmt.channelCount)
+                                val mimeShort = audioCodecShortName(fmt.sampleMimeType)
                                 if (g.isTrackSelected(tIdx) && aCodec.isEmpty()) {
-                                    aCodec = fmt.sampleMimeType?.substringAfter("/")?.uppercase(Locale.US).orEmpty()
+                                    aCodec = buildString {
+                                        append(mimeShort)
+                                        if (chLabel.isNotEmpty()) append(" $chLabel")
+                                    }.trim()
                                 }
                                 val lang = fmt.language?.let { Locale(it).displayLanguage }?.takeIf { it.isNotEmpty() }
                                     ?: "${Lang.t("অডিও")} $aCount"
                                 val label = buildString {
                                     append(lang)
-                                    if (fmt.channelCount > 2) append(" · ${fmt.channelCount}ch")
+                                    if (mimeShort.isNotEmpty()) append(" · $mimeShort")
+                                    if (chLabel.isNotEmpty()) append(" $chLabel")
                                     if (!g.isTrackSupported(tIdx)) append(" (${Lang.t("চলবে না")})")
                                 }
                                 aOpts.add(
@@ -721,8 +755,19 @@ class PlayerActivity : ComponentActivity() {
                 audioTracks = aOpts
                 subtitleTracks = tOpts
                 videoQualities = dedupedVOpts
+                hasVideoTrack = rawVOpts.isNotEmpty()
                 if (vCodec.isNotEmpty()) videoCodecLabel = vCodec
                 if (aCodec.isNotEmpty()) audioCodecLabel = aCodec
+
+                // If HW mode reports zero supported video tracks or zero supported audio tracks
+                // (common on 10-bit video or 5.1/AC3/DTS/TrueHD audio), automatically switch to FFmpeg SW.
+                val noSupportedVideo = rawVOpts.isNotEmpty() && rawVOpts.none { it.supported }
+                val noSupportedAudio = aOpts.isNotEmpty() && aOpts.none { it.supported }
+                if ((noSupportedVideo || noSupportedAudio) && !activeSw && !triedSw && decoderMode != DecoderMode.LEGACY) {
+                    val curPos = try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
+                    postRecovery { switchToSwFallback(curPos) }
+                    return
+                }
 
                 // Re-apply a previously pinned resolution target once after player start / HW->SW switch
                 if (!appliedQualityOverrideOnce && selectedQualityTarget > 0 && dedupedVOpts.isNotEmpty()) {
@@ -742,14 +787,58 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
+            override fun onRenderedFirstFrame() {
+                hasRenderedFirstFrame = true
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 val curPos = try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
                 postRecovery { handleExoError(error, curPos) }
             }
         })
 
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                activeVideoDecoderName = decoderName
+            }
+
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long
+            ) {
+                activeAudioDecoderName = decoderName
+            }
+
+            override fun onVideoCodecError(
+                eventTime: AnalyticsListener.EventTime,
+                videoCodecError: Exception
+            ) {
+                if (!activeSw && !triedSw && decoderMode != DecoderMode.LEGACY) {
+                    val curPos = try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
+                    postRecovery { switchToSwFallback(curPos) }
+                }
+            }
+
+            override fun onAudioCodecError(
+                eventTime: AnalyticsListener.EventTime,
+                audioCodecError: Exception
+            ) {
+                if (!activeSw && !triedSw && decoderMode != DecoderMode.LEGACY) {
+                    val curPos = try { player.currentPosition.coerceAtLeast(0L) } catch (_: Exception) { 0L }
+                    postRecovery { switchToSwFallback(curPos) }
+                }
+            }
+        })
+
         exoPlayer = player
-        videoSurfaceView?.let { player.setVideoTextureView(it) }
+        videoSurfaceView?.let { player.setVideoSurfaceView(it) }
 
         val inferredMime = resolveMime()
         val videoItem = MediaItem.Builder()
@@ -817,16 +906,9 @@ class PlayerActivity : ComponentActivity() {
             return
         }
 
-        // 4. AUTOMATIC HW -> SW fallback (on decoder error or general failure while in HW)
+        // 4. AUTOMATIC HW -> FFmpeg SW fallback (on decoder error or general failure while in HW)
         if (!activeSw && !triedSw && decoderMode != DecoderMode.LEGACY && !isHttpBlocked && httpCode != 404) {
-            triedSw = true
-            autoSwitchedToSw = true
-            Toast.makeText(
-                this,
-                Lang.t("HW ডিকোডার ব্যর্থ — স্বয়ংক্রিয়ভাবে SW ডিকোডারে চলছে"),
-                Toast.LENGTH_SHORT
-            ).show()
-            startExo(resumeMs, forceSw = true)
+            switchToSwFallback(resumeMs)
             return
         }
 
@@ -927,10 +1009,51 @@ class PlayerActivity : ComponentActivity() {
         playbackError = null
     }
 
+    private fun switchToSwFallback(resumeMs: Long) {
+        if (activeSw || triedSw || decoderMode == DecoderMode.LEGACY) return
+        triedSw = true
+        autoSwitchedToSw = true
+        Toast.makeText(
+            this,
+            Lang.t("HW ডিকোডার ব্যর্থ — স্বয়ংক্রিয়ভাবে SW ডিকোডারে চলছে"),
+            Toast.LENGTH_SHORT
+        ).show()
+        startExo(resumeMs, forceSw = true)
+    }
+
+    private fun channelLayoutLabel(channels: Int): String = when {
+        channels == 8 -> "7.1"
+        channels == 6 -> "5.1"
+        channels > 2 -> "${channels}ch"
+        else -> ""
+    }
+
+    private fun audioCodecShortName(mime: String?): String {
+        val m = mime?.lowercase(Locale.US).orEmpty()
+        return when {
+            m == MimeTypes.AUDIO_E_AC3_JOC -> "EAC3 Atmos"
+            m == MimeTypes.AUDIO_E_AC3 -> "EAC3"
+            m == MimeTypes.AUDIO_AC3 -> "AC3"
+            m == MimeTypes.AUDIO_TRUEHD -> "TrueHD"
+            m == MimeTypes.AUDIO_DTS_HD -> "DTS-HD"
+            m == MimeTypes.AUDIO_DTS_EXPRESS -> "DTS-X"
+            m == MimeTypes.AUDIO_DTS -> "DTS"
+            m == MimeTypes.AUDIO_FLAC -> "FLAC"
+            m == MimeTypes.AUDIO_ALAC -> "ALAC"
+            m == MimeTypes.AUDIO_OPUS -> "OPUS"
+            m == MimeTypes.AUDIO_VORBIS -> "VORBIS"
+            m == MimeTypes.AUDIO_AAC -> "AAC"
+            m == MimeTypes.AUDIO_MPEG -> "MP3"
+            m == MimeTypes.AUDIO_MPEG_L2 -> "MP2"
+            m.startsWith("audio/") -> m.removePrefix("audio/").uppercase(Locale.US)
+            else -> ""
+        }
+    }
+
     private fun releasePlayer() {
         try {
             exoPlayer?.let { p ->
-                videoSurfaceView?.let { p.clearVideoTextureView(it) }
+                videoSurfaceView?.let { p.clearVideoSurfaceView(it) }
                 p.release()
             }
         } catch (_: Exception) {
@@ -1177,11 +1300,17 @@ class PlayerActivity : ComponentActivity() {
         }
     }
 
-    private fun decoderBadge(): String = when {
-        useLegacy -> "LEG"
-        activeSw && autoSwitchedToSw -> "SW*"
-        activeSw -> "SW"
-        else -> "HW"
+    private fun decoderBadge(): String {
+        val vDec = activeVideoDecoderName.lowercase(Locale.US)
+        val aDec = activeAudioDecoderName.lowercase(Locale.US)
+        val usingFfmpeg = vDec.contains("ffmpeg") || aDec.contains("ffmpeg")
+        return when {
+            useLegacy -> "LEG"
+            activeSw && autoSwitchedToSw -> "SW*"
+            activeSw -> "SW"
+            usingFfmpeg -> "HW+FF"
+            else -> "HW"
+        }
     }
 
     @OptIn(ExperimentalLayoutApi::class)
@@ -1233,6 +1362,21 @@ class PlayerActivity : ComponentActivity() {
             if (doubleTapFlash != 0) {
                 delay(650L)
                 doubleTapFlash = 0
+            }
+        }
+
+        // Black-screen watchdog for 10-bit/HDR videos where HW decoder accepts the stream
+        // and plays audio but silently outputs zero frames.
+        LaunchedEffect(isPlaying, hasRenderedFirstFrame, hasVideoTrack, activeSw, useLegacy, playbackError) {
+            if (isPlaying && hasVideoTrack && !hasRenderedFirstFrame && !activeSw && !triedSw &&
+                !useLegacy && decoderMode != DecoderMode.LEGACY && playbackError == null
+            ) {
+                delay(3000L)
+                if (isPlaying && hasVideoTrack && !hasRenderedFirstFrame && !activeSw && !triedSw &&
+                    !useLegacy && playbackError == null
+                ) {
+                    switchToSwFallback(currentPos())
+                }
             }
         }
 
@@ -1440,17 +1584,21 @@ class PlayerActivity : ComponentActivity() {
                 } else {
                     AndroidView(
                         factory = { ctx ->
-                            TextureView(ctx).also { tv ->
-                                videoSurfaceView = tv
-                                exoPlayer?.setVideoTextureView(tv)
+                            SurfaceView(ctx).also { sv ->
+                                videoSurfaceView = sv
+                                exoPlayer?.setVideoSurfaceView(sv)
                             }
                         },
-                        update = { tv ->
-                            videoSurfaceView = tv
+                        update = { sv ->
+                            videoSurfaceView = sv
                             val p = exoPlayer
                             if (p != null) {
-                                p.setVideoTextureView(tv)
+                                p.setVideoSurfaceView(sv)
                             }
+                        },
+                        onRelease = { sv ->
+                            exoPlayer?.clearVideoSurfaceView(sv)
+                            if (videoSurfaceView === sv) videoSurfaceView = null
                         },
                         modifier = Modifier.size(wDp, hDp)
                     )
@@ -2685,6 +2833,8 @@ class PlayerActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         InfoLine(Lang.t("ডিকোডার"), "${decoderBadge()} (${decoderMode.label})")
+                        if (activeVideoDecoderName.isNotEmpty()) InfoLine("Video Decoder", activeVideoDecoderName)
+                        if (activeAudioDecoderName.isNotEmpty()) InfoLine("Audio Decoder", activeAudioDecoderName)
                         if (videoWidth > 0 && videoHeight > 0) {
                             InfoLine(Lang.t("রেজোলিউশন"), "${videoWidth}×${videoHeight}")
                         }
