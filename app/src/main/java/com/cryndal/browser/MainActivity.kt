@@ -77,7 +77,13 @@ class MainActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
-        super.onCreate(savedInstanceState)
+        try {
+            super.onCreate(savedInstanceState)
+        } catch (_: Throwable) {
+            try {
+                super.onCreate(null)
+            } catch (_: Throwable) {}
+        }
         RefreshRate.apply(this)
         Pot.setHostActivity(this)
         handleIncomingIntent(intent, isLaunch = true)
