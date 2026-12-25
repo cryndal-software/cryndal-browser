@@ -52,11 +52,29 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -75,18 +93,21 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -96,6 +117,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.cryndal.browser.BuildConfig
 import com.cryndal.browser.R
 import com.cryndal.browser.core.AdBlock
@@ -103,11 +126,15 @@ import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.QrHelper
+import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.MediaCandidate
 import com.cryndal.browser.media.MediaFinder
 import com.cryndal.browser.media.Updater
+import com.cryndal.browser.security.Creds
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
@@ -117,7 +144,6 @@ import kotlin.math.roundToInt
 @Composable
 fun SslWarningDialog(
     warning: PendingSslWarning,
-    onContinue: () -> Unit,
     onBack: () -> Unit
 ) {
     AlertDialog(
@@ -125,16 +151,11 @@ fun SslWarningDialog(
         title = { Text(Lang.t("সতর্কতা — এই সাইটের নিরাপত্তা শংসাপত্র ঠিক নেই")) },
         text = {
             Text(
-                "${warning.url}\n\n${Lang.t("এই সাইটটি নিরাপদ নাও হতে পারে। তবু কি ঢুকতে চান?")}",
+                "${warning.url}\n\n${Lang.t("নিরাপত্তার কারণে এই সংযোগটি বন্ধ করা হয়েছে।")}",
                 style = MaterialTheme.typography.bodyMedium
             )
         },
         confirmButton = {
-            TextButton(onClick = onContinue, modifier = Modifier.testTag("ssl_continue_button")) {
-                Text(Lang.t("তবু এগোন"))
-            }
-        },
-        dismissButton = {
             TextButton(onClick = onBack, modifier = Modifier.testTag("ssl_back_button")) {
                 Text(Lang.t("ফিরে যান"))
             }
@@ -227,7 +248,8 @@ fun MediaPickerSheet(
     onDownload: (MediaCandidate) -> Unit,
     onPlay: (MediaCandidate) -> Unit,
     onRescan: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isIncognito: Boolean = false
 ) {
     val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -436,6 +458,7 @@ fun MediaPickerSheet(
                                     item = m,
                                     referer = pageUrl,
                                     isQueued = m.url in queuedUrls,
+                                    isIncognito = isIncognito,
                                     onDownload = { triggerDownload(m) }
                                 )
                             }
@@ -667,16 +690,21 @@ private fun MediaPhotoCard(
     item: MediaCandidate,
     referer: String,
     isQueued: Boolean,
+    isIncognito: Boolean = false,
     onDownload: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val label = MediaFinder.titleFor("photo", item.label)
     val badge = remember(item.url) { MediaFinder.badgeFor(item.url, "photo") }
-    val thumb by produceState<Bitmap?>(initialValue = MediaThumbCache.cache.get(item.url), key1 = item.url) {
+    val thumb by produceState<Bitmap?>(
+        initialValue = if (isIncognito) null else MediaThumbCache.cache.get(item.url),
+        key1 = item.url,
+        key2 = isIncognito
+    ) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                loadThumbnailBitmap(item.url, referer)?.also { bmp ->
-                    MediaThumbCache.cache.put(item.url, bmp)
+                loadThumbnailBitmap(item.url, referer, isIncognito)?.also { bmp ->
+                    if (!isIncognito) MediaThumbCache.cache.put(item.url, bmp)
                 }
             }
         }
@@ -761,32 +789,72 @@ private fun MediaPhotoCard(
     }
 }
 
-private fun loadThumbnailBitmap(url: String, referer: String): Bitmap? {
+private fun loadThumbnailBitmap(url: String, referer: String, isIncognito: Boolean = false): Bitmap? {
     var cn: HttpURLConnection? = null
     return try {
-        cn = (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = 6000
-            readTimeout = 8000
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
-            )
-            val cookie = try { CookieManager.getInstance().getCookie(url) } catch (_: Exception) { null }
-            if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
-            if (referer.isNotEmpty()) setRequestProperty("Referer", referer)
-            setRequestProperty("Accept", "image/*,*/*;q=0.8")
+        var currentUrl = url
+        val initialOrigin = Creds.originOf(url)
+        var bytes: ByteArray? = null
+        for (hop in 0..5) {
+            val parsed = URL(currentUrl)
+            val proto = parsed.protocol.lowercase(Locale.US)
+            if (proto != "http" && proto != "https") return null
+            val sameOrigin = initialOrigin != null && Creds.originOf(currentUrl) == initialOrigin
+            val conn = (parsed.openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = false
+                connectTimeout = 6000
+                readTimeout = 8000
+                setRequestProperty(
+                    "User-Agent",
+                    "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
+                )
+                if (!isIncognito && sameOrigin) {
+                    val cookie = try { CookieManager.getInstance().getCookie(currentUrl) } catch (_: Exception) { null }
+                    if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
+                }
+                if (hop == 0 && referer.isNotEmpty()) setRequestProperty("Referer", referer)
+                setRequestProperty("Accept", "image/*,*/*;q=0.8")
+            }
+            cn = conn
+            val code = conn.responseCode
+            if (code in 300..399) {
+                val loc = conn.getHeaderField("Location")
+                conn.disconnect()
+                cn = null
+                if (loc.isNullOrBlank()) return null
+                val nextParsed = URL(parsed, loc)
+                val nextProto = nextParsed.protocol.lowercase(Locale.US)
+                if (nextProto != "http" && nextProto != "https") return null
+                if (proto == "https" && nextProto == "http") return null
+                currentUrl = nextParsed.toString()
+                continue
+            }
+            if (code !in 200..299) return null
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            val maxBytes = 6 * 1024 * 1024
+            var total = 0
+            conn.inputStream.use { stream ->
+                while (total <= maxBytes) {
+                    val n = stream.read(buf)
+                    if (n <= 0) break
+                    total += n
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, n)
+                }
+            }
+            bytes = out.toByteArray()
+            break
         }
-        if (cn.responseCode !in 200..399) return null
-        val bytes = cn.inputStream.use { it.readBytes() }
-        if (bytes.isEmpty() || bytes.size > 6 * 1024 * 1024) return null
+        val data = bytes ?: return null
+        if (data.isEmpty()) return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
         var sample = 1
         val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
         while (maxDim / sample > 360) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        BitmapFactory.decodeByteArray(data, 0, data.size, opts)
     } catch (_: Exception) {
         null
     } finally {
@@ -1100,6 +1168,473 @@ private fun formatMegabytes(bytes: Long): String {
 }
 
 @Composable
+fun DownloadConfirmDialog(
+    prompt: PendingDownloadPrompt,
+    onConfirm: (fileName: String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    var fileName by remember(prompt) { mutableStateOf(prompt.suggestedFileName) }
+    var isStarting by remember(prompt) { mutableStateOf(false) }
+    val launchProgress = remember(prompt) { Animatable(0f) }
+    val entered = remember(prompt) { Animatable(0f) }
+
+    LaunchedEffect(prompt) {
+        entered.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(
+                dampingRatio = 0.78f,
+                stiffness = Spring.StiffnessMediumLow
+            )
+        )
+    }
+
+    val idleFloat = rememberInfiniteTransition(label = "dl_badge_float")
+    val arrowFloat by idleFloat.animateFloat(
+        initialValue = -1.5f,
+        targetValue = 2.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dl_arrow_bob"
+    )
+
+    val mimeLower = prompt.mime?.lowercase(Locale.US).orEmpty()
+    val nameLower = fileName.lowercase(Locale.US)
+    val isApk = "android.package-archive" in mimeLower || nameLower.endsWith(".apk")
+    val extLabel = remember(fileName, mimeLower) {
+        val dot = fileName.lastIndexOf('.')
+        val ext = if (dot in 1 until fileName.length - 1) {
+            fileName.substring(dot + 1).uppercase(Locale.US).take(6)
+        } else ""
+        when {
+            isApk -> "Android APK"
+            mimeLower.startsWith("video/") -> if (ext.isNotEmpty()) "Video · $ext" else "Video"
+            mimeLower.startsWith("audio/") -> if (ext.isNotEmpty()) "Audio · $ext" else "Audio"
+            mimeLower.startsWith("image/") -> if (ext.isNotEmpty()) "Image · $ext" else "Image"
+            "pdf" in mimeLower || nameLower.endsWith(".pdf") -> "PDF"
+            "zip" in mimeLower || nameLower.endsWith(".zip") || nameLower.endsWith(".rar") || nameLower.endsWith(".7z") ->
+                if (ext.isNotEmpty()) "Archive · $ext" else "Archive"
+            ext.isNotEmpty() -> "$ext File"
+            mimeLower.isNotEmpty() -> mimeLower.substringAfter('/').uppercase(Locale.US).take(12)
+            else -> "File"
+        }
+    }
+    @DrawableRes val typeIconRes = remember(mimeLower, nameLower) {
+        when {
+            mimeLower.startsWith("video/") || nameLower.endsWith(".mp4") || nameLower.endsWith(".mkv") || nameLower.endsWith(".webm") ->
+                R.drawable.ic_play_circle
+            mimeLower.startsWith("audio/") || nameLower.endsWith(".mp3") || nameLower.endsWith(".m4a") ->
+                R.drawable.ic_audiotrack
+            mimeLower.startsWith("image/") || nameLower.endsWith(".png") || nameLower.endsWith(".jpg") || nameLower.endsWith(".jpeg") || nameLower.endsWith(".webp") ->
+                R.drawable.ic_image
+            else -> R.drawable.ic_download
+        }
+    }
+    val sizeDisplay = remember(prompt.length) {
+        if (prompt.length > 0L) Downloader.sizeText(prompt.length) else Lang.t("অজানা সাইজ")
+    }
+    val showCheckmark = launchProgress.value >= 0.62f
+
+    Dialog(
+        onDismissRequest = { if (!isStarting) onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(26.dp),
+            color = cs.surfaceContainerHigh,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.55f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 460.dp)
+                .graphicsLayer {
+                    val s = 0.92f + 0.08f * entered.value
+                    scaleX = s
+                    scaleY = s
+                    alpha = entered.value.coerceIn(0f, 1f)
+                }
+                .testTag("download_confirm_dialog")
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(52.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (showCheckmark) cs.primary else cs.primaryContainer,
+                            modifier = Modifier.size(48.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (showCheckmark) {
+                                    val checkScale by animateFloatAsState(
+                                        targetValue = 1f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.55f,
+                                            stiffness = Spring.StiffnessMedium
+                                        ),
+                                        label = "dl_check_pop"
+                                    )
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = null,
+                                        tint = cs.onPrimary,
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .graphicsLayer {
+                                                scaleX = checkScale
+                                                scaleY = checkScale
+                                            }
+                                    )
+                                } else {
+                                    Icon(
+                                        painter = painterResource(typeIconRes),
+                                        contentDescription = null,
+                                        tint = cs.onPrimaryContainer,
+                                        modifier = Modifier
+                                            .size(23.dp)
+                                            .offset(
+                                                y = if (isStarting) {
+                                                    (launchProgress.value * 8f).dp
+                                                } else {
+                                                    arrowFloat.dp
+                                                }
+                                            )
+                                    )
+                                }
+                            }
+                        }
+                        if (isStarting && !showCheckmark) {
+                            CircularProgressIndicator(
+                                progress = { (launchProgress.value / 0.62f).coerceIn(0f, 1f) },
+                                strokeWidth = 2.5.dp,
+                                color = cs.primary,
+                                trackColor = cs.primary.copy(alpha = 0.16f),
+                                modifier = Modifier.size(52.dp)
+                            )
+                        }
+                    }
+
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (isStarting) Lang.t("শুরু হচ্ছে…") else Lang.t("ডাউনলোড নিশ্চিত করুন"),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.onSurface
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = prompt.host.ifBlank { Lang.t("লোকাল ডাটা") },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            if (prompt.isIncognito) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = cs.tertiaryContainer
+                                ) {
+                                    Text(
+                                        text = Lang.t("ব্যক্তিগত ট্যাব"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = cs.onTertiaryContainer,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = fileName,
+                    onValueChange = { fileName = it },
+                    enabled = !isStarting,
+                    singleLine = true,
+                    label = { Text(Lang.t("ফাইলের নাম")) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("download_confirm_filename_input")
+                )
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.surfaceContainer,
+                    border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = Lang.t("ফাইলের সাইজ"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Text(
+                                    text = sizeDisplay,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("download_confirm_size_text")
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = Lang.t("ফাইলের ধরন"),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                Text(
+                                    text = extLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("download_confirm_type_text")
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.45f))
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = Lang.t("উৎস"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                            Text(
+                                text = prompt.url,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = cs.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.testTag("download_confirm_url_text")
+                            )
+                        }
+                    }
+                }
+
+                if (isApk) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = cs.errorContainer.copy(alpha = 0.72f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_shield),
+                                contentDescription = null,
+                                tint = cs.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = Lang.t("অ্যাপ ফাইল (APK) — কেবল বিশ্বস্ত উৎস থেকেই ডাউনলোড ও ইনস্টল করুন।"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = cs.onErrorContainer
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = onDismiss,
+                        enabled = !isStarting,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("download_confirm_cancel_button")
+                    ) {
+                        Text(Lang.t("বাতিল"))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (isStarting) return@Button
+                            isStarting = true
+                            scope.launch {
+                                launchProgress.animateTo(
+                                    targetValue = 1f,
+                                    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                                )
+                                delay(120L)
+                                onConfirm(fileName.trim().ifEmpty { prompt.suggestedFileName })
+                            }
+                        },
+                        enabled = !isStarting && fileName.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("download_confirm_start_button")
+                    ) {
+                        AnimatedContent(
+                            targetState = isStarting,
+                            transitionSpec = {
+                                (fadeIn(tween(150)) + scaleIn(initialScale = 0.9f))
+                                    .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.9f))
+                            },
+                            label = "dl_btn_state"
+                        ) { starting ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(
+                                        if (starting && showCheckmark) R.drawable.ic_check else R.drawable.ic_download
+                                    ),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (starting) Lang.t("শুরু হচ্ছে…") else Lang.t("ডাউনলোড করুন"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DownloadStartedAnimBanner(
+    banner: DownloadStartAnimBanner,
+    onOpenDownloads: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    val pulse = rememberInfiniteTransition(label = "dl_start_banner")
+    val bounceY by pulse.animateFloat(
+        initialValue = -2.5f,
+        targetValue = 2.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(550, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "dl_banner_bounce"
+    )
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = cs.primaryContainer,
+        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, cs.primary.copy(alpha = 0.3f)),
+        modifier = modifier
+            .widthIn(max = 540.dp)
+            .testTag("download_started_anim_banner")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = cs.primary,
+                modifier = Modifier.size(38.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_download),
+                        contentDescription = null,
+                        tint = cs.onPrimary,
+                        modifier = Modifier
+                            .size(19.dp)
+                            .offset(y = bounceY.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (banner.sizeText.isNotEmpty()) {
+                        "${Lang.t("ডাউনলোড শুরু হয়েছে")} · ${banner.sizeText}"
+                    } else {
+                        Lang.t("ডাউনলোড শুরু হয়েছে")
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = cs.primary
+                )
+                Text(
+                    text = banner.fileName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.onPrimaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            TextButton(
+                onClick = onOpenDownloads,
+                modifier = Modifier.testTag("download_started_view_button")
+            ) {
+                Text(Lang.t("দেখুন"), fontWeight = FontWeight.Bold, color = cs.primary)
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("download_started_close_button")
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_close),
+                    contentDescription = Lang.t("বন্ধ করুন"),
+                    tint = cs.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 fun DownloadManagerPickerDialog(
     data: DownloadPickerData,
     onChoose: (pkg: String?) -> Unit,
@@ -1158,7 +1693,7 @@ fun SavePasswordDialog(
         text = {
             Text(
                 buildString {
-                    append(prompt.host)
+                    append(prompt.origin.ifEmpty { prompt.host })
                     if (prompt.user.isNotEmpty()) append("\n${prompt.user}")
                 }
             )

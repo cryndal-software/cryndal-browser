@@ -42,17 +42,20 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.RefreshRate
 import com.cryndal.browser.media.Notify
 import com.cryndal.browser.media.Pot
+import com.cryndal.browser.security.Creds
 import com.cryndal.browser.ui.AdBlockRoute
 import com.cryndal.browser.ui.BrowserRoute
 import com.cryndal.browser.ui.ExtensionsRoute
 import com.cryndal.browser.ui.PasswordsRoute
 import com.cryndal.browser.ui.ProfileRoute
 import com.cryndal.browser.ui.SettingsRoute
+import com.cryndal.browser.ui.WatchRoute
 import com.cryndal.browser.ui.adblock.AdBlockScreen
 import com.cryndal.browser.ui.browser.BrowserScreen
 import com.cryndal.browser.ui.browser.BrowserViewModel
@@ -64,6 +67,8 @@ import com.cryndal.browser.ui.profile.ProfileScreen
 import com.cryndal.browser.ui.settings.SettingsScreen
 import com.cryndal.browser.ui.theme.CryndalTheme
 import com.cryndal.browser.ui.theme.resolveCryndalColors
+import com.cryndal.browser.ui.watch.WatchScreen
+import com.cryndal.browser.watch.WatchUrlGuard
 
 class MainActivity : ComponentActivity() {
 
@@ -109,7 +114,9 @@ class MainActivity : ComponentActivity() {
                             pending.ua,
                             pending.cd,
                             pending.mime,
-                            pending.length
+                            pending.length,
+                            pending.customFileName,
+                            pending.dataUrlPayload
                         )
                     } else {
                         Toast.makeText(
@@ -151,6 +158,7 @@ class MainActivity : ComponentActivity() {
                         putExtra("origin", req.origin)
                         putExtra("pageUrl", req.pageUrl)
                         putExtra("agent", req.agent)
+                        putExtra("isIncognito", req.isIncognito)
                         if (req.qualitiesJson.isNotEmpty()) putExtra("qualitiesJson", req.qualitiesJson)
                         if (req.url.startsWith("content://") || req.url.startsWith("file://")) {
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -214,7 +222,9 @@ class MainActivity : ComponentActivity() {
                             pending.ua,
                             pending.cd,
                             pending.mime,
-                            pending.length
+                            pending.length,
+                            pending.customFileName,
+                            pending.dataUrlPayload
                         )
                     }
                 }
@@ -229,6 +239,16 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     val navController = rememberNavController()
+                    val pendingWatchFocus by viewModel.pendingWatchMonitorFocus.collectAsState()
+                    LaunchedEffect(pendingWatchFocus) {
+                        val focusId = pendingWatchFocus
+                        if (!focusId.isNullOrBlank()) {
+                            viewModel.consumePendingWatchMonitorFocus()
+                            navController.navigate(WatchRoute(focusMonitorId = focusId)) {
+                                launchSingleTop = true
+                            }
+                        }
+                    }
                     NavHost(
                         navController = navController,
                         startDestination = BrowserRoute,
@@ -249,7 +269,8 @@ class MainActivity : ComponentActivity() {
                                 onOpenProfile = { navController.navigate(ProfileRoute) },
                                 onOpenPasswords = { navController.navigate(PasswordsRoute) },
                                 onOpenExtensions = { navController.navigate(ExtensionsRoute) },
-                                onOpenAdBlock = { navController.navigate(AdBlockRoute) }
+                                onOpenAdBlock = { navController.navigate(AdBlockRoute) },
+                                onOpenWatch = { focusId -> navController.navigate(WatchRoute(focusId)) }
                             )
                         }
 
@@ -261,7 +282,8 @@ class MainActivity : ComponentActivity() {
                                 onPrepareBackup = { viewModel.prepareForBackup() },
                                 onBackupRestored = { viewModel.markRestoredForRestart() },
                                 onOpenExtensions = { navController.navigate(ExtensionsRoute) },
-                                onOpenAdBlock = { navController.navigate(AdBlockRoute) }
+                                onOpenAdBlock = { navController.navigate(AdBlockRoute) },
+                                onOpenWatch = { navController.navigate(WatchRoute()) }
                             )
                         }
 
@@ -293,6 +315,35 @@ class MainActivity : ComponentActivity() {
                             AdBlockScreen(
                                 onBack = { navController.popBackStack() },
                                 onSettingsChanged = { viewModel.onSettingsUpdated() }
+                            )
+                        }
+
+                        composable<WatchRoute> { backStackEntry ->
+                            val route = backStackEntry.toRoute<WatchRoute>()
+                            val tabs by viewModel.tabs.collectAsState()
+                            val activeTabId by viewModel.activeTabId.collectAsState()
+                            val activeTab = tabs.firstOrNull { it.id == activeTabId }
+                            val prefillUrl = if (activeTab != null && !activeTab.isIncognito) {
+                                WatchUrlGuard.sanitizeUrl(activeTab.url).orEmpty()
+                            } else {
+                                ""
+                            }
+                            val prefillTitle = if (prefillUrl.isNotEmpty()) activeTab?.title.orEmpty() else ""
+                            WatchScreen(
+                                focusMonitorId = route.focusMonitorId,
+                                initialPageTitle = prefillTitle,
+                                initialPageUrl = prefillUrl,
+                                onBack = { navController.popBackStack() },
+                                onOpenUrlInBrowser = { url ->
+                                    navController.popBackStack()
+                                    viewModel.openTab(url, incognito = false)
+                                },
+                                onPickSectionOnCurrentPage = if (prefillUrl.isNotEmpty()) {
+                                    {
+                                        navController.popBackStack(BrowserRoute, inclusive = false)
+                                        viewModel.startWatchSectionPicker()
+                                    }
+                                } else null
                             )
                         }
                     }
@@ -327,22 +378,42 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: Intent?, isLaunch: Boolean) {
         if (intent == null) return
+        if (intent.action == Notify.ACTION_OPEN_WATCH_ALERT) {
+            if (!Notify.isValidWatchNotificationIntent(this, intent)) return
+            val watchId = intent.getStringExtra(Notify.EXTRA_WATCH_ID)?.trim().orEmpty()
+            if (watchId.isNotEmpty()) {
+                viewModel.requestOpenWatchMonitor(watchId)
+            }
+            return
+        }
         if (intent.action == Notify.ACTION_OPEN_WEB_NOTIFICATION) {
-            val notifUrl = intent.getStringExtra(Notify.EXTRA_WEB_NOTIF_URL).orEmpty()
-            if (notifUrl.startsWith("http://") || notifUrl.startsWith("https://")) {
-                viewModel.openFromNotification(notifUrl)
+            if (!Notify.isValidWebNotificationIntent(this, intent)) return
+            val notifUrl = intent.getStringExtra(Notify.EXTRA_WEB_NOTIF_URL)
+            if (isSafeHttpUrl(notifUrl)) {
+                viewModel.openFromNotification(notifUrl!!.trim())
             }
             return
         }
         if (intent.action != Intent.ACTION_VIEW) return
         val data: Uri = intent.data ?: return
+        val scheme = data.scheme?.lowercase(java.util.Locale.ROOT)
+        if (scheme != "http" && scheme != "https") return
         val url = data.toString()
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        if (!isSafeHttpUrl(url)) return
         val prefs = PrefsStore.prefs(this)
         if (!isLaunch && !prefs.getBoolean("newtab", true)) {
             viewModel.go(url)
         } else {
             viewModel.openTab(url, incognito = false)
+        }
+    }
+
+    companion object {
+        private const val MAX_INCOMING_URL_LENGTH = 4096
+
+        internal fun isSafeHttpUrl(url: String?): Boolean {
+            if (url.isNullOrBlank() || url.length > MAX_INCOMING_URL_LENGTH) return false
+            return Creds.originOf(url) != null
         }
     }
 }

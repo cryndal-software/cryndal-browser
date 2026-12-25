@@ -76,6 +76,11 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.webkit.ProfileStore
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.cryndal.browser.BuildConfig
 import com.cryndal.browser.MainActivity
 import com.cryndal.browser.R
@@ -106,12 +111,21 @@ import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.MediaCandidate
 import com.cryndal.browser.media.MediaFinder
 import com.cryndal.browser.media.Notify
+import com.cryndal.browser.media.WebNotificationService
 import com.cryndal.browser.media.Pot
 import com.cryndal.browser.media.Tube
 import com.cryndal.browser.media.TubeInstaller
 import com.cryndal.browser.media.Updater
+import com.cryndal.browser.security.AiKeyStore
 import com.cryndal.browser.security.Autofill
 import com.cryndal.browser.security.Creds
+import com.cryndal.browser.watch.WatchEngine
+import com.cryndal.browser.watch.WatchScheduler
+import com.cryndal.browser.watch.WatchSectionCandidate
+import com.cryndal.browser.watch.WatchStore
+import com.cryndal.browser.watch.WatchUrlGuard
+import com.cryndal.browser.security.PinnedHttpClient
+import com.cryndal.browser.security.WebSecurity
 import com.cryndal.browser.ui.theme.ThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -133,11 +147,15 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.Collections
 import java.util.Locale
 import java.util.UUID
@@ -165,7 +183,8 @@ data class PlayerLaunchRequest(
     val audioUrl: String = "",
     val origin: String = "",
     val pageUrl: String = "",
-    val qualitiesJson: String = ""
+    val qualitiesJson: String = "",
+    val isIncognito: Boolean = false
 )
 
 private data class MediaRequestMeta(
@@ -179,13 +198,16 @@ data class PendingDownloadPerm(
     val ua: String?,
     val cd: String?,
     val mime: String?,
-    val length: Long
+    val length: Long,
+    val customFileName: String? = null,
+    val dataUrlPayload: String? = null
 )
 
 class BrowserViewModel(application: Application) : AndroidViewModel(application) {
     companion object {
         const val HOME_ASSET = "file:///android_asset/home.html"
         const val MAX_TABS = 50
+        private const val INCOGNITO_PROFILE_NAME = "cryndal_incognito"
         private const val SITES_REV = 4
         private val OLD_SITE_URLS = setOf(
             "https://www.youtube.com",
@@ -203,6 +225,124 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             "com.skyble.tube.plugin.OPEN"
         )
         private val MEDIA_EXT = arrayOf(".m3u8", ".mpd", ".mp4", ".m4v", ".webm", ".mkv", ".mp3", ".m4a")
+
+        internal fun desktopEquivalentUrl(url: String): String {
+            if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+                return url
+            }
+            return try {
+                val uri = Uri.parse(url)
+                val host = uri.host?.lowercase(Locale.ROOT) ?: return url
+                val desktopHost = when {
+                    host == "m.youtube.com" -> "www.youtube.com"
+                    host == "m.facebook.com" || host == "mbasic.facebook.com" -> "www.facebook.com"
+                    host == "mobile.twitter.com" || host == "mobile.x.com" -> "x.com"
+                    host == "m.imdb.com" -> "www.imdb.com"
+                    host == "m.twitch.tv" -> "www.twitch.tv"
+                    host == "m.aliexpress.com" -> "www.aliexpress.com"
+                    host == "m.ebay.com" -> "www.ebay.com"
+                    host == "m.soundcloud.com" -> "soundcloud.com"
+                    host == "m.reddit.com" -> "www.reddit.com"
+                    host.endsWith(".m.wikipedia.org") -> host.replaceFirst(".m.wikipedia.org", ".wikipedia.org")
+                    host == "m.wikipedia.org" -> "www.wikipedia.org"
+                    host.endsWith(".m.wiktionary.org") -> host.replaceFirst(".m.wiktionary.org", ".wiktionary.org")
+                    host.endsWith(".m.wikiquote.org") -> host.replaceFirst(".m.wikiquote.org", ".wikiquote.org")
+                    host.endsWith(".m.wikibooks.org") -> host.replaceFirst(".m.wikibooks.org", ".wikibooks.org")
+                    else -> host
+                }
+                if (desktopHost == host) url
+                else uri.buildUpon().encodedAuthority(
+                    if (uri.port > 0) "$desktopHost:${uri.port}" else desktopHost
+                ).build().toString()
+            } catch (_: Exception) {
+                url
+            }
+        }
+
+        internal fun promoteMenuItemsToV3(items: List<MenuConfigItem>): List<MenuConfigItem> {
+            val withoutWatch = items.filter { it.id != MenuActionId.CRYNDAL_WATCH }.toMutableList()
+            val watchItem = items.firstOrNull { it.id == MenuActionId.CRYNDAL_WATCH }
+                ?.copy(visible = true)
+                ?: MenuConfigItem(MenuActionId.CRYNDAL_WATCH, true)
+            val targetIdx = 1.coerceAtMost(withoutWatch.size)
+            withoutWatch.add(targetIdx, watchItem)
+            return withoutWatch
+        }
+
+        internal fun estimateDataUrlSize(dataUrl: String): Long {
+            val comma = dataUrl.indexOf(',')
+            if (comma < 0) return 0L
+            val header = dataUrl.substring(0, comma).lowercase(Locale.US)
+            val payload = dataUrl.substring(comma + 1)
+            return if (";base64" in header) {
+                val trimmed = payload.trim()
+                val pad = when {
+                    trimmed.endsWith("==") -> 2L
+                    trimmed.endsWith("=") -> 1L
+                    else -> 0L
+                }
+                ((trimmed.length * 3L) / 4L - pad).coerceAtLeast(0L)
+            } else {
+                payload.toByteArray(Charsets.UTF_8).size.toLong()
+            }
+        }
+
+        internal fun buildPendingDownloadPrompt(
+            url: String,
+            ua: String?,
+            cd: String?,
+            mime: String?,
+            length: Long,
+            isIncognito: Boolean,
+            dataUrlPayload: String? = null,
+            explicitName: String? = null
+        ): PendingDownloadPrompt {
+            val isData = dataUrlPayload != null || url.startsWith("data:", ignoreCase = true)
+            val effectivePayload = dataUrlPayload ?: if (url.startsWith("data:", ignoreCase = true)) url else null
+            val resolvedMime = when {
+                !mime.isNullOrBlank() -> mime.trim()
+                effectivePayload != null -> {
+                    val comma = effectivePayload.indexOf(',')
+                    if (comma > 5) {
+                        effectivePayload.substring(5, comma).substringBefore(';').trim()
+                            .ifEmpty { "application/octet-stream" }
+                    } else "application/octet-stream"
+                }
+                else -> ""
+            }
+            val suggested = explicitName?.takeIf { it.isNotBlank() }
+                ?.let { Downloader.sanitizeFileName(it) }
+                ?: Downloader.fileName(
+                    if (isData) "download" else url,
+                    cd,
+                    resolvedMime.ifEmpty { null }
+                )
+            val resolvedLength = when {
+                length > 0L -> length
+                effectivePayload != null -> estimateDataUrlSize(effectivePayload)
+                else -> 0L
+            }
+            val host = if (isData) {
+                ""
+            } else {
+                try {
+                    Uri.parse(url).host.orEmpty()
+                } catch (_: Exception) {
+                    ""
+                }
+            }
+            return PendingDownloadPrompt(
+                url = if (isData) "data:${resolvedMime.ifEmpty { "file" }}" else url,
+                ua = ua,
+                cd = cd,
+                mime = resolvedMime.ifEmpty { null },
+                length = resolvedLength,
+                suggestedFileName = suggested,
+                host = host,
+                isIncognito = isIncognito,
+                dataUrlPayload = effectivePayload
+            )
+        }
     }
 
     private val appCtx: Context = application.applicationContext
@@ -223,6 +363,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
     private var uaTablet: String =
         "Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+    private var defaultUaMeta: UserAgentMetadata? = null
 
     private var suggestJob: Job? = null
     private var thumbJob: Job? = null
@@ -232,7 +373,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var suggestRemoteQuery = ""
     private var suggestRemote = emptyList<String>()
 
-    private var lastAutoHost = ""
+    private val autofillRng = SecureRandom()
     private var lastUpdateShown: String? = null
     private var updateCheckedAt = 0L
     private var startupUpdateChecked = false
@@ -332,6 +473,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _downloadPicker = MutableStateFlow<DownloadPickerData?>(null)
     val downloadPicker: StateFlow<DownloadPickerData?> = _downloadPicker.asStateFlow()
 
+    private val _pendingDownloadPrompt = MutableStateFlow<PendingDownloadPrompt?>(null)
+    val pendingDownloadPrompt: StateFlow<PendingDownloadPrompt?> = _pendingDownloadPrompt.asStateFlow()
+
+    private val _downloadStartBanner = MutableStateFlow<DownloadStartAnimBanner?>(null)
+    val downloadStartBanner: StateFlow<DownloadStartAnimBanner?> = _downloadStartBanner.asStateFlow()
+    private var downloadStartBannerJob: Job? = null
+
     private val _translateSheet = MutableStateFlow(false)
     val translateSheet: StateFlow<Boolean> = _translateSheet.asStateFlow()
 
@@ -371,7 +519,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _fullscreenView = MutableStateFlow<View?>(null)
     val fullscreenView: StateFlow<View?> = _fullscreenView.asStateFlow()
 
-    private val _desktopMode = MutableStateFlow(false)
+    private val _desktopMode = MutableStateFlow(
+        prefs.getString("ua_preset", "mobile") == UserAgentPreset.DESKTOP.id
+    )
     val desktopMode: StateFlow<Boolean> = _desktopMode.asStateFlow()
 
     private val _forceDark = MutableStateFlow(false)
@@ -479,6 +629,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _pendingAdRule = MutableStateFlow<AdRuleCandidate?>(null)
     val pendingAdRule: StateFlow<AdRuleCandidate?> = _pendingAdRule.asStateFlow()
+
+    private val _watchPickActive = MutableStateFlow(false)
+    val watchPickActive: StateFlow<Boolean> = _watchPickActive.asStateFlow()
+
+    private val _pendingWatchSection = MutableStateFlow<WatchSectionCandidate?>(null)
+    val pendingWatchSection: StateFlow<WatchSectionCandidate?> = _pendingWatchSection.asStateFlow()
+
+    private val _pendingWatchMonitorFocus = MutableStateFlow<String?>(null)
+    val pendingWatchMonitorFocus: StateFlow<String?> = _pendingWatchMonitorFocus.asStateFlow()
 
     private val _blockedNavBanner = MutableStateFlow<BlockedNavBanner?>(null)
     val blockedNavBanner: StateFlow<BlockedNavBanner?> = _blockedNavBanner.asStateFlow()
@@ -626,6 +785,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
 
         restoreSessionOrOpenHome()
+        if (holders.none { it.isIncognito }) {
+            clearIncognitoFootprint()
+        }
     }
 
     private fun cleanWebViewUserAgent(raw: String): String {
@@ -650,8 +812,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         try {
             val sw = ServiceWorkerController.getInstance()
             sw.serviceWorkerWebSettings.apply {
-                allowContentAccess = true
-                allowFileAccess = true
+                allowContentAccess = false
+                allowFileAccess = false
                 blockNetworkLoads = false
                 cacheMode = WebSettings.LOAD_DEFAULT
             }
@@ -790,7 +952,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 h.title = Lang.t("হোম")
             }
             h.webView?.let { wv ->
-                applyWebSettings(wv, h.url)
+                applyWebSettings(wv, h.url, h.isIncognito)
                 if (isHomeUrl(h.url)) {
                     wv.loadUrl(homeUrl())
                     injectTheme(wv)
@@ -808,6 +970,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         publishTabs()
+        syncWebNotificationService()
     }
 
     fun updateThemeHex(spec: ThemeHexSpec) {
@@ -821,7 +984,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 } catch (_: Exception) {
                 }
                 if (isHomeUrl(h.url)) {
-                    applyWebSettings(wv, h.url)
+                    applyWebSettings(wv, h.url, h.isIncognito)
                     injectTheme(wv)
                 }
             }
@@ -841,7 +1004,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun activeWebView(): WebView? = activeHolder()?.webView
 
-    fun isHomeUrl(url: String?): Boolean = url != null && url.startsWith(HOME_ASSET)
+    fun isHomeUrl(url: String?): Boolean = WebSecurity.isSafeAssetHomeUrl(url, HOME_ASSET)
 
     fun isRealPage(url: String?): Boolean =
         url != null && (url.startsWith("http://") || url.startsWith("https://"))
@@ -902,11 +1065,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             setLayerType(View.LAYER_TYPE_NONE, null)
             isVerticalScrollBarEnabled = true
             isHorizontalScrollBarEnabled = false
-            applyWebSettings(this, h.url)
-            addJavascriptInterface(TranslateBridge(), "BBTranslate")
+            if (h.isIncognito && isMultiProfileSupported()) {
+                try {
+                    ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE_NAME)
+                    WebViewCompat.setProfile(this, INCOGNITO_PROFILE_NAME)
+                } catch (_: Exception) {
+                }
+            }
+            applyWebSettings(this, h.url, h.isIncognito)
+            addJavascriptInterface(TranslateBridge(h), "BBTranslate")
             addJavascriptInterface(HomeBridge(this), "BBHome")
-            addJavascriptInterface(PlayerBridge(this), "BBPlayer")
-            addJavascriptInterface(AdMarkBridge(this), "BBAdMark")
+            addJavascriptInterface(PlayerBridge(h, this), "BBPlayer")
+            addJavascriptInterface(AdMarkBridge(h, this), "BBAdMark")
             addJavascriptInterface(BlobDownloadBridge(), "BBBlob")
             addJavascriptInterface(NotifyBridge(h), "BBNotify")
             addJavascriptInterface(ShieldBridge(h), "BBShield")
@@ -914,7 +1084,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 openTab(newUrl, h.isIncognito)
             }
             if (!h.isIncognito) {
-                addJavascriptInterface(CredsBridge(this), "BBCreds")
+                addJavascriptInterface(CredsBridge(h, this), "BBCreds")
+                addJavascriptInterface(WatchPickBridge(h, this), "BBWatchPick")
             }
             setOnLongClickListener { v ->
                 val wv = v as? WebView
@@ -1008,7 +1179,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun applyWebSettings(web: WebView, targetUrl: String = web.url.orEmpty()) {
+    private fun applyWebSettings(
+        web: WebView,
+        targetUrl: String = web.url.orEmpty(),
+        isIncognito: Boolean = false
+    ) {
         val s = web.settings
         val onHome = isHomeUrl(targetUrl)
         s.javaScriptEnabled = prefs.getBoolean("js", true)
@@ -1024,8 +1199,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         s.setSupportMultipleWindows(true)
         s.javaScriptCanOpenWindowsAutomatically = true
         s.mediaPlaybackRequiresUserGesture = false
-        s.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+        s.allowFileAccess = false
+        s.allowContentAccess = false
+        @Suppress("DEPRECATION")
+        s.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        s.allowUniversalAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        s.saveFormData = !isIncognito
+        s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         s.textZoom = _textZoom.value
+        val desktopActive = isDesktopActive()
         s.userAgentString = when (_userAgentPreset.value) {
             UserAgentPreset.MOBILE -> if (_desktopMode.value) uaDesktop else uaMobile
             UserAgentPreset.DESKTOP -> uaDesktop
@@ -1033,6 +1217,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             UserAgentPreset.IPHONE -> UserAgentPreset.IPHONE.ua ?: uaMobile
             UserAgentPreset.CUSTOM -> _customUserAgent.value.ifBlank { uaMobile }
         }
+        applyUserAgentMetadata(s, desktopActive)
         if (Build.VERSION.SDK_INT >= 26) {
             s.safeBrowsingEnabled = true
         }
@@ -1040,8 +1225,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             s.isAlgorithmicDarkeningAllowed =
                 !onHome && themeHex.isDark && prefs.getBoolean("darkpages", true)
         }
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        val cm = if (isIncognito && isMultiProfileSupported()) {
+            try {
+                WebViewCompat.getProfile(web).cookieManager
+            } catch (_: Exception) {
+                CookieManager.getInstance()
+            }
+        } else {
+            CookieManager.getInstance()
+        }
+        cm.setAcceptCookie(true)
+        cm.setAcceptThirdPartyCookies(web, !isIncognito)
     }
 
     private fun createWebClient(tab: TabHolder): WebViewClient = object : WebViewClient() {
@@ -1053,6 +1247,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 target?.let { view?.loadUrl(it) } ?: view?.loadUrl(homeUrl())
                 return true
             }
+            if (u.startsWith("cryndal://open-http")) {
+                val orig = tab.lastErrorUrl
+                if (tab.lastErrorAllowHttpFallback && orig != null && orig.startsWith("https://")) {
+                    tab.lastErrorAllowHttpFallback = false
+                    view?.loadUrl("http://" + orig.substring(8))
+                }
+                return true
+            }
             if (u.startsWith("cryndal://search")) {
                 val q = uri.getQueryParameter("q").orEmpty()
                 val eng = uri.getQueryParameter("engine")
@@ -1061,11 +1263,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
                 return true
             }
-            if (u.startsWith("http://") || u.startsWith("https://") || u.startsWith("file://") ||
-                u.startsWith("blob:") || u.startsWith("data:") || u == "about:blank"
+            val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+            if (scheme == "http" || scheme == "https" || isHomeUrl(u) ||
+                scheme == "blob" || scheme == "data" || u == "about:blank"
             ) {
                 val isMain = request?.isForMainFrame == true
-                if (isMain && ExtensionsEngine.looksLikeUserScriptUrl(u)) {
+                if (isMain && (scheme == "http" || scheme == "https") && ExtensionsEngine.looksLikeUserScriptUrl(u)) {
                     promptInstallUserScript(u)
                     return true
                 }
@@ -1074,14 +1277,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
                 return false
             }
-            if (u.startsWith("intent://")) {
+            if (scheme == "file" || scheme == "content" || scheme == "javascript" || scheme == "vbscript") {
+                return true
+            }
+            if (scheme == "intent") {
                 return handleIntentUrl(u)
             }
+            if (!WebSecurity.isSafeExternalScheme(scheme)) {
+                return true
+            }
             return try {
-                val i = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                appCtx.startActivity(i)
+                val raw = Intent(Intent.ACTION_VIEW, uri)
+                val safe = WebSecurity.sanitizeExternalIntent(raw, appCtx.packageName) ?: return true
+                appCtx.startActivity(safe)
                 true
             } catch (_: Exception) {
                 true
@@ -1181,6 +1389,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             tab.lastErrorUrl = null
+            val pageChanged = u != "about:blank" && u.substringBefore('#') != tab.url.substringBefore('#')
+            if (pageChanged) {
+                clearSniffed(view)
+                if (tab.id == _activeTabId.value) {
+                    lastPlayerOpenUrl = ""
+                    lastPlayerOpenAt = 0L
+                }
+            }
             if (u != tab.url) {
                 tab.blockedAds = 0
                 tab.blockedPopups = 0
@@ -1194,6 +1410,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 view.settings.isAlgorithmicDarkeningAllowed =
                     !isHomeUrl(u) && themeHex.isDark && prefs.getBoolean("darkpages", true)
             }
+            val newOrigin = Creds.originOf(u)
+            if (tab.sslErrorOrigin != null && newOrigin != tab.sslErrorOrigin) {
+                tab.sslErrorOrigin = null
+            }
+            tab.autofillToken = null
+            tab.autofillOrigin = null
+            tab.lastAutoOrigin = ""
+            tab.translateToken = null
+            tab.playerToken = null
+            tab.shieldToken = null
+            tab.adMarkToken = null
+            tab.watchPickToken = null
             tab.url = u
             tab.isLoading = true
             tab.progress = 10
@@ -1201,7 +1429,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 _autofillPrompt.value = null
                 _markAdActive.value = false
                 _pendingAdRule.value = null
+                _watchPickActive.value = false
+                _pendingWatchSection.value = null
                 showBars()
+            }
+            if (view != null && isRealPage(u) && prefs.getBoolean("js", true)) {
+                injectNotify(view)
             }
             publishTabs()
         }
@@ -1210,6 +1443,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         override fun onPageCommitVisible(view: WebView?, url: String?) {
             super.onPageCommitVisible(view, url)
             if (view != null && url != null && !isHomeUrl(url)) {
+                injectDesktopViewport(view)
                 injectCosmeticAndShield(view, url)
                 injectPlayer(view)
                 if (prefs.getBoolean("js", true)) {
@@ -1231,7 +1465,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (isHomeUrl(u) && view != null) {
                 tab.title = Lang.t("হোম")
                 if (tab.id == _activeTabId.value) showBars()
-                applyWebSettings(view, u)
+                applyWebSettings(view, u, tab.isIncognito)
                 injectTheme(view)
                 injectVersion(view)
                 injectSites(view)
@@ -1242,12 +1476,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (isRealPage(u) && !tab.isIncognito) {
                     recordHistory(tab.title.ifBlank { prettyUrl(u) }, u)
                 }
-                if (!tab.isIncognito && prefs.getBoolean("js", true)) {
-                    Autofill.injectSave(view)
-                    if (tab.id == _activeTabId.value) {
-                        checkAutofillOnPage(view, u)
+                if (!tab.isIncognito && prefs.getBoolean("js", true) && isRealPage(u)) {
+                    val pageOrigin = Creds.originOf(u)
+                    if (pageOrigin != null && pageOrigin != tab.sslErrorOrigin) {
+                        val token = if (tab.autofillOrigin == pageOrigin && !tab.autofillToken.isNullOrEmpty()) {
+                            tab.autofillToken!!
+                        } else {
+                            newAutofillToken().also {
+                                tab.autofillToken = it
+                                tab.autofillOrigin = pageOrigin
+                            }
+                        }
+                        Autofill.injectSave(view, token, pageOrigin)
+                        if (tab.id == _activeTabId.value) {
+                            checkAutofillOnPage(tab, view, u)
+                        }
                     }
                 }
+                injectDesktopViewport(view)
                 injectCosmeticAndShield(view, u)
                 injectNotify(view)
                 injectPlayer(view)
@@ -1267,7 +1513,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
             val u = url ?: return
             if (u == "about:blank") return
-            val changed = u != tab.url
+            val prevUrl = tab.url
+            val changed = u != prevUrl
+            if (changed && !isReload) {
+                val spaRouteChanged = try {
+                    val prevUri = Uri.parse(prevUrl)
+                    val newUri = Uri.parse(u)
+                    Creds.originOf(u) != Creds.originOf(prevUrl) || prevUri.path != newUri.path
+                } catch (_: Exception) {
+                    true
+                }
+                if (spaRouteChanged) {
+                    clearSniffed(view)
+                    if (tab.id == _activeTabId.value) {
+                        lastPlayerOpenUrl = ""
+                        lastPlayerOpenAt = 0L
+                    }
+                }
+            }
             tab.url = u
             if (isRealPage(u)) tab.lastGood = u
             if (isHomeUrl(u) && tab.id == _activeTabId.value) showBars()
@@ -1282,11 +1545,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
 
-        @SuppressLint("WebViewClientOnReceivedSslError")
         override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
-            if (handler == null) return
+            // Never bypass SSL certificate errors.
+            handler?.cancel()
             val failing = error?.url ?: tab.url
-            _pendingSsl.value = PendingSslWarning(failing, handler)
+            Creds.originOf(failing)?.let { errOrigin ->
+                tab.sslErrorOrigin = errOrigin
+                tab.autofillToken = null
+                tab.autofillOrigin = null
+                if (tab.id == _activeTabId.value) {
+                    _autofillPrompt.value = null
+                }
+            }
+            _pendingSsl.value = PendingSslWarning(failing)
         }
 
         override fun onReceivedError(
@@ -1329,9 +1600,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 return
             }
             if (recoverFromAd(view, failing)) return
-            if (tryPlainHttp(view, failing, code, desc)) return
+            val allowHttpFallback = canOfferHttpFallback(failing, code, desc)
             tab.lastErrorUrl = failing
-            showErrorPage(view, failing, code, desc)
+            tab.lastErrorAllowHttpFallback = allowHttpFallback
+            showErrorPage(view, failing, code, desc, allowHttpFallback)
         }
 
         @SuppressLint("NewApi")
@@ -1434,7 +1706,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
             val transport = resultMsg?.obj as? WebView.WebViewTransport
             if (transport != null && view != null && holders.size < MAX_TABS) {
-                activeWebView()?.onPause()
+                activeHolder()?.let { cur ->
+                    if (!shouldKeepTabAlive(cur)) {
+                        cur.webView?.onPause()
+                    }
+                }
                 val newId = UUID.randomUUID().toString()
                 val childHolder = TabHolder(
                     id = newId,
@@ -1561,6 +1837,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         override fun onPermissionRequest(request: PermissionRequest?) {
             if (request == null) return
             val origin = request.origin?.toString().orEmpty()
+            val reqOrigin = Creds.originOf(origin)
+            val isSecureOrigin = reqOrigin != null && reqOrigin.startsWith("https://")
+            if (!isSecureOrigin || tab.sslErrorOrigin == reqOrigin) {
+                try { request.deny() } catch (_: Exception) {}
+                return
+            }
             val requested = request.resources?.toList().orEmpty()
             val grantable = requested.filter { res ->
                 when (res) {
@@ -1568,7 +1850,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         ContextCompat.checkSelfPermission(appCtx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                     PermissionRequest.RESOURCE_VIDEO_CAPTURE ->
                         ContextCompat.checkSelfPermission(appCtx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                    else -> true
+                    PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> true
+                    else -> false
                 }
             }
             if (grantable.isEmpty()) {
@@ -1579,9 +1862,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 try { prev.request.deny() } catch (_: Exception) {}
             }
             _sitePermissionPrompt.value = SitePermissionPrompt(
-                origin = origin,
+                origin = reqOrigin ?: origin,
                 resources = grantable,
-                request = request
+                request = request,
+                tabId = tab.id,
+                expectedOrigin = reqOrigin
             )
         }
 
@@ -1636,8 +1921,23 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val pending = _sitePermissionPrompt.value ?: return
         _sitePermissionPrompt.value = null
         try {
-            if (allow) pending.request.grant(pending.resources.toTypedArray())
-            else pending.request.deny()
+            if (!allow) {
+                pending.request.deny()
+                return
+            }
+            val expected = pending.expectedOrigin
+            val tab = if (pending.tabId.isNotEmpty()) holders.find { it.id == pending.tabId } else null
+            val liveOrigin = tab?.let { Creds.originOf(it.webView?.url ?: it.url) }
+            val stillSafe = expected != null &&
+                expected.startsWith("https://") &&
+                tab != null &&
+                liveOrigin == expected &&
+                tab.sslErrorOrigin != expected
+            if (stillSafe) {
+                pending.request.grant(pending.resources.toTypedArray())
+            } else {
+                pending.request.deny()
+            }
         } catch (_: Exception) {
         }
     }
@@ -1654,26 +1954,26 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _fullscreenView.value = null
     }
 
-    fun resolveSslWarning(proceed: Boolean) {
-        val pending = _pendingSsl.value ?: return
+    fun resolveSslWarning() {
         _pendingSsl.value = null
-        if (proceed) pending.handler.proceed() else pending.handler.cancel()
     }
 
     private fun handleIntentUrl(url: String): Boolean {
         return try {
-            val i = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val fallback = i.getStringExtra("browser_fallback_url")
-            try {
-                appCtx.startActivity(i)
-                true
-            } catch (_: Exception) {
-                if (!fallback.isNullOrEmpty()) {
-                    activeWebView()?.loadUrl(fallback)
+            val parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+            val fallback = parsed.getStringExtra("browser_fallback_url")
+            val safeIntent = WebSecurity.sanitizeExternalIntent(parsed, appCtx.packageName)
+            if (safeIntent != null) {
+                try {
+                    appCtx.startActivity(safeIntent)
+                    return true
+                } catch (_: Exception) {
                 }
-                true
             }
+            if (WebSecurity.isSafeHttpUrl(fallback)) {
+                activeWebView()?.loadUrl(fallback!!.trim())
+            }
+            true
         } catch (_: Exception) {
             true
         }
@@ -1688,15 +1988,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         return true
     }
 
-    private fun tryPlainHttp(view: WebView?, url: String, code: Int, desc: String): Boolean {
+    private fun canOfferHttpFallback(url: String, code: Int, desc: String): Boolean {
         if (!url.startsWith("https://")) return false
-        if (code != -6 && code != -11 && !"ERR_CONNECTION_REFUSED".equals(desc, true)) return false
-        val http = "http://" + url.substring(8)
-        view?.loadUrl(http)
-        return true
+        // Never offer plaintext HTTP fallback on SSL/TLS handshake failures (-11).
+        return code == -6 || "ERR_CONNECTION_REFUSED".equals(desc, true)
     }
 
-    private fun showErrorPage(view: WebView?, url: String, code: Int, desc: String) {
+    private fun showErrorPage(
+        view: WebView?,
+        url: String,
+        code: Int,
+        desc: String,
+        allowHttpFallback: Boolean = false
+    ) {
         if (view == null) return
         val bg = "#${themeHex.bgHex}"
         val tx = "#${themeHex.textHex}"
@@ -1707,15 +2011,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val titleText = Lang.t("পেজ লোড হয়নি")
         val bodyText = Lang.t("ইন্টারনেট সংযোগ দেখুন, তারপর আবার চেষ্টা করুন।")
         val retryText = Lang.t("আবার চেষ্টা করুন")
+        val openHttpHtml = if (allowHttpFallback) {
+            val warnText = WebSecurity.escapeHtml(Lang.t("অনিরাপদ HTTP দিয়ে খুলুন (এনক্রিপ্টেড নয়)"))
+            "<div style='margin-top:16px'><a href='cryndal://open-http' style='background:transparent;color:$mu;border:1px solid $mu'>$warnText</a></div>"
+        } else {
+            ""
+        }
         val html = "<!doctype html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>" +
             "<style>body{background:$bg;color:$tx;font-family:sans-serif;text-align:center;padding:64px 24px}" +
             "p{color:$mu;font-size:14px;line-height:1.5}code{display:block;margin:14px auto;font-size:12px;color:$mu;word-break:break-all}" +
             "a{display:inline-block;margin-top:20px;padding:12px 24px;border-radius:999px;background:$ac;color:$oa;text-decoration:none;font-weight:600}</style></head>" +
             "<body><div style='font-size:40px'>📡</div><h2>$titleText</h2>" +
             "<p>$bodyText</p>" +
-            (if (info.isNotEmpty()) "<code>${info.replace("<", "&lt;")}</code>" else "") +
-            "<code>${url.replace("<", "&lt;")}</code>" +
-            "<a href='cryndal://reload'>$retryText</a></body></html>"
+            (if (info.isNotEmpty()) "<code>${WebSecurity.escapeHtml(info)}</code>" else "") +
+            "<code>${WebSecurity.escapeHtml(url)}</code>" +
+            "<a href='cryndal://reload'>$retryText</a>$openHttpHtml</body></html>"
         view.loadDataWithBaseURL(url, html, "text/html", "UTF-8", url)
     }
 
@@ -1759,14 +2069,83 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun injectPlayer(view: WebView) {
         if (!prefs.getBoolean("js", true) || !prefs.getBoolean("video_player", true)) return
+        val tab = holders.firstOrNull { it.webView === view } ?: return
+        val token = tab.playerToken ?: WebSecurity.newBridgeToken().also { tab.playerToken = it }
         val js = readAsset("player.js") ?: return
-        view.evaluateJavascript("window.__bbPlayerDisabled=0;$js", null)
+        view.evaluateJavascript("window.__bbPlayerDisabled=0;(function(__bbTok){$js})(${JSONObject.quote(token)});", null)
+    }
+
+    private fun isDesktopActive(): Boolean {
+        return _desktopMode.value || _userAgentPreset.value == UserAgentPreset.DESKTOP
+    }
+
+    private fun applyUserAgentMetadata(settings: WebSettings, desktopActive: Boolean) {
+        try {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+            val current = WebSettingsCompat.getUserAgentMetadata(settings)
+            if (defaultUaMeta == null && !desktopActive) {
+                defaultUaMeta = current
+            }
+            if (desktopActive) {
+                val desktopMeta = UserAgentMetadata.Builder(current)
+                    .setMobile(false)
+                    .setPlatform("Linux")
+                    .setPlatformVersion("6.1.0")
+                    .setArchitecture("x86")
+                    .setBitness(64)
+                    .setModel("")
+                    .setWow64(false)
+                    .build()
+                WebSettingsCompat.setUserAgentMetadata(settings, desktopMeta)
+            } else {
+                defaultUaMeta?.let { orig ->
+                    WebSettingsCompat.setUserAgentMetadata(settings, orig)
+                } ?: run {
+                    val mobileMeta = UserAgentMetadata.Builder(current)
+                        .setMobile(true)
+                        .setPlatform("Android")
+                        .build()
+                    WebSettingsCompat.setUserAgentMetadata(settings, mobileMeta)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun injectDesktopViewport(view: WebView) {
+        if (!isDesktopActive() || !prefs.getBoolean("js", true)) return
+        val js = """
+            (function(){
+              try{
+                function applyVp(){
+                  var metas=document.querySelectorAll('meta[name="viewport"]');
+                  if(metas.length>0){
+                    for(var i=0;i<metas.length;i++){
+                      metas[i].setAttribute('content','width=1120');
+                    }
+                  }else if(document.head||document.documentElement){
+                    var m=document.createElement('meta');
+                    m.name='viewport';
+                    m.content='width=1120';
+                    (document.head||document.documentElement).appendChild(m);
+                  }
+                }
+                applyVp();
+                if(document.readyState==='loading'){
+                  document.addEventListener('DOMContentLoaded',applyVp,{once:true});
+                }
+              }catch(e){}
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
     }
 
     private fun injectNotify(view: WebView) {
         if (!prefs.getBoolean("js", true)) return
+        val tab = holders.firstOrNull { it.webView === view } ?: return
+        val token = tab.notifyToken ?: WebSecurity.newBridgeToken().also { tab.notifyToken = it }
         val js = readAsset("notify.js") ?: return
-        view.evaluateJavascript(js, null)
+        view.evaluateJavascript("(function(__bbTok){$js})(${JSONObject.quote(token)});", null)
     }
 
     private fun injectDark(view: WebView) {
@@ -1780,12 +2159,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (view == null || !prefs.getBoolean("js", true)) return
         val u = view.url ?: return
         if (!isRealPage(u)) return
+        val tab = holders.firstOrNull { it.webView === view } ?: return
+        val token = tab.translateToken ?: WebSecurity.newBridgeToken().also { tab.translateToken = it }
         val js = readAsset("translate.js") ?: return
         val auto = prefs.getBoolean("autotranslate", false)
         val tl = prefs.getString("translang", Lang.defaultTranslateCode()) ?: Lang.defaultTranslateCode()
         val tname = Langs.name(tl, Lang.isEn())
         val cfg = "window.__bbTrCfg={tl:${JSONObject.quote(tl)},auto:$auto,name:${JSONObject.quote(tname)}};"
-        view.evaluateJavascript(cfg + js + if (forceRun) ";window.__bbTranslateNow&&window.__bbTranslateNow();" else "", null)
+        val runNow = if (forceRun) ";window.__bbTranslateNow&&window.__bbTranslateNow();" else ""
+        view.evaluateJavascript("$cfg(function(__bbTok){$js})(${JSONObject.quote(token)})$runNow", null)
     }
 
     fun revertTranslation() {
@@ -1845,7 +2227,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     val scale = 320f / w.width.toFloat()
                     drawFallbackThumb(w, cur, 320, (w.height * scale).toInt().coerceIn(120, 640), scale)
                 }
-                w.onPause()
+                if (!shouldKeepTabAlive(cur)) {
+                    w.onPause()
+                }
             }
         }
         val id = UUID.randomUUID().toString()
@@ -1863,6 +2247,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _autofillPrompt.value = null
         _markAdActive.value = false
         _pendingAdRule.value = null
+        _watchPickActive.value = false
+        _pendingWatchSection.value = null
         stopAutoScroll()
         showBars()
         refreshNetworkLogs()
@@ -1897,7 +2283,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     val scale = 320f / w.width.toFloat()
                     drawFallbackThumb(w, cur, 320, (w.height * scale).toInt().coerceIn(120, 640), scale)
                 }
-                w.onPause()
+                if (!shouldKeepTabAlive(cur)) {
+                    w.onPause()
+                }
             }
         }
         _activeTabId.value = id
@@ -1908,6 +2296,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _autofillPrompt.value = null
         _markAdActive.value = false
         _pendingAdRule.value = null
+        _watchPickActive.value = false
+        _pendingWatchSection.value = null
         stopAutoScroll()
         showBars()
         refreshNetworkLogs()
@@ -1965,6 +2355,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         refreshNetworkLogs()
         publishTabs()
         saveSession()
+        syncWebNotificationService()
     }
 
     fun moveTab(fromId: String, toId: String) {
@@ -2005,27 +2396,37 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         holders.clear()
         clearAllThumbFilesAsync()
         if (hadIncognito) clearIncognitoFootprint()
+        syncWebNotificationService()
         openTab(null, false)
     }
 
     fun pauseWebViews() {
         holders.forEach { h ->
-            try {
-                h.webView?.onPause()
-            } catch (_: Exception) {
+            if (!shouldKeepTabAlive(h)) {
+                try {
+                    h.webView?.onPause()
+                } catch (_: Exception) {
+                }
             }
         }
+        syncWebNotificationService()
     }
 
     fun resumeWebViews() {
-        try {
-            activeWebView()?.onResume()
-        } catch (_: Exception) {
+        holders.forEach { h ->
+            if (h.id == _activeTabId.value || shouldKeepTabAlive(h)) {
+                try {
+                    h.webView?.onResume()
+                } catch (_: Exception) {
+                }
+            }
         }
+        syncWebNotificationService()
     }
 
     private fun destroyWebView(wv: WebView?, clearEphemeral: Boolean = false) {
         if (wv == null) return
+        clearSniffed(wv)
         try {
             wv.stopLoading()
             wv.onPause()
@@ -2042,15 +2443,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun isMultiProfileSupported(): Boolean = try {
+        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+    } catch (_: Exception) {
+        false
+    }
+
     private fun clearIncognitoFootprint() {
         incognitoNotifPerms.clear()
-        try {
-            val cm = CookieManager.getInstance()
-            cm.removeSessionCookies(null)
-            cm.flush()
-            WebViewDatabase.getInstance(appCtx).clearHttpAuthUsernamePassword()
-        } catch (_: Exception) {
+        if (isMultiProfileSupported()) {
+            try {
+                val store = ProfileStore.getInstance()
+                val profile = store.getProfile(INCOGNITO_PROFILE_NAME)
+                if (profile != null) {
+                    profile.cookieManager.removeAllCookies(null)
+                    profile.cookieManager.flush()
+                    profile.webStorage.deleteAllData()
+                }
+                store.deleteProfile(INCOGNITO_PROFILE_NAME)
+            } catch (_: Exception) {
+            }
         }
+        // Intentionally do NOT call global CookieManager.removeAllCookies()/removeSessionCookies()
+        // or WebStorage.deleteAllData() so normal browsing sessions are never wiped.
     }
 
     private tailrec fun findActivity(ctx: Context?): Activity? = when (ctx) {
@@ -2957,13 +3372,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         } else if (_userAgentPreset.value == UserAgentPreset.DESKTOP) {
             _userAgentPreset.value = UserAgentPreset.MOBILE
         }
-        activeWebView()?.let { wv ->
-            applyWebSettings(wv, activeHolder()?.url.orEmpty())
-            wv.reload()
-        }
+        holders.forEach { h -> h.webView?.let { applyWebSettings(it, h.url, h.isIncognito) } }
+        reloadActiveForDesktopChange()
         _toastEvents.tryEmit(
             if (_desktopMode.value) Lang.t("ডেস্কটপ মোড চালু") else Lang.t("মোবাইল মোড চালু")
         )
+    }
+
+    private fun reloadActiveForDesktopChange() {
+        val holder = activeHolder()
+        val wv = holder?.webView ?: activeWebView() ?: return
+        val curUrl = wv.url ?: holder?.url.orEmpty()
+        if (!curUrl.startsWith("http://", ignoreCase = true) &&
+            !curUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            wv.reload()
+            return
+        }
+        val targetUrl = if (isDesktopActive()) desktopEquivalentUrl(curUrl) else curUrl
+        val noCacheHeaders = mapOf(
+            "Cache-Control" to "no-cache",
+            "Pragma" to "no-cache"
+        )
+        wv.loadUrl(targetUrl, noCacheHeaders)
     }
 
     fun toggleForceDark() {
@@ -3041,6 +3472,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _downloadPicker.value = null
     }
 
+    fun dismissPendingDownloadPrompt() {
+        _pendingDownloadPrompt.value = null
+    }
+
+    fun dismissDownloadStartBanner() {
+        downloadStartBannerJob?.cancel()
+        downloadStartBannerJob = null
+        _downloadStartBanner.value = null
+    }
+
+    private fun showDownloadStartBanner(fileName: String, sizeBytes: Long) {
+        downloadStartBannerJob?.cancel()
+        val sz = if (sizeBytes > 0L) Downloader.sizeText(sizeBytes) else ""
+        _downloadStartBanner.value = DownloadStartAnimBanner(
+            id = UUID.randomUUID().toString(),
+            fileName = fileName,
+            sizeText = sz
+        )
+        downloadStartBannerJob = viewModelScope.launch {
+            delay(2800L)
+            _downloadStartBanner.value = null
+        }
+    }
+
     fun setTranslateSheet(visible: Boolean) {
         _translateSheet.value = visible
     }
@@ -3076,7 +3531,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val next = !_jsEnabled.value
         prefs.edit().putBoolean("js", next).apply()
         _jsEnabled.value = next
-        holders.forEach { it.webView?.let { wv -> applyWebSettings(wv) } }
+        holders.forEach { h -> h.webView?.let { wv -> applyWebSettings(wv, h.url, h.isIncognito) } }
         activeWebView()?.reload()
     }
 
@@ -3084,15 +3539,41 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val next = !_imagesEnabled.value
         prefs.edit().putBoolean("images", next).apply()
         _imagesEnabled.value = next
-        holders.forEach { it.webView?.let { wv -> applyWebSettings(wv) } }
+        holders.forEach { h -> h.webView?.let { wv -> applyWebSettings(wv, h.url, h.isIncognito) } }
         activeWebView()?.reload()
+    }
+
+    private fun cookieManagerForTab(tab: TabHolder?): CookieManager? {
+        if (tab?.isIncognito == true) {
+            if (!isMultiProfileSupported()) return null
+            val wv = tab.webView ?: return null
+            return try {
+                WebViewCompat.getProfile(wv).cookieManager
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return try {
+            CookieManager.getInstance()
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun cookieForTab(tab: TabHolder?, url: String): String {
+        val cm = cookieManagerForTab(tab) ?: return ""
+        return try {
+            cm.getCookie(url).orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
     }
 
     fun clearSiteCookies(url: String) {
         val host = try { Uri.parse(url).host?.lowercase(Locale.US) } catch (_: Exception) { null }
         if (host.isNullOrEmpty()) return
         try {
-            val cm = CookieManager.getInstance()
+            val cm = cookieManagerForTab(activeHolder()) ?: return
             val origins = listOf("https://$host", "http://$host", "https://.$host")
             for (origin in origins) {
                 val raw = cm.getCookie(origin) ?: continue
@@ -3191,6 +3672,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             BrowserToolId.EYE_CARE_FILTER -> toggleEyeCareFilter()
             BrowserToolId.PAGE_SCREENSHOT -> capturePageScreenshot()
             BrowserToolId.EXTRACT_LINKS -> extractPageLinks(wv, url)
+            BrowserToolId.WATCH_THIS_PAGE -> startWatchSectionPicker()
         }
     }
 
@@ -3560,17 +4042,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun triggerManualAutofill(wv: WebView?, url: String) {
-        val host = Creds.hostOf(url)
-        if (wv == null || !isRealPage(url) || host == null) {
+        val tab = activeHolder()
+        val liveUrl = wv?.url?.takeIf { it.isNotBlank() } ?: url
+        val origin = Creds.originOf(liveUrl)
+        if (wv == null || !isRealPage(liveUrl) || origin == null || tab?.sslErrorOrigin == origin) {
             _toastEvents.tryEmit(Lang.t("এই পেজে লগইন ফর্ম পাওয়া যায়নি"))
             return
         }
-        val entry = Creds.find(appCtx, host)
+        val entry = Creds.findForOrigin(appCtx, liveUrl)
         if (entry == null) {
             _toastEvents.tryEmit(Lang.t("এই সাইটের সেভ করা পাসওয়ার্ড নেই"))
             return
         }
-        wv.evaluateJavascript(Autofill.fillScript(entry.user, entry.pass)) { res ->
+        wv.evaluateJavascript(Autofill.fillScript(origin, entry.user, entry.pass)) { res ->
             when {
                 res?.contains("ok") == true -> _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড বসানো হয়েছে"))
                 res?.contains("user") == true -> _toastEvents.tryEmit(Lang.t("ইউজারনেম বসানো হয়েছে"))
@@ -3850,8 +4334,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             prefs.edit().putString("custom_ua", customString.trim()).apply()
         }
         prefs.edit().putString("ua_preset", preset.id).apply()
-        holders.forEach { h -> h.webView?.let { applyWebSettings(it, h.url) } }
-        activeWebView()?.reload()
+        holders.forEach { h -> h.webView?.let { applyWebSettings(it, h.url, h.isIncognito) } }
+        reloadActiveForDesktopChange()
         _userAgentDialog.value = false
     }
 
@@ -4151,8 +4635,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun loadAiConfig(): AiConfigState {
         val provider = CustomApiProvider.fromId(prefs.getString("ai_custom_provider", CustomApiProvider.OPENAI.id))
-        val apiKey = prefs.getString("ai_custom_key", "").orEmpty()
-            .ifBlank { prefs.getString("ai_key_${provider.id}", "").orEmpty() }
+        val apiKey = AiKeyStore.getKey(appCtx, AiKeyStore.KEY_ACTIVE, prefs)
+            .ifBlank { AiKeyStore.getKey(appCtx, AiKeyStore.providerSlot(provider.id), prefs) }
         val modelId = prefs.getString("ai_custom_model", "").orEmpty()
             .ifBlank { prefs.getString("ai_model_${provider.id}", "").orEmpty() }
             .ifBlank { provider.defaultModel }
@@ -4171,8 +4655,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun savedProviderCredentials(provider: CustomApiProvider): Triple<String, String, String> {
         val current = _aiConfig.value
-        val key = prefs.getString("ai_key_${provider.id}", null)
-            ?: if (current.customProvider == provider) current.customApiKey else ""
+        val key = AiKeyStore.getKey(appCtx, AiKeyStore.providerSlot(provider.id), prefs)
+            .ifBlank { if (current.customProvider == provider) current.customApiKey else "" }
         val model = prefs.getString("ai_model_${provider.id}", null)
             ?.ifBlank { null }
             ?: if (current.customProvider == provider) current.customModelId else provider.defaultModel
@@ -4211,6 +4695,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val cleanKey = apiKey.trim()
         val cleanModel = modelId.trim().ifEmpty { provider.defaultModel }
         val cleanBaseUrl = baseUrl.trim().ifEmpty { provider.defaultBaseUrl }
+        val activeSaved = AiKeyStore.putKey(appCtx, AiKeyStore.KEY_ACTIVE, cleanKey, prefs)
+        val providerSaved = AiKeyStore.putKey(appCtx, AiKeyStore.providerSlot(provider.id), cleanKey, prefs)
+        if (!activeSaved || !providerSaved) {
+            _toastEvents.tryEmit(Lang.t("নিরাপদ এনক্রিপশন উপলব্ধ নয়, API কী সেভ করা হয়নি"))
+            return
+        }
         val updated = _aiConfig.value.copy(
             customProvider = provider,
             customApiKey = cleanKey,
@@ -4220,12 +4710,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _aiConfig.value = updated
         prefs.edit()
             .putString("ai_custom_provider", provider.id)
-            .putString("ai_custom_key", cleanKey)
             .putString("ai_custom_model", cleanModel)
             .putString("ai_custom_base_url", cleanBaseUrl)
-            .putString("ai_key_${provider.id}", cleanKey)
             .putString("ai_model_${provider.id}", cleanModel)
             .putString("ai_url_${provider.id}", cleanBaseUrl)
+            .remove("ai_custom_key")
+            .remove("ai_key_${provider.id}")
             .apply()
         _toastEvents.tryEmit(Lang.t("সেভ হয়েছে"))
         refreshAiModels(updated)
@@ -4235,6 +4725,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val (savedKey, savedModel, savedUrl) = savedProviderCredentials(provider)
         val cleanModel = savedModel.trim().ifEmpty { provider.defaultModel }
         val cleanUrl = savedUrl.trim().ifEmpty { provider.defaultBaseUrl }
+        AiKeyStore.putKey(appCtx, AiKeyStore.KEY_ACTIVE, savedKey, prefs)
         val updated = _aiConfig.value.copy(
             customProvider = provider,
             customApiKey = savedKey,
@@ -4244,7 +4735,6 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _aiConfig.value = updated
         prefs.edit()
             .putString("ai_custom_provider", provider.id)
-            .putString("ai_custom_key", savedKey)
             .putString("ai_custom_model", cleanModel)
             .putString("ai_custom_base_url", cleanUrl)
             .apply()
@@ -4590,10 +5080,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _toastEvents.tryEmit(Lang.t("আগে কোনো পেজ খুলুন"))
             return
         }
+        val tab = activeHolder() ?: return
+        val token = WebSecurity.newBridgeToken().also { tab.adMarkToken = it }
         _markAdActive.value = true
         _pendingAdRule.value = null
         val js = """
-            (function(){
+            (function(__bbTok){
               if (window.__bbAdClick) document.removeEventListener('click', window.__bbAdClick, true);
               window.__bbAdClick = function(e) {
                 e.preventDefault();
@@ -4620,10 +5112,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     sel = pt + ' > ' + tag;
                   }
                 }
-                if (window.BBAdMark) window.BBAdMark.onPicked(sel);
+                if (window.BBAdMark) window.BBAdMark.onPicked(__bbTok, sel);
               };
               document.addEventListener('click', window.__bbAdClick, true);
-            })();
+            })(${JSONObject.quote(token)});
         """.trimIndent()
         wv.evaluateJavascript(js, null)
     }
@@ -4631,6 +5123,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun stopMarkAsAd() {
         _markAdActive.value = false
         _pendingAdRule.value = null
+        holders.forEach { it.adMarkToken = null }
         activeWebView()?.evaluateJavascript(
             "if(window.__bbAdClick){document.removeEventListener('click',window.__bbAdClick,true);window.__bbAdClick=null;}",
             null
@@ -4649,6 +5142,147 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         stopMarkAsAd()
         _toastEvents.tryEmit(Lang.t("বিজ্ঞাপন নিয়ম সেভ হয়েছে"))
+    }
+
+    // ---- Cryndal Watch Section Picker & Alert Routing ----
+
+    fun requestOpenWatchMonitor(monitorId: String) {
+        if (monitorId.isNotBlank()) {
+            _pendingWatchMonitorFocus.value = monitorId
+        }
+    }
+
+    fun consumePendingWatchMonitorFocus() {
+        _pendingWatchMonitorFocus.value = null
+    }
+
+    fun startWatchSectionPicker() {
+        val tab = activeHolder()
+        val wv = activeWebView()
+        val u = tab?.url
+        if (tab == null || wv == null || !isRealPage(u)) {
+            _toastEvents.tryEmit("Open a public http:// or https:// website first")
+            return
+        }
+        if (tab.isIncognito) {
+            _toastEvents.tryEmit("Cryndal Watch is disabled in Incognito mode to protect your privacy")
+            return
+        }
+        val cleanUrl = WatchUrlGuard.sanitizeUrl(u)
+        if (cleanUrl == null) {
+            _toastEvents.tryEmit("Open a public http:// or https:// website first")
+            return
+        }
+        stopMarkAsAd()
+        val token = WebSecurity.newBridgeToken().also { tab.watchPickToken = it }
+        _watchPickActive.value = true
+        _pendingWatchSection.value = null
+        val js = """
+            (function(__bbTok){
+              if (window.__bbWatchClick) document.removeEventListener('click', window.__bbWatchClick, true);
+              function buildSel(el) {
+                if (!el || el === document.body || el === document.documentElement) return '';
+                if (el.id && /^[A-Za-z_][\w-]*$/.test(el.id)) return '#' + el.id;
+                var parts = [];
+                var cur = el;
+                for (var depth = 0; cur && cur !== document.body && depth < 4; depth++) {
+                  if (cur.id && /^[A-Za-z_][\w-]*$/.test(cur.id)) {
+                    parts.unshift('#' + cur.id);
+                    break;
+                  }
+                  var tag = (cur.tagName || 'div').toLowerCase();
+                  var cls = '';
+                  if (cur.className && typeof cur.className === 'string') {
+                    var valid = cur.className.trim().split(/\s+/).filter(function(c){ return /^[A-Za-z_][\w-]*$/.test(c); }).slice(0, 2);
+                    if (valid.length) cls = '.' + valid.join('.');
+                  }
+                  var seg = tag + cls;
+                  if (!cls && cur.parentElement) {
+                    var sameTag = Array.prototype.filter.call(cur.parentElement.children, function(ch){ return ch.tagName === cur.tagName; });
+                    if (sameTag.length > 1) {
+                      var idx = sameTag.indexOf(cur) + 1;
+                      if (idx > 0) seg = tag + ':nth-of-type(' + idx + ')';
+                    }
+                  }
+                  parts.unshift(seg);
+                  cur = cur.parentElement;
+                }
+                return parts.join(' > ');
+              }
+              window.__bbWatchClick = function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+                var el = e.target;
+                if (!el || el === document.body || el === document.documentElement) return;
+                var prevOutline = el.style.outline;
+                el.style.outline = '2px solid #0A58CA';
+                setTimeout(function(){ if (el) el.style.outline = prevOutline; }, 1400);
+                var sel = buildSel(el);
+                var txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+                if (window.BBWatchPick) window.BBWatchPick.onPicked(__bbTok, sel, txt);
+              };
+              document.addEventListener('click', window.__bbWatchClick, true);
+            })(${JSONObject.quote(token)});
+        """.trimIndent()
+        wv.evaluateJavascript(js, null)
+    }
+
+    fun pickFullPageForWatch() {
+        val tab = activeHolder() ?: return
+        if (tab.isIncognito) return
+        val cleanUrl = WatchUrlGuard.sanitizeUrl(tab.url) ?: return
+        _pendingWatchSection.value = WatchSectionCandidate(
+            url = cleanUrl,
+            title = tab.title.ifBlank { cleanUrl },
+            cssSelector = "",
+            previewText = ""
+        )
+    }
+
+    fun stopWatchSectionPicker() {
+        _watchPickActive.value = false
+        _pendingWatchSection.value = null
+        holders.forEach { it.watchPickToken = null }
+        activeWebView()?.evaluateJavascript(
+            "if(window.__bbWatchClick){document.removeEventListener('click',window.__bbWatchClick,true);window.__bbWatchClick=null;}",
+            null
+        )
+    }
+
+    fun confirmWatchSectionMonitor(
+        title: String,
+        url: String,
+        cssSelector: String,
+        intervalMinutes: Int,
+        notifyOnChange: Boolean,
+        requireUnmetered: Boolean,
+        respectRobotsTxt: Boolean,
+        ignoreNumbersNoise: Boolean,
+        aiSummaryEnabled: Boolean
+    ) {
+        val created = WatchStore.createMonitor(
+            context = appCtx,
+            title = title,
+            url = url,
+            cssSelector = cssSelector,
+            intervalMinutes = intervalMinutes,
+            aiSummaryEnabled = aiSummaryEnabled,
+            notifyOnChange = notifyOnChange,
+            requireUnmetered = requireUnmetered,
+            ignoreNumbersNoise = ignoreNumbersNoise,
+            respectRobotsTxt = respectRobotsTxt
+        )
+        stopWatchSectionPicker()
+        if (created == null) {
+            _toastEvents.tryEmit("Enter a valid public https:// or http:// URL")
+            return
+        }
+        WatchScheduler.sync(appCtx)
+        _toastEvents.tryEmit("Added to Cryndal Watch")
+        viewModelScope.launch(Dispatchers.IO) {
+            WatchEngine.checkMonitor(appCtx, created.id, isManual = true)
+        }
     }
 
     private fun shouldBlockTapRedirect(tab: TabHolder, url: String, targetHost: String?): Boolean {
@@ -4836,22 +5470,43 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         if (AdBlock.isScriptletsEnabled(prefs) && prefs.getBoolean("js", true)) {
+            val tab = holders.firstOrNull { it.webView === view }
+            val token = if (tab != null) {
+                tab.shieldToken ?: WebSecurity.newBridgeToken().also { tab.shieldToken = it }
+            } else ""
             val js = cachedShieldJs ?: readAsset("shield.js")?.also { cachedShieldJs = it }
-            if (js != null) {
-                view.evaluateJavascript(js, null)
+            if (js != null && token.isNotEmpty()) {
+                view.evaluateJavascript("(function(__bbTok){$js})(${JSONObject.quote(token)});", null)
             }
         }
     }
 
+    private data class PendingBlobDownload(
+        val createdAt: Long,
+        val suggestedName: String,
+        val isIncognito: Boolean
+    )
+
     @Volatile private var cachedShieldJs: String? = null
+    private val pendingBlobTokens = ConcurrentHashMap<String, PendingBlobDownload>()
+
+    private fun issueBlobToken(suggestedName: String, isIncognito: Boolean): String {
+        val now = System.currentTimeMillis()
+        pendingBlobTokens.entries.removeIf { now - it.value.createdAt > 120_000L }
+        val token = WebSecurity.newBridgeToken()
+        pendingBlobTokens[token] = PendingBlobDownload(now, Downloader.sanitizeFileName(suggestedName), isIncognito)
+        return token
+    }
 
     private inner class ShieldBridge(private val tab: TabHolder) {
         @JavascriptInterface
-        fun onPopupBlocked(url: String?, reason: String?) {
+        fun onPopupBlocked(token: String?, url: String?, reason: String?) {
+            if (!WebSecurity.tokenEquals(tab.shieldToken, token)) return
+            val u = url?.take(WebSecurity.MAX_URL_LENGTH).orEmpty()
+            val safeReason = reason?.take(200).orEmpty().ifBlank { "Scripted popup blocked" }
             viewModelScope.launch {
-                val u = url.orEmpty()
                 val host = try { if (u.isNotBlank()) Uri.parse(u).host.orEmpty() else "" } catch (_: Exception) { "" }
-                recordBlockedPopup(tab, u, host, reason.orEmpty().ifBlank { "Scripted popup blocked" })
+                recordBlockedPopup(tab, u, host, safeReason)
             }
         }
     }
@@ -4914,21 +5569,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun loadMenuConfig(): List<MenuConfigItem> {
         val defaults = MenuActionId.entries.map { MenuConfigItem(it, true) }
+        val rawV3 = prefs.getString("menu_config_v3", null)
+        if (rawV3 != null) {
+            return parseMenuConfig(rawV3, defaults)
+        }
         val rawV2 = prefs.getString("menu_config_v2", null)
         if (rawV2 != null) {
-            return parseMenuConfig(rawV2, defaults)
+            val migrated = promoteMenuItemsToV3(parseMenuConfig(rawV2, defaults))
+            saveMenuConfig(migrated)
+            return migrated
         }
         val rawV1 = prefs.getString("menu_config_v1", null) ?: return defaults
-        // Promote AI_ASSISTANT to the very front on migration so existing users see it on Page 1.
-        val migrated = parseMenuConfig(rawV1, defaults)
-            .filter { it.id != MenuActionId.AI_ASSISTANT }
+        // Promote AI_ASSISTANT and CRYNDAL_WATCH to Page 1 on migration from v1.
+        val parsedV1 = parseMenuConfig(rawV1, defaults)
+        val withoutPromoted = parsedV1
+            .filter { it.id != MenuActionId.AI_ASSISTANT && it.id != MenuActionId.CRYNDAL_WATCH }
             .toMutableList()
-        val aiItem = parseMenuConfig(rawV1, defaults)
+        val aiItem = parsedV1
             .firstOrNull { it.id == MenuActionId.AI_ASSISTANT }
             ?: MenuConfigItem(MenuActionId.AI_ASSISTANT, true)
-        migrated.add(0, aiItem.copy(visible = true))
-        saveMenuConfig(migrated)
-        return migrated
+        val watchItem = parsedV1
+            .firstOrNull { it.id == MenuActionId.CRYNDAL_WATCH }
+            ?: MenuConfigItem(MenuActionId.CRYNDAL_WATCH, true)
+        withoutPromoted.add(0, aiItem.copy(visible = true))
+        withoutPromoted.add(1.coerceAtMost(withoutPromoted.size), watchItem.copy(visible = true))
+        saveMenuConfig(withoutPromoted)
+        return withoutPromoted
     }
 
     private fun parseMenuConfig(raw: String, defaults: List<MenuConfigItem>): List<MenuConfigItem> {
@@ -4958,12 +5624,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 put("v", it.visible)
             })
         }
-        prefs.edit().putString("menu_config_v2", arr.toString()).apply()
+        prefs.edit().putString("menu_config_v3", arr.toString()).apply()
         _menuItems.value = items
     }
 
     fun resetMenuConfig() {
-        prefs.edit().remove("menu_config_v2").remove("menu_config_v1").apply()
+        prefs.edit()
+            .remove("menu_config_v3")
+            .remove("menu_config_v2")
+            .remove("menu_config_v1")
+            .apply()
         _menuItems.value = MenuActionId.entries.map { MenuConfigItem(it, true) }
     }
 
@@ -4975,30 +5645,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun promptInstallUserScript(scriptUrl: String) {
+        if (!WebSecurity.isAllowedExtensionRequestUrl(scriptUrl)) {
+            _toastEvents.tryEmit(Lang.t("লিংক থেকে স্ক্রিপ্ট আনা যায়নি"))
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            var conn: HttpURLConnection? = null
             try {
-                conn = (URL(scriptUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 12000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", uaMobile.ifBlank { "CryndalBrowser/3.0" })
-                }
-                if (conn.responseCode !in 200..299) {
+                val resp = PinnedHttpClient.executeFollowingPublicRedirects(
+                    method = "GET",
+                    urlStr = scriptUrl,
+                    headers = mapOf("User-Agent" to uaMobile.ifBlank { "CryndalBrowser/3.0" }),
+                    maxResponseBytes = 1024 * 1024,
+                    connectTimeoutMs = 10_000,
+                    readTimeoutMs = 12_000
+                )
+                if (resp.status !in 200..299 || resp.body.isEmpty()) {
                     _toastEvents.tryEmit(Lang.t("লিংক থেকে স্ক্রিপ্ট আনা যায়নি"))
                     return@launch
                 }
-                val raw = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val parsed = ExtensionsEngine.parseUserScript(raw, scriptUrl)
+                val parsed = ExtensionsEngine.parseUserScript(resp.body, resp.finalUrl)
                 _pendingScriptInstall.value = PendingScriptInstall(
-                    sourceUrl = scriptUrl,
-                    rawCode = raw,
+                    sourceUrl = resp.finalUrl,
+                    rawCode = resp.body,
                     parsed = parsed
                 )
             } catch (_: Exception) {
                 _toastEvents.tryEmit(Lang.t("লিংক থেকে স্ক্রিপ্ট আনা যায়নি"))
-            } finally {
-                conn?.disconnect()
             }
         }
     }
@@ -5022,28 +5694,59 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // ---- Autofill & Vault ----
 
-    private fun checkAutofillOnPage(web: WebView, url: String) {
-        val host = Creds.hostOf(url) ?: return
-        if (host == lastAutoHost) return
-        val entry = Creds.find(appCtx, host) ?: return
-        web.evaluateJavascript(Autofill.loginQuery()) { res ->
-            if (res?.contains("1") == true) {
-                lastAutoHost = host
-                _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass)
-            }
+    private fun newAutofillToken(): String {
+        val bytes = ByteArray(32)
+        autofillRng.nextBytes(bytes)
+        val sb = StringBuilder(64)
+        for (b in bytes) {
+            val v = b.toInt() and 0xFF
+            sb.append("0123456789abcdef"[v ushr 4])
+            sb.append("0123456789abcdef"[v and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    private fun isValidAutofillToken(tab: TabHolder, token: String?): Boolean {
+        val expected = tab.autofillToken ?: return false
+        if (token.isNullOrEmpty()) return false
+        return MessageDigest.isEqual(
+            expected.toByteArray(StandardCharsets.UTF_8),
+            token.toByteArray(StandardCharsets.UTF_8)
+        )
+    }
+
+    private fun checkAutofillOnPage(tab: TabHolder, web: WebView, url: String) {
+        val origin = Creds.originOf(url) ?: return
+        if (tab.sslErrorOrigin == origin || origin == tab.lastAutoOrigin) return
+        val entry = Creds.findForOrigin(appCtx, url) ?: return
+        web.evaluateJavascript(Autofill.loginQuery(origin)) { res ->
+            if (res?.contains("1") != true) return@evaluateJavascript
+            if (activeWebView() !== web) return@evaluateJavascript
+            val liveOrigin = Creds.originOf(web.url) ?: return@evaluateJavascript
+            if (liveOrigin != origin || tab.sslErrorOrigin == liveOrigin) return@evaluateJavascript
+            tab.lastAutoOrigin = origin
+            _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass, origin)
         }
     }
 
     fun applyAutofill(prompt: AutofillPrompt) {
-        val wv = activeWebView() ?: return
-        wv.evaluateJavascript(Autofill.fillScript(prompt.user, prompt.pass)) { res ->
+        _autofillPrompt.value = null
+        val tab = activeHolder() ?: return
+        val wv = tab.webView ?: return
+        val currentOrigin = Creds.originOf(wv.url) ?: return
+        if (prompt.origin.isEmpty() || currentOrigin != prompt.origin) return
+        if (tab.sslErrorOrigin == currentOrigin) return
+        // Re-check vault match against the live origin right before injecting credentials.
+        Creds.findForOrigin(appCtx, currentOrigin) ?: return
+        wv.evaluateJavascript(Autofill.fillScript(currentOrigin, prompt.user, prompt.pass)) { res ->
             if (res?.contains("ok") == true) {
                 _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড বসানো হয়েছে"))
             } else if (res?.contains("user") == true) {
                 _toastEvents.tryEmit(Lang.t("ইউজারনেম বসানো হয়েছে"))
+            } else if (res?.contains("blocked") == true) {
+                _toastEvents.tryEmit(Lang.t("এই পেজে লগইন ফর্ম পাওয়া যায়নি"))
             }
         }
-        _autofillPrompt.value = null
     }
 
     fun dismissAutofill() {
@@ -5054,8 +5757,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val p = _saveCredPrompt.value ?: return
         _saveCredPrompt.value = null
         if (save) {
-            Creds.save(appCtx, p.host, p.user, p.pass)
-            _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড সেভ হয়েছে"))
+            val targetOrigin = Creds.originOf(p.origin)
+            if (targetOrigin == null) {
+                _toastEvents.tryEmit(Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"))
+                return
+            }
+            val ok = Creds.saveForOrigin(appCtx, targetOrigin, p.user, p.pass)
+            if (ok) {
+                _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড সেভ হয়েছে"))
+            } else {
+                _toastEvents.tryEmit(Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"))
+            }
         }
     }
 
@@ -5203,7 +5915,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             ""
         }
 
-        val pageUrl = activeHolder()?.url.orEmpty()
+        val activeTab = activeHolder()
+        val isIncog = activeTab?.isIncognito == true
+        val pageUrl = activeTab?.url.orEmpty()
         val meta = synchronized(sniffedMeta) { sniffedMeta[targetUrl] ?: sniffedMeta[url] }
         val ref = if (remote) {
             meta?.referer?.takeIf { it.startsWith("http") }
@@ -5220,19 +5934,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
         } else ""
         val ck = if (remote) {
-            val streamCookie = try { CookieManager.getInstance().getCookie(targetUrl).orEmpty() } catch (_: Exception) { "" }
+            val streamCookie = cookieForTab(activeTab, targetUrl)
             val refHost = try { Uri.parse(ref).host } catch (_: Exception) { null }
             val streamHost = try { Uri.parse(targetUrl).host } catch (_: Exception) { null }
             if (streamCookie.isNotEmpty()) {
                 streamCookie
             } else if (AdBlock.registrableDomain(refHost) == AdBlock.registrableDomain(streamHost) && ref.startsWith("http")) {
-                try { CookieManager.getInstance().getCookie(ref).orEmpty() } catch (_: Exception) { "" }
+                cookieForTab(activeTab, ref)
             } else {
                 ""
             }
         } else ""
         val ua = customAgent ?: meta?.userAgent?.takeIf { it.isNotBlank() } ?: uaMobile
-        val name = title?.takeIf { it.isNotBlank() } ?: activeHolder()?.title.orEmpty()
+        val name = title?.takeIf { it.isNotBlank() } ?: activeTab?.title.orEmpty()
         _playerEvents.tryEmit(
             PlayerLaunchRequest(
                 url = targetUrl,
@@ -5243,7 +5957,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 audioUrl = audioUrl,
                 origin = origin,
                 pageUrl = pageUrl,
-                qualitiesJson = finalQualitiesJson
+                qualitiesJson = finalQualitiesJson,
+                isIncognito = isIncog
             )
         )
     }
@@ -5756,13 +6471,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun handleBlobOrDataDownload(webView: WebView, url: String, cd: String?, mime: String?) {
+        val tab = holders.firstOrNull { it.webView === webView } ?: activeHolder()
+        val isIncog = tab?.isIncognito == true
         val suggested = Downloader.fileName(url, cd, mime)
         if (url.startsWith("data:", ignoreCase = true)) {
-            Downloader.saveDataUrl(appCtx, url, suggested, mime)
+            _pendingDownloadPrompt.value = buildPendingDownloadPrompt(
+                url = url,
+                ua = null,
+                cd = cd,
+                mime = mime,
+                length = 0L,
+                isIncognito = isIncog,
+                dataUrlPayload = url,
+                explicitName = suggested
+            )
             return
         }
+        val blobToken = issueBlobToken(suggested, isIncog)
         val js = """
-            (function(){
+            (function(__bbTok){
               try {
                 fetch(${JSONObject.quote(url)})
                   .then(function(r){ return r.blob(); })
@@ -5770,51 +6497,127 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     var rd = new FileReader();
                     rd.onloadend = function(){
                       if (window.BBBlob && rd.result) {
-                        window.BBBlob.onData(String(rd.result), ${JSONObject.quote(suggested)}, String(b.type || ${JSONObject.quote(mime.orEmpty())}));
+                        window.BBBlob.onData(__bbTok, String(rd.result), ${JSONObject.quote(suggested)}, String(b.type || ${JSONObject.quote(mime.orEmpty())}));
                       }
                     };
                     rd.readAsDataURL(b);
                   })
                   .catch(function(){
-                    if (window.BBBlob) window.BBBlob.onFail();
+                    if (window.BBBlob) window.BBBlob.onFail(__bbTok);
                   });
               } catch(e) {
-                if (window.BBBlob) window.BBBlob.onFail();
+                if (window.BBBlob) window.BBBlob.onFail(__bbTok);
               }
-            })();
+            })(${JSONObject.quote(blobToken)});
         """.trimIndent()
         webView.evaluateJavascript(js, null)
     }
 
     fun askDownload(url: String, ua: String?, cd: String?, mime: String?, length: Long) {
-        if (url.startsWith("data:", ignoreCase = true)) {
-            Downloader.saveDataUrl(appCtx, url, Downloader.fileName(url, cd, mime), mime)
-            return
-        }
+        val isIncog = activeHolder()?.isIncognito == true
         if (url.startsWith("blob:", ignoreCase = true)) {
             activeWebView()?.let { wv ->
                 handleBlobOrDataDownload(wv, url, cd, mime)
             } ?: _toastEvents.tryEmit(Lang.t("নেটওয়ার্ক সমস্যা, ফাইলটা নামানো যায়নি"))
             return
         }
-        if (!hasNotificationPermission() || !hasStoragePermissionForLegacyDownload()) {
-            _permissionEvents.tryEmit(PendingDownloadPerm(url, ua, cd, mime, length))
-            return
-        }
-        proceedDownload(url, ua, cd, mime, length)
+        _pendingDownloadPrompt.value = buildPendingDownloadPrompt(
+            url = url,
+            ua = ua,
+            cd = cd,
+            mime = mime,
+            length = length,
+            isIncognito = isIncog
+        )
     }
 
-    fun proceedDownload(url: String, ua: String?, cd: String?, mime: String?, length: Long) {
+    fun confirmPendingDownload(editedFileName: String) {
+        val prompt = _pendingDownloadPrompt.value ?: return
+        _pendingDownloadPrompt.value = null
+        val chosenName = Downloader.sanitizeFileName(
+            editedFileName.trim().ifEmpty { prompt.suggestedFileName }
+        )
+        if (!hasNotificationPermission() || !hasStoragePermissionForLegacyDownload()) {
+            _permissionEvents.tryEmit(
+                PendingDownloadPerm(
+                    url = prompt.url,
+                    ua = prompt.ua,
+                    cd = prompt.cd,
+                    mime = prompt.mime,
+                    length = prompt.length,
+                    customFileName = chosenName,
+                    dataUrlPayload = prompt.dataUrlPayload
+                )
+            )
+            return
+        }
+        proceedDownload(
+            url = prompt.url,
+            ua = prompt.ua,
+            cd = prompt.cd,
+            mime = prompt.mime,
+            length = prompt.length,
+            customFileName = chosenName,
+            dataUrlPayload = prompt.dataUrlPayload
+        )
+    }
+
+    fun proceedDownload(
+        url: String,
+        ua: String?,
+        cd: String?,
+        mime: String?,
+        length: Long,
+        customFileName: String? = null,
+        dataUrlPayload: String? = null
+    ) {
+        val tab = activeHolder()
+        val isIncog = tab?.isIncognito == true
+        val finalName = customFileName?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { Downloader.sanitizeFileName(it) }
+            ?: Downloader.fileName(url, cd, mime)
+
+        if (dataUrlPayload != null || url.startsWith("data:", ignoreCase = true)) {
+            val payload = dataUrlPayload ?: url
+            showDownloadStartBanner(finalName, length)
+            Downloader.saveDataUrl(appCtx, payload, finalName, mime, isIncognito = isIncog)
+            return
+        }
+
+        val cookieOverride = if (isIncog) cookieForTab(tab, url) else null
         val pref = prefs.getString("dlmgr", "builtin") ?: "builtin"
         val apps = DownloadApps.list(appCtx, url, mime)
         if (pref == "builtin" || pref == "internal" || apps.isEmpty()) {
-            Downloader.start(appCtx, url, ua, cd, mime, length, activeHolder()?.url)
+            showDownloadStartBanner(finalName, length)
+            Downloader.start(
+                appCtx,
+                url,
+                ua,
+                cd,
+                mime,
+                length,
+                tab?.url,
+                isIncognito = isIncog,
+                cookieOverride = cookieOverride,
+                customFileName = finalName
+            )
             return
         }
         if (pref != "ask") {
-            if (DownloadApps.open(appCtx, pref, url, mime)) return
+            if (DownloadApps.open(appCtx, pref, url, mime)) {
+                showDownloadStartBanner(finalName, length)
+                return
+            }
         }
-        _downloadPicker.value = DownloadPickerData(url, ua, cd, mime, length, apps)
+        _downloadPicker.value = DownloadPickerData(
+            url = url,
+            ua = ua,
+            cd = cd,
+            mime = mime,
+            length = length,
+            apps = apps,
+            customFileName = finalName
+        )
     }
 
     fun togglePauseDownload(id: String) {
@@ -5831,10 +6634,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun chooseDownloadTarget(data: DownloadPickerData, pkg: String?) {
         _downloadPicker.value = null
+        val finalName = data.customFileName?.takeIf { it.isNotBlank() }
+            ?: Downloader.fileName(data.url, data.cd, data.mime)
         if (pkg == null) {
-            Downloader.start(appCtx, data.url, data.ua, data.cd, data.mime, data.length, activeHolder()?.url)
+            val tab = activeHolder()
+            val isIncog = tab?.isIncognito == true
+            val cookieOverride = if (isIncog) cookieForTab(tab, data.url) else null
+            showDownloadStartBanner(finalName, data.length)
+            Downloader.start(
+                appCtx,
+                data.url,
+                data.ua,
+                data.cd,
+                data.mime,
+                data.length,
+                tab?.url,
+                isIncognito = isIncog,
+                cookieOverride = cookieOverride,
+                customFileName = finalName
+            )
         } else {
-            DownloadApps.open(appCtx, pkg, data.url, data.mime)
+            if (DownloadApps.open(appCtx, pkg, data.url, data.mime)) {
+                showDownloadStartBanner(finalName, data.length)
+            }
         }
     }
 
@@ -5919,6 +6741,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 } ?: map.keys.firstOrNull() ?: break
                 map.remove(first)
             }
+        }
+    }
+
+    private fun clearSniffed(view: WebView?) {
+        if (view == null) return
+        synchronized(sniffed) {
+            sniffed.remove(view)
         }
     }
 
@@ -6148,14 +6977,54 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun buildApkInstallIntent(apkUri: Uri): Intent? {
         return try {
+            val scheme = apkUri.scheme?.lowercase(Locale.US)
             var installUri = apkUri
-            if ("content" == apkUri.scheme && apkUri.authority != ApkProvider.AUTHORITY) {
-                val tmp = File(appCtx.cacheDir, "cryndal-update.apk")
-                appCtx.contentResolver.openInputStream(apkUri)?.use { input ->
-                    tmp.outputStream().use { output -> input.copyTo(output) }
+            when {
+                scheme == "content" && apkUri.authority == ApkProvider.AUTHORITY -> {
+                    val shared = ApkProvider.shared ?: return null
+                    if (!isValidApkHeaderAndSize(shared)) return null
                 }
-                ApkProvider.shared = tmp
-                installUri = Uri.parse("content://${ApkProvider.AUTHORITY}/update.apk")
+                scheme == "content" -> {
+                    val tmp = File(appCtx.cacheDir, "cryndal-update.apk")
+                    val input = appCtx.contentResolver.openInputStream(apkUri) ?: return null
+                    var total = 0L
+                    input.use { src ->
+                        tmp.outputStream().use { dst ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val read = src.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > TubeInstaller.MAX_APK_BYTES) {
+                                    tmp.delete()
+                                    return null
+                                }
+                                dst.write(buf, 0, read)
+                            }
+                            dst.flush()
+                        }
+                    }
+                    if (!isValidApkHeaderAndSize(tmp)) {
+                        tmp.delete()
+                        return null
+                    }
+                    ApkProvider.shared = tmp
+                    installUri = Uri.parse("content://${ApkProvider.AUTHORITY}/update.apk")
+                }
+                scheme == "file" -> {
+                    val path = apkUri.path ?: return null
+                    val target = File(path).canonicalFile
+                    val cacheRoot = appCtx.cacheDir.canonicalPath + File.separator
+                    val downloadsRoot = Environment.getExternalStoragePublicDirectory(
+                        Environment.DIRECTORY_DOWNLOADS
+                    ).canonicalPath + File.separator
+                    val allowed = target.canonicalPath.startsWith(cacheRoot) ||
+                        target.canonicalPath.startsWith(downloadsRoot)
+                    if (!allowed || !isValidApkHeaderAndSize(target)) return null
+                    ApkProvider.shared = target
+                    installUri = Uri.parse("content://${ApkProvider.AUTHORITY}/update.apk")
+                }
+                else -> return null
             }
             Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(installUri, "application/vnd.android.package-archive")
@@ -6163,6 +7032,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun isValidApkHeaderAndSize(file: File): Boolean {
+        if (!file.isFile || file.length() < 4L || file.length() > TubeInstaller.MAX_APK_BYTES) return false
+        return try {
+            file.inputStream().use { fis ->
+                val magic = ByteArray(4)
+                fis.read(magic) == 4 &&
+                    magic[0] == 0x50.toByte() &&
+                    magic[1] == 0x4B.toByte() &&
+                    magic[2] == 0x03.toByte() &&
+                    magic[3] == 0x04.toByte()
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -6202,38 +7087,55 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private inner class CredsBridge(private val page: WebView) {
+    private inner class CredsBridge(
+        private val tab: TabHolder,
+        private val page: WebView
+    ) {
         @JavascriptInterface
-        fun offer(user: String?, pass: String?) {
-            if (!prefs.getBoolean("savecreds", true)) return
+        fun offer(token: String?, user: String?, pass: String?) {
+            if (tab.isIncognito || !prefs.getBoolean("savecreds", true)) return
             val p = pass ?: return
             if (p.isEmpty() || p.length > 200) return
+            if (!isValidAutofillToken(tab, token)) return
+            val capturedOrigin = tab.autofillOrigin ?: return
             viewModelScope.launch(Dispatchers.Main) {
-                val host = Creds.hostOf(page.url) ?: return@launch
+                if (!isValidAutofillToken(tab, token)) return@launch
+                if (tab.sslErrorOrigin == capturedOrigin) return@launch
+                val liveOrigin = Creds.originOf(page.url) ?: return@launch
+                if (liveOrigin != capturedOrigin) return@launch
+                val host = Creds.hostOf(capturedOrigin) ?: return@launch
                 val u = user?.trim().orEmpty()
-                val existing = Creds.find(appCtx, host)
+                val existing = Creds.findForOrigin(appCtx, capturedOrigin)
                 if (existing != null && existing.user == u && existing.pass == p) return@launch
-                _saveCredPrompt.value = AutofillPrompt(host, u, p)
+                _saveCredPrompt.value = AutofillPrompt(host, u, p, capturedOrigin)
             }
         }
 
         @JavascriptInterface
-        fun login() {
+        fun login(token: String?) {
+            if (tab.isIncognito) return
+            if (!isValidAutofillToken(tab, token)) return
+            val capturedOrigin = tab.autofillOrigin ?: return
             viewModelScope.launch(Dispatchers.Main) {
-                val url = page.url ?: return@launch
-                val host = Creds.hostOf(url) ?: return@launch
-                val entry = Creds.find(appCtx, host) ?: return@launch
-                if (activeWebView() == page) {
-                    lastAutoHost = host
-                    _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass)
-                }
+                if (!isValidAutofillToken(tab, token)) return@launch
+                if (activeWebView() !== page) return@launch
+                if (tab.sslErrorOrigin == capturedOrigin) return@launch
+                val liveOrigin = Creds.originOf(page.url) ?: return@launch
+                if (liveOrigin != capturedOrigin) return@launch
+                val entry = Creds.findForOrigin(appCtx, capturedOrigin) ?: return@launch
+                tab.lastAutoOrigin = capturedOrigin
+                _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass, capturedOrigin)
             }
         }
     }
 
-    private inner class PlayerBridge(private val page: WebView) {
+    private inner class PlayerBridge(
+        private val tab: TabHolder,
+        private val page: WebView
+    ) {
         @JavascriptInterface
-        fun open(url: String?, title: String?): Boolean {
+        fun open(token: String?, url: String?, title: String?): Boolean {
+            if (!WebSecurity.tokenEquals(tab.playerToken, token)) return false
             if (!prefs.getBoolean("video_player", true)) return false
             if (url == null) return false
             val currentPage = activeHolder()?.url
@@ -6246,9 +7148,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (u.startsWith("blob:") || u.startsWith("mediasource:")) {
                 u = sniffedBest(page) ?: sniffedBest(activeWebView()) ?: return false
             }
-            if (!u.startsWith("https://") && !u.startsWith("http://")) return false
-            val target = u
-            val name = title.orEmpty()
+            if (!WebSecurity.isSafeHttpUrl(u)) return false
+            val target = u.trim()
+            val name = title?.take(200).orEmpty()
             viewModelScope.launch(Dispatchers.Main) {
                 openPlayer(target, name)
             }
@@ -6256,12 +7158,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private inner class AdMarkBridge(private val page: WebView) {
+    private inner class AdMarkBridge(
+        private val tab: TabHolder,
+        private val page: WebView
+    ) {
         @JavascriptInterface
-        fun onPicked(selector: String?) {
-            val sel = selector?.trim().orEmpty()
+        fun onPicked(token: String?, selector: String?) {
+            if (!WebSecurity.tokenEquals(tab.adMarkToken, token)) return
+            if (!_markAdActive.value) return
+            val sel = selector?.trim()?.take(256).orEmpty()
             if (sel.isEmpty()) return
             viewModelScope.launch(Dispatchers.Main) {
+                if (!_markAdActive.value) return@launch
                 val host = try { Uri.parse(page.url).host?.lowercase(Locale.US) } catch (_: Exception) { null }
                     ?: return@launch
                 _pendingAdRule.value = AdRuleCandidate(host, sel)
@@ -6269,15 +7177,58 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private inner class WatchPickBridge(
+        private val tab: TabHolder,
+        private val page: WebView
+    ) {
+        @JavascriptInterface
+        fun onPicked(token: String?, selector: String?, previewText: String?) {
+            if (tab.isIncognito) return
+            if (!WebSecurity.tokenEquals(tab.watchPickToken, token)) return
+            if (!_watchPickActive.value) return
+            val sel = WatchUrlGuard.sanitizeSelector(selector)
+            val preview = previewText?.replace(Regex("\\s+"), " ")?.trim()?.take(400).orEmpty()
+            viewModelScope.launch(Dispatchers.Main) {
+                if (!_watchPickActive.value) return@launch
+                val cleanUrl = WatchUrlGuard.sanitizeUrl(page.url) ?: return@launch
+                _pendingWatchSection.value = WatchSectionCandidate(
+                    url = cleanUrl,
+                    title = tab.title.ifBlank { cleanUrl },
+                    cssSelector = sel,
+                    previewText = preview
+                )
+            }
+        }
+    }
+
     private inner class BlobDownloadBridge {
         @JavascriptInterface
-        fun onData(dataUrl: String?, name: String?, mime: String?) {
-            if (dataUrl.isNullOrEmpty()) return
-            Downloader.saveDataUrl(appCtx, dataUrl, name, mime)
+        fun onData(token: String?, dataUrl: String?, @Suppress("UNUSED_PARAMETER") name: String?, mime: String?) {
+            if (token.isNullOrEmpty()) return
+            val pending = pendingBlobTokens.remove(token) ?: return
+            val data = dataUrl ?: return
+            if (data.isEmpty() || data.length > WebSecurity.MAX_DATA_URL_LENGTH) return
+            if (!data.startsWith("data:", ignoreCase = true)) return
+            val resolvedMime = mime?.take(128)?.takeIf { it.isNotBlank() }
+            val resolvedName = Downloader.fileName("download", null, resolvedMime)
+                .let { if (pending.suggestedName != "download") pending.suggestedName else it }
+            viewModelScope.launch(Dispatchers.Main) {
+                _pendingDownloadPrompt.value = buildPendingDownloadPrompt(
+                    url = data,
+                    ua = null,
+                    cd = null,
+                    mime = resolvedMime,
+                    length = 0L,
+                    isIncognito = pending.isIncognito,
+                    dataUrlPayload = data,
+                    explicitName = resolvedName
+                )
+            }
         }
 
         @JavascriptInterface
-        fun onFail() {
+        fun onFail(token: String?) {
+            if (token.isNullOrEmpty() || pendingBlobTokens.remove(token) == null) return
             _toastEvents.tryEmit(Lang.t("নেটওয়ার্ক সমস্যা, ফাইলটা নামানো যায়নি"))
         }
     }
@@ -6319,6 +7270,47 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             prefs.edit().putString("web_notif_perm_$origin", status).apply()
         }
         _siteNotifVersion.update { it + 1 }
+        syncWebNotificationService()
+    }
+
+    fun shouldKeepTabAlive(tab: TabHolder): Boolean {
+        if (tab.isIncognito) return false
+        if (!isRealPage(tab.url)) return false
+        if (!prefs.getBoolean("web_notifications", true)) return false
+        if (!prefs.getBoolean("bg_web_notifications", true)) return false
+        if (!Notify.allowed(appCtx)) return false
+        val origin = originKeyOf(tab.url) ?: return false
+        return webNotifPermissionFor(origin, tab.id, tab.isIncognito) == "granted"
+    }
+
+    fun hasGrantedNotificationTabs(): Boolean {
+        return holders.any { shouldKeepTabAlive(it) }
+    }
+
+    fun countGrantedNotificationTabs(): Int {
+        return holders.count { shouldKeepTabAlive(it) }
+    }
+
+    fun syncWebNotificationService() {
+        val count = countGrantedNotificationTabs()
+        WebNotificationService.sync(appCtx, count)
+    }
+
+    fun warmUpNotificationTabs(context: Context) {
+        if (!prefs.getBoolean("web_notifications", true) ||
+            !prefs.getBoolean("bg_web_notifications", true) ||
+            !Notify.allowed(appCtx)
+        ) return
+
+        holders.forEach { h ->
+            if (shouldKeepTabAlive(h) && h.webView == null) {
+                try {
+                    getOrCreateWebView(context, h.id)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        syncWebNotificationService()
     }
 
     fun isSiteNotificationsAllowed(url: String, isIncognito: Boolean): Boolean {
@@ -6413,17 +7405,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         private val tab: TabHolder
     ) {
         @JavascriptInterface
-        fun permission(): String {
-            val origin = originKeyOf(tab.url)
+        fun permission(token: String?): String {
+            if (!WebSecurity.tokenEquals(tab.notifyToken, token)) return "denied"
+            val pageUrl = (tab.webView?.url ?: tab.url).ifEmpty { tab.url }
+            val origin = originKeyOf(pageUrl)
             return webNotifPermissionFor(origin, tab.id, tab.isIncognito)
         }
 
         @JavascriptInterface
-        fun requestPermission(requestId: String?) {
+        fun requestPermission(token: String?, requestId: String?) {
+            if (!WebSecurity.tokenEquals(tab.notifyToken, token)) return
             val reqId = requestId.orEmpty()
-            if (reqId.isEmpty()) return
+            if (reqId.isEmpty() || reqId.length > 64) return
             viewModelScope.launch(Dispatchers.Main) {
-                val pageUrl = tab.webView?.url ?: tab.url
+                val pageUrl = (tab.webView?.url ?: tab.url).ifEmpty { tab.url }
                 val origin = originKeyOf(pageUrl)
                 if (origin == null) {
                     deliverWebNotifPermissionJs(tab.id, reqId, "denied")
@@ -6451,14 +7446,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         @JavascriptInterface
         fun show(
+            token: String?,
             jsId: String?,
             title: String?,
             body: String?,
             tag: String?,
             @Suppress("UNUSED_PARAMETER") icon: String?
         ): Boolean {
+            if (!WebSecurity.tokenEquals(tab.notifyToken, token)) return false
             val id = jsId.orEmpty()
-            val pageUrl = tab.url
+            val pageUrl = (tab.webView?.url ?: tab.url).ifEmpty { tab.url }
             val origin = originKeyOf(pageUrl) ?: return false
             if (webNotifPermissionFor(origin, tab.id, tab.isIncognito) != "granted") return false
             val host = try { Uri.parse(pageUrl).host.orEmpty() } catch (_: Exception) { origin }
@@ -6467,28 +7464,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 jsId = id,
                 originHost = host.ifEmpty { origin },
                 pageUrl = pageUrl,
-                title = title.orEmpty(),
-                body = body.orEmpty(),
-                tag = tag.orEmpty()
+                title = title?.take(200).orEmpty(),
+                body = body?.take(1000).orEmpty(),
+                tag = tag?.take(128).orEmpty()
             )
         }
 
         @JavascriptInterface
-        fun close(jsId: String?) {
+        fun close(token: String?, jsId: String?) {
+            if (!WebSecurity.tokenEquals(tab.notifyToken, token)) return
             val id = jsId.orEmpty()
             if (id.isEmpty()) return
-            val host = try { Uri.parse(tab.url).host.orEmpty() } catch (_: Exception) { "" }
+            val pageUrl = (tab.webView?.url ?: tab.url).ifEmpty { tab.url }
+            val host = try { Uri.parse(pageUrl).host.orEmpty() } catch (_: Exception) { "" }
             Notify.cancelWebNotification(appCtx, host, id)
         }
     }
 
-    private class TranslateBridge {
+    private class TranslateBridge(private val tab: TabHolder) {
         @JavascriptInterface
-        fun get(url: String?): String {
-            if (url == null || !url.startsWith("https://translate.googleapis.com/")) return ""
+        fun get(token: String?, url: String?): String {
+            if (!WebSecurity.tokenEquals(tab.translateToken, token)) return ""
+            if (!WebSecurity.isAllowedTranslateUrl(url)) return ""
+            val targetUrl = url!!.trim()
             var cn: HttpURLConnection? = null
             return try {
-                cn = (URL(url).openConnection() as HttpURLConnection).apply {
+                cn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = false
                     connectTimeout = 8000
                     readTimeout = 12000
                     setRequestProperty(
@@ -6496,7 +7498,23 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
                     )
                 }
-                if (cn.responseCode != 200) "" else cn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                if (cn.responseCode != 200) {
+                    ""
+                } else {
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    val maxBytes = 2 * 1024 * 1024
+                    var total = 0
+                    cn.inputStream.use { stream ->
+                        while (total < maxBytes) {
+                            val n = stream.read(buf, 0, minOf(buf.size, maxBytes - total))
+                            if (n <= 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                        }
+                    }
+                    out.toString(StandardCharsets.UTF_8.name())
+                }
             } catch (_: Exception) {
                 ""
             } finally {

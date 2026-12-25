@@ -18,6 +18,10 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <permission
+        android:name="com.cryndal.browser.permission.POST_DOWNLOAD"
+        android:protectionLevel="signature" />
+
     <queries>
         <package android:name="com.cryndal.tube" />
         <package android:name="com.skyble.tube" />
@@ -99,9 +103,15 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <service
+            android:name=".media.WebNotificationService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <receiver
             android:name=".media.DownloadInbox"
-            android:exported="true">
+            android:exported="true"
+            android:permission="com.cryndal.browser.permission.POST_DOWNLOAD">
             <intent-filter>
                 <action android:name="com.cryndal.browser.DOWNLOAD_DONE" />
             </intent-filter>

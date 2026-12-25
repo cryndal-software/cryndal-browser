@@ -15,6 +15,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
+import com.cryndal.browser.security.SystemTls
+import com.cryndal.browser.security.WebSecurity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -992,11 +994,26 @@ class CryndalAiRepository : AiRepository {
             }
         }
 
+    private fun ensureSafeApiTransport(endpoint: String, apiKey: String) {
+        if (apiKey.isEmpty()) return
+        val parsed = URL(endpoint)
+        if (parsed.protocol.equals("https", ignoreCase = true)) return
+        val host = parsed.host?.lowercase(Locale.ROOT)?.trimEnd('.').orEmpty()
+        val isLocal = host == "localhost" ||
+            host.endsWith(".localhost") ||
+            host.endsWith(".local") ||
+            WebSecurity.isPrivateOrLoopbackLiteral(host.removePrefix("[").removeSuffix("]"))
+        require(isLocal) { "HTTPS is required when sending an API key to a remote server" }
+    }
+
     private fun fetchOpenAiModels(baseUrl: String, apiKey: String): List<String> {
         val cleaned = baseUrl.removeSuffix("/chat/completions").trimEnd('/')
         val endpoint = if (cleaned.endsWith("/models")) cleaned else "$cleaned/models"
+        ensureSafeApiTransport(endpoint, apiKey)
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            SystemTls.applySystemOnlyTrust(this)
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 20_000
             if (apiKey.isNotEmpty()) {
@@ -1020,8 +1037,11 @@ class CryndalAiRepository : AiRepository {
     private fun fetchAnthropicModels(baseUrl: String, apiKey: String): List<String> {
         val cleaned = baseUrl.removeSuffix("/messages").trimEnd('/')
         val endpoint = "$cleaned/models?limit=100"
+        ensureSafeApiTransport(endpoint, apiKey)
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            SystemTls.applySystemOnlyTrust(this)
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("x-api-key", apiKey)
@@ -1041,7 +1061,9 @@ class CryndalAiRepository : AiRepository {
 
     private fun fetchCohereModels(apiKey: String): List<String> {
         val conn = (URL("https://api.cohere.com/v1/models").openConnection() as HttpURLConnection).apply {
+            SystemTls.applySystemOnlyTrust(this)
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Authorization", "Bearer $apiKey")
@@ -1067,11 +1089,13 @@ class CryndalAiRepository : AiRepository {
     }
 
     private fun fetchGeminiModels(apiKey: String): List<String> {
-        val encKey = URLEncoder.encode(apiKey, "UTF-8")
-        val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models?key=$encKey").openConnection() as HttpURLConnection).apply {
+        val conn = (URL("https://generativelanguage.googleapis.com/v1beta/models").openConnection() as HttpURLConnection).apply {
+            SystemTls.applySystemOnlyTrust(this)
             requestMethod = "GET"
+            instanceFollowRedirects = false
             connectTimeout = 15_000
             readTimeout = 20_000
+            setRequestProperty("x-goog-api-key", apiKey)
         }
         return try {
             val code = conn.responseCode
@@ -1337,7 +1361,9 @@ class CryndalAiRepository : AiRepository {
         }
 
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            SystemTls.applySystemOnlyTrust(this)
             requestMethod = "POST"
+            instanceFollowRedirects = false
             connectTimeout = 25_000
             readTimeout = 60_000
             doOutput = true
@@ -1447,8 +1473,11 @@ class CryndalAiRepository : AiRepository {
             }
         }
 
+        ensureSafeApiTransport(endpoint, apiKey)
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            SystemTls.applySystemOnlyTrust(this)
             requestMethod = "POST"
+            instanceFollowRedirects = false
             connectTimeout = 25_000
             readTimeout = 60_000
             doOutput = true
@@ -1580,8 +1609,11 @@ class CryndalAiRepository : AiRepository {
             }
         }
 
+        ensureSafeApiTransport(endpoint, apiKey)
         val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            SystemTls.applySystemOnlyTrust(this)
             requestMethod = "POST"
+            instanceFollowRedirects = false
             connectTimeout = 25_000
             readTimeout = 60_000
             doOutput = true

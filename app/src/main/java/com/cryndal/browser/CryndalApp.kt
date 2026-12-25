@@ -14,18 +14,26 @@
 package com.cryndal.browser
 
 import android.app.Application
+import android.webkit.WebView
 import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.Trace
 import com.cryndal.browser.security.Backup
+import com.cryndal.browser.watch.WatchScheduler
+import com.cryndal.browser.watch.WatchStore
 
 class CryndalApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         Backup.applyPendingWebViewRestore(this)
         Trace.init(this)
         Lang.init(this, PrefsStore.prefs(this))
-        Thread { AdBlock.init(this) }.start()
+        Thread {
+            AdBlock.init(this)
+            WatchStore.init(this)
+            WatchScheduler.sync(this)
+        }.start()
     }
 }

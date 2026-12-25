@@ -32,3 +32,6 @@ data object ExtensionsRoute
 
 @Serializable
 data object AdBlockRoute
+
+@Serializable
+data class WatchRoute(val focusMonitorId: String? = null)

@@ -78,9 +78,9 @@ import com.cryndal.browser.extensions.BuiltInAddon
 import com.cryndal.browser.extensions.ExtensionsEngine
 import com.cryndal.browser.extensions.PendingScriptInstall
 import com.cryndal.browser.extensions.UserScriptEntry
+import com.cryndal.browser.security.PinnedHttpClient
+import com.cryndal.browser.security.WebSecurity
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
@@ -415,17 +415,25 @@ fun ExtensionsScreen(
                     enabled = !isFetchingUrl && installUrlInput.trim().startsWith("http"),
                     onClick = {
                         val urlStr = installUrlInput.trim()
+                        if (!WebSecurity.isAllowedExtensionRequestUrl(urlStr)) {
+                            Toast.makeText(context, Lang.t("ফাইলটি পড়া যায়নি"), Toast.LENGTH_SHORT).show()
+                            return@TextButton
+                        }
                         isFetchingUrl = true
                         Thread {
-                            var conn: HttpURLConnection? = null
                             try {
-                                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                                    connectTimeout = 10000
-                                    readTimeout = 12000
-                                    setRequestProperty("User-Agent", "CryndalBrowser/3.0")
+                                val resp = PinnedHttpClient.executeFollowingPublicRedirects(
+                                    method = "GET",
+                                    urlStr = urlStr,
+                                    headers = mapOf("User-Agent" to "CryndalBrowser/3.0"),
+                                    maxResponseBytes = 1024 * 1024,
+                                    connectTimeoutMs = 10_000,
+                                    readTimeoutMs = 12_000
+                                )
+                                if (resp.status !in 200..299 || resp.body.isEmpty()) {
+                                    throw IllegalStateException("HTTP ${resp.status}")
                                 }
-                                val code = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                                val parsed = ExtensionsEngine.parseUserScript(code, urlStr)
+                                val parsed = ExtensionsEngine.parseUserScript(resp.body, resp.finalUrl)
                                 activity?.runOnUiThread {
                                     isFetchingUrl = false
                                     showInstallUrlDialog = false
@@ -438,8 +446,6 @@ fun ExtensionsScreen(
                                     isFetchingUrl = false
                                     Toast.makeText(context, Lang.t("ফাইলটি পড়া যায়নি"), Toast.LENGTH_SHORT).show()
                                 }
-                            } finally {
-                                conn?.disconnect()
                             }
                         }.start()
                     }

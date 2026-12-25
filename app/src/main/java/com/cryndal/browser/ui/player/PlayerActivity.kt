@@ -256,6 +256,7 @@ class PlayerActivity : ComponentActivity() {
     private var origin: String = ""
     private var pageUrl: String = ""
     private var agent: String = ""
+    private var isIncognito: Boolean = false
 
     private var exoPlayer: ExoPlayer? = null
     private var videoSurfaceView: SurfaceView? = null
@@ -340,6 +341,7 @@ class PlayerActivity : ComponentActivity() {
         origin = intent.getStringExtra("origin").orEmpty().trim().ifEmpty { deriveOrigin(referer) }
         pageUrl = intent.getStringExtra("pageUrl").orEmpty().ifEmpty { referer }
         agent = intent.getStringExtra("agent").orEmpty().ifBlank { DEFAULT_UA }
+        isIncognito = intent.getBooleanExtra("isIncognito", false)
         externalQualities = parseExternalQualities(intent.getStringExtra("qualitiesJson"))
         if (url.isEmpty()) {
             finish()
@@ -478,7 +480,7 @@ class PlayerActivity : ComponentActivity() {
     private fun buildHeaders(includeOrigin: Boolean): HashMap<String, String> {
         val headers = HashMap<String, String>()
         val mergedCookie = cookie.ifBlank {
-            if (url.startsWith("http")) {
+            if (!isIncognito && url.startsWith("http")) {
                 try { CookieManager.getInstance().getCookie(url).orEmpty() } catch (_: Exception) { "" }
             } else ""
         }
@@ -516,7 +518,7 @@ class PlayerActivity : ComponentActivity() {
         val headers = buildHeaders(includeOrigin = !stripOriginHeader)
         val httpFactory = DefaultHttpDataSource.Factory().apply {
             setUserAgent(agent.ifBlank { DEFAULT_UA })
-            setAllowCrossProtocolRedirects(true)
+            setAllowCrossProtocolRedirects(false)
             setKeepPostFor302Redirects(true)
             setConnectTimeoutMs(15_000)
             setReadTimeoutMs(15_000)

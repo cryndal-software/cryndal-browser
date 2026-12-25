@@ -225,7 +225,8 @@
     v.__bbLastOpen = now;
     var ok = false;
     try {
-      ok = !!window.BBPlayer.open(payload, document.title || '');
+      var tok = (typeof __bbTok === 'string') ? __bbTok : '';
+      ok = !!window.BBPlayer.open(tok, payload, document.title || '');
     } catch (e) {
       ok = false;
     }

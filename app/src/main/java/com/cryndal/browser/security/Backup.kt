@@ -15,9 +15,12 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.webkit.CookieManager
+import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.extensions.ExtensionsEngine
+import com.cryndal.browser.watch.WatchScheduler
+import com.cryndal.browser.watch.WatchStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -48,9 +51,9 @@ data class BackupOptions(
 
 object Backup {
     private const val MAX_AVATAR = 2L * 1024L * 1024L
-    private const val MAX_WEBVIEW_BACKUP_BYTES = 12L * 1024L * 1024L
-    private const val MAX_SAVED_PAGES_BYTES = 12L * 1024L * 1024L
-    private const val MAX_SINGLE_FILE_BYTES = 6L * 1024L * 1024L
+    private const val MAX_WEBVIEW_BACKUP_BYTES = 32L * 1024L * 1024L
+    private const val MAX_SAVED_PAGES_BYTES = 24L * 1024L * 1024L
+    private const val MAX_SINGLE_FILE_BYTES = 12L * 1024L * 1024L
     private const val PREF_PENDING_WEBVIEW_RESTORE = "pending_webview_restore"
 
     private val PROFILE_KEYS = setOf("profile.name", "profile_name")
@@ -118,12 +121,30 @@ object Backup {
             }
         }
 
+        if (options.tabsAndAi || options.settings) {
+            val aiKeys = AiKeyStore.exportKeysForBackup(context, p)
+            if (aiKeys.length() > 0) {
+                payload.put("ai_keys", aiKeys)
+            }
+        }
+
         if (options.siteLogins) {
             exportWebSessions(context, all, payload)
         }
 
         if (options.settings) {
             payload.put("extensions", ExtensionsEngine.exportBackupJson(context))
+            val myFilters = AdBlock.getMyFilters(context)
+            if (myFilters.isNotBlank()) {
+                payload.put("adblock_my_filters", myFilters)
+            }
+        }
+
+        if (options.bookmarksAndSites || options.settings) {
+            val watchArr = WatchStore.exportBackupJson(context)
+            if (watchArr.length() > 0) {
+                payload.put("watch_monitors", watchArr)
+            }
         }
 
         Creds.writeWrapped(out, "full", payload, passphrase)
@@ -223,10 +244,25 @@ object Backup {
             }
         }
 
+        o.optJSONObject("ai_keys")?.let { aiKeys ->
+            AiKeyStore.restoreKeysFromBackup(context, aiKeys, prefs)
+        }
+
         val restoredCookies = restoreWebSessions(context, o)
 
         o.optJSONObject("extensions")?.let { extJson ->
             ExtensionsEngine.restoreBackupJson(context, extJson)
+        }
+
+        if (o.has("adblock_my_filters")) {
+            AdBlock.saveMyFilters(context, o.optString("adblock_my_filters", ""))
+        } else {
+            AdBlock.reload(context)
+        }
+
+        o.optJSONArray("watch_monitors")?.let { watchArr ->
+            WatchStore.restoreBackupJson(context, watchArr)
+            WatchScheduler.sync(context)
         }
 
         return intArrayOf(
@@ -249,19 +285,28 @@ object Backup {
 
             val targetDir = File(webViewDefaultDir(context).absolutePath).apply { mkdirs() }
             // Clear stale WAL/journal/lock files so Chromium opens the restored Cookies/leveldb cleanly
-            listOf(
-                "Cookies",
-                "Cookies-wal",
-                "Cookies-shm",
-                "Cookies-journal"
-            ).forEach { name ->
-                File(targetDir, name).delete()
+            if (File(stagingDir, "Cookies").exists()) {
+                listOf("Cookies", "Cookies-wal", "Cookies-shm", "Cookies-journal").forEach { name ->
+                    File(targetDir, name).delete()
+                }
             }
-            val stagedLevelDb = File(stagingDir, "Local Storage/leveldb")
-            if (stagedLevelDb.exists() && stagedLevelDb.isDirectory) {
-                val targetLevelDb = File(targetDir, "Local Storage/leveldb")
-                deleteRecursive(targetLevelDb)
-                targetLevelDb.mkdirs()
+            if (File(stagingDir, "Network/Cookies").exists()) {
+                listOf(
+                    "Network/Cookies",
+                    "Network/Cookies-wal",
+                    "Network/Cookies-shm",
+                    "Network/Cookies-journal"
+                ).forEach { name ->
+                    File(targetDir, name).delete()
+                }
+            }
+            listOf("Local Storage/leveldb", "Session Storage", "IndexedDB").forEach { sub ->
+                val stagedSub = File(stagingDir, sub)
+                if (stagedSub.exists() && stagedSub.isDirectory) {
+                    val targetSub = File(targetDir, sub)
+                    deleteRecursive(targetSub)
+                    targetSub.mkdirs()
+                }
             }
 
             copyTree(stagingDir, targetDir)
@@ -336,18 +381,20 @@ object Backup {
             }
         }
 
-        // Snapshot WebView Cookies DB to discover every domain with stored cookies
+        // Snapshot WebView Cookies DB (modern Chromium uses Default/Network/Cookies; older uses Default/Cookies)
         val wvDefault = webViewDefaultDir(context)
         val cookieRows = JSONArray()
-        val cookiesDb = File(wvDefault, "Cookies")
-        if (cookiesDb.exists() && cookiesDb.length() > 0L) {
+        val cookieDbPrefixes = listOf("", "Network/")
+        for (prefix in cookieDbPrefixes) {
+            val cookiesDb = File(wvDefault, "${prefix}Cookies")
+            if (!cookiesDb.exists() || cookiesDb.length() <= 0L) continue
             val snapDir = File(context.cacheDir, "backup_cookies_snap").apply {
                 deleteRecursive(this)
                 mkdirs()
             }
             try {
                 listOf("Cookies", "Cookies-wal", "Cookies-shm", "Cookies-journal").forEach { name ->
-                    val src = File(wvDefault, name)
+                    val src = File(wvDefault, "$prefix$name")
                     if (src.exists() && src.isFile) {
                         copyFile(src, File(snapDir, name))
                     }
@@ -368,7 +415,7 @@ object Backup {
                             }
                         }
                         db.rawQuery(
-                            "SELECT host_key, name, value, path, expires_utc, is_secure, is_httponly FROM cookies WHERE value != '' LIMIT 3000",
+                            "SELECT host_key, name, value, path, expires_utc, is_secure, is_httponly FROM cookies WHERE value != '' LIMIT 5000",
                             null
                         ).use { c ->
                             while (c.moveToNext()) {
@@ -403,7 +450,7 @@ object Backup {
         try {
             val cm = CookieManager.getInstance()
             for (host in hosts) {
-                if (webCookies.length() >= 1500) break
+                if (webCookies.length() >= 2500) break
                 val httpsUrl = "https://$host/"
                 val httpsCookie = cm.getCookie(httpsUrl).orEmpty()
                 if (httpsCookie.isNotEmpty()) {
@@ -413,6 +460,15 @@ object Backup {
                     val httpCookie = cm.getCookie(httpUrl).orEmpty()
                     if (httpCookie.isNotEmpty()) {
                         webCookies.put(httpUrl, httpCookie)
+                    }
+                }
+                if (!host.startsWith("www.") && webCookies.length() < 2500) {
+                    val wwwUrl = "https://www.$host/"
+                    if (!webCookies.has(wwwUrl)) {
+                        val wwwCookie = cm.getCookie(wwwUrl).orEmpty()
+                        if (wwwCookie.isNotEmpty() && wwwCookie != httpsCookie) {
+                            webCookies.put(wwwUrl, wwwCookie)
+                        }
                     }
                 }
             }
@@ -425,23 +481,27 @@ object Backup {
             payload.put("cookie_rows", cookieRows)
         }
 
-        // Capture raw WebView storage files (Cookies DB + Local Storage leveldb for SPA auth tokens)
+        // Capture raw WebView storage files (Cookies DBs + Local Storage + Session Storage + IndexedDB)
         if (wvDefault.exists() && wvDefault.isDirectory) {
             val webviewFiles = JSONObject()
             var total = 0L
             val candidates = mutableListOf<Pair<String, File>>()
-            listOf("Cookies", "Cookies-wal", "Cookies-shm", "Cookies-journal").forEach { name ->
-                val f = File(wvDefault, name)
-                if (f.exists() && f.isFile) candidates.add(name to f)
+            listOf(
+                "Network/Cookies",
+                "Network/Cookies-wal",
+                "Network/Cookies-shm",
+                "Network/Cookies-journal",
+                "Cookies",
+                "Cookies-wal",
+                "Cookies-shm",
+                "Cookies-journal"
+            ).forEach { rel ->
+                val f = File(wvDefault, rel)
+                if (f.exists() && f.isFile) candidates.add(rel to f)
             }
-            val levelDbDir = File(wvDefault, "Local Storage/leveldb")
-            if (levelDbDir.exists() && levelDbDir.isDirectory) {
-                levelDbDir.listFiles()?.sortedBy { it.name }?.forEach { f ->
-                    if (f.isFile && f.name != "LOCK" && f.name != "LOG.old") {
-                        candidates.add("Local Storage/leveldb/${f.name}" to f)
-                    }
-                }
-            }
+            collectSubtree(File(wvDefault, "Local Storage/leveldb"), "Local Storage/leveldb", candidates)
+            collectSubtree(File(wvDefault, "Session Storage"), "Session Storage", candidates)
+            collectSubtree(File(wvDefault, "IndexedDB"), "IndexedDB", candidates)
             for ((relPath, f) in candidates) {
                 if (f.length() <= 0L || f.length() > MAX_SINGLE_FILE_BYTES) continue
                 if (total + f.length() > MAX_WEBVIEW_BACKUP_BYTES) continue
@@ -465,17 +525,19 @@ object Backup {
             val stagingRoot = File(context.filesDir, "pending_webview_restore")
             deleteRecursive(stagingRoot)
             val stagingDefault = File(stagingRoot, "Default").apply { mkdirs() }
+            val stagingPrefix = stagingDefault.canonicalPath + File.separator
             var stagedCount = 0
             val keys = webviewFiles.keys()
             while (keys.hasNext()) {
                 val rel = keys.next()
-                if (rel.contains("..")) continue
+                if (!isSafeRelativeRestorePath(rel)) continue
                 val b64 = webviewFiles.optString(rel, "")
                 if (b64.isEmpty()) continue
                 try {
                     val bytes = Base64.decode(b64, Base64.NO_WRAP)
                     if (bytes.isNotEmpty() && bytes.size <= MAX_SINGLE_FILE_BYTES) {
                         val dest = File(stagingDefault, rel)
+                        if (!dest.canonicalPath.startsWith(stagingPrefix)) continue
                         dest.parentFile?.mkdirs()
                         FileOutputStream(dest).use { it.write(bytes) }
                         stagedCount++
@@ -500,15 +562,20 @@ object Backup {
                         val urlKeys = webCookies.keys()
                         while (urlKeys.hasNext()) {
                             val url = urlKeys.next()
+                            if (!WebSecurity.isSafeHttpUrl(url)) continue
                             val rawHeader = webCookies.optString(url, "")
                             if (rawHeader.isEmpty()) continue
                             val isHttps = url.startsWith("https://", ignoreCase = true)
                             val parts = rawHeader.split(";")
                             var setAny = false
                             for (part in parts) {
-                                val trimmed = part.trim()
+                                val trimmed = sanitizeCookieValue(part.trim())
                                 val eq = trimmed.indexOf('=')
                                 if (eq <= 0) continue
+                                val cookieName = trimmed.substring(0, eq).trim()
+                                if (!isHttps && (cookieName.startsWith("__Host-") || cookieName.startsWith("__Secure-"))) {
+                                    continue
+                                }
                                 val cookieSpec = buildString {
                                     append(trimmed)
                                     append("; Path=/; Max-Age=2592000")
@@ -523,13 +590,15 @@ object Backup {
                     if (cookieRows != null) {
                         for (i in 0 until cookieRows.length()) {
                             val row = cookieRows.optJSONObject(i) ?: continue
-                            val hk = row.optString("hk", "").trim()
-                            val name = row.optString("n", "")
-                            val value = row.optString("v", "")
-                            if (hk.isEmpty() || name.isEmpty()) continue
+                            val hk = sanitizeCookieToken(row.optString("hk", "").trim())
+                            val name = sanitizeCookieToken(row.optString("n", ""))
+                            val value = sanitizeCookieValue(row.optString("v", ""))
+                            if (hk.isEmpty() || name.isEmpty() || hk.contains('/') || hk.contains(' ')) continue
                             val cleanHost = hk.trimStart('.')
+                            if (cleanHost.isEmpty()) continue
                             val sec = row.optBoolean("sec", true)
-                            val path = row.optString("p", "/").ifEmpty { "/" }
+                            val rawPath = sanitizeCookieToken(row.optString("p", "/").ifEmpty { "/" })
+                            val path = if (rawPath.startsWith("/")) rawPath else "/$rawPath"
                             val ho = row.optBoolean("ho", false)
                             val scheme = if (sec) "https" else "http"
                             val url = "$scheme://$cleanHost$path"
@@ -561,6 +630,23 @@ object Backup {
             }
         }
         return maxOf(appliedDomains, webCookies?.length() ?: 0)
+    }
+
+    internal fun isSafeRelativeRestorePath(rel: String?): Boolean {
+        if (rel.isNullOrBlank()) return false
+        if (rel.startsWith("/") || rel.startsWith("\\") || rel.contains('\\') || rel.contains('\u0000')) {
+            return false
+        }
+        val segments = rel.split('/')
+        return segments.none { it.isEmpty() || it == "." || it == ".." }
+    }
+
+    private fun sanitizeCookieToken(raw: String): String {
+        return raw.filter { it != ';' && it != '\r' && it != '\n' && it != '\u0000' }
+    }
+
+    private fun sanitizeCookieValue(raw: String): String {
+        return raw.filter { it != ';' && it != '\r' && it != '\n' && it != '\u0000' }
     }
 
     private fun flushCookiesSync() {
@@ -648,6 +734,19 @@ object Backup {
                 copyTree(child, target)
             } else if (child.isFile) {
                 copyFile(child, target)
+            }
+        }
+    }
+
+    private fun collectSubtree(dir: File, relPrefix: String, out: MutableList<Pair<String, File>>) {
+        if (!dir.exists() || !dir.isDirectory) return
+        val children = dir.listFiles()?.sortedBy { it.name } ?: return
+        for (child in children) {
+            val childRel = "$relPrefix/${child.name}"
+            if (child.isDirectory) {
+                collectSubtree(child, childRel, out)
+            } else if (child.isFile && child.name != "LOCK" && child.name != "LOG.old") {
+                out.add(childRel to child)
             }
         }
     }

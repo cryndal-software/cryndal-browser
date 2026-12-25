@@ -619,6 +619,7 @@ fun MainMenuSheet(
     canReopenClosedTab: Boolean,
     activeDownloadCount: Int,
     activeExtensionsCount: Int = 0,
+    watchUnreadCount: Int = 0,
     isDefaultBrowser: Boolean,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -829,6 +830,7 @@ fun MainMenuSheet(
                             isAiReady = isAiReady,
                             activeDownloadCount = activeDownloadCount,
                             activeExtensionsCount = activeExtensionsCount,
+                            watchUnreadCount = watchUnreadCount,
                             isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
@@ -851,6 +853,7 @@ fun MainMenuSheet(
                             isAiReady = isAiReady,
                             activeDownloadCount = activeDownloadCount,
                             activeExtensionsCount = activeExtensionsCount,
+                            watchUnreadCount = watchUnreadCount,
                             isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
@@ -1162,6 +1165,13 @@ private fun ToolsHubContent(
             enabled = isRealPage
         ),
         ToolEntry(
+            BrowserToolId.WATCH_THIS_PAGE,
+            R.drawable.ic_watch,
+            "Watch this page",
+            "Select a page section or monitor whole page for changes",
+            enabled = isRealPage
+        ),
+        ToolEntry(
             BrowserToolId.CLEAR_SITE_COOKIES,
             R.drawable.ic_cookie,
             Lang.t("এই সাইটের কুকি মুছুন"),
@@ -1296,6 +1306,7 @@ private fun MenuGridRow(
     isAiReady: Boolean,
     activeDownloadCount: Int,
     activeExtensionsCount: Int,
+    watchUnreadCount: Int = 0,
     isDefaultBrowser: Boolean,
     modifier: Modifier = Modifier,
     onTileClick: (MenuActionId) -> Unit
@@ -1324,6 +1335,7 @@ private fun MenuGridRow(
                     isAiReady = isAiReady,
                     activeDownloadCount = activeDownloadCount,
                     activeExtensionsCount = activeExtensionsCount,
+                    watchUnreadCount = watchUnreadCount,
                     isDefaultBrowser = isDefaultBrowser
                 )
                 MenuGridTile(
@@ -1366,6 +1378,7 @@ private fun menuVisualFor(
     isAiReady: Boolean,
     activeDownloadCount: Int,
     activeExtensionsCount: Int,
+    watchUnreadCount: Int = 0,
     isDefaultBrowser: Boolean
 ): MenuTileVisual = when (id) {
     MenuActionId.NIGHT_MODE -> MenuTileVisual(R.drawable.ic_dark_mode, Lang.t("Night mode"), isDarkTheme, true)
@@ -1419,6 +1432,13 @@ private fun menuVisualFor(
     MenuActionId.ORIENTATION -> MenuTileVisual(R.drawable.ic_screen_rotation, Lang.t("Orientation"), false, true)
     MenuActionId.AD_BLOCKING -> MenuTileVisual(R.drawable.ic_block, Lang.t("Ad blocking"), adBlockEnabled, true)
     MenuActionId.MARK_AS_AD -> MenuTileVisual(R.drawable.ic_ad_mark, Lang.t("Mark as ad"), markAdActive, isRealPage)
+    MenuActionId.CRYNDAL_WATCH -> MenuTileVisual(
+        R.drawable.ic_watch,
+        "Cryndal Watch",
+        watchUnreadCount > 0,
+        true,
+        if (watchUnreadCount > 0) watchUnreadCount.toString() else null
+    )
     MenuActionId.TEXT_SIZE -> MenuTileVisual(R.drawable.ic_text_size, Lang.t("লেখার আকার"), false, true)
     MenuActionId.CLEAR_DATA -> MenuTileVisual(R.drawable.ic_delete, Lang.t("Clear data"), false, true)
     MenuActionId.DEFAULT_BROWSER -> MenuTileVisual(R.drawable.ic_public, Lang.t("ডিফল্ট ব্রাউজার"), isDefaultBrowser, true)

@@ -44,7 +44,8 @@
       if (shouldBlock) {
         try {
           if (window.BBShield && typeof window.BBShield.onPopupBlocked === 'function') {
-            window.BBShield.onPopupBlocked(u, reason);
+            var tok = (typeof __bbTok === 'string') ? __bbTok : '';
+            window.BBShield.onPopupBlocked(tok, u, reason);
           }
         } catch (e) {}
         return null;

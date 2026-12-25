@@ -66,7 +66,8 @@ data class SuggestItem(
 data class AutofillPrompt(
     val host: String,
     val user: String,
-    val pass: String
+    val pass: String,
+    val origin: String = ""
 )
 
 data class LinkSheetData(
@@ -81,7 +82,26 @@ data class DownloadPickerData(
     val cd: String?,
     val mime: String?,
     val length: Long,
-    val apps: List<DownloadApps.App>
+    val apps: List<DownloadApps.App>,
+    val customFileName: String? = null
+)
+
+data class PendingDownloadPrompt(
+    val url: String,
+    val ua: String?,
+    val cd: String?,
+    val mime: String?,
+    val length: Long,
+    val suggestedFileName: String,
+    val host: String,
+    val isIncognito: Boolean,
+    val dataUrlPayload: String? = null
+)
+
+data class DownloadStartAnimBanner(
+    val id: String,
+    val fileName: String,
+    val sizeText: String
 )
 
 data class TubePickerData(
@@ -106,8 +126,7 @@ sealed class TubeInstallPhase {
 }
 
 data class PendingSslWarning(
-    val url: String,
-    val handler: SslErrorHandler
+    val url: String
 )
 
 enum class JsDialogKind {
@@ -129,7 +148,9 @@ data class JsDialogPrompt(
 data class SitePermissionPrompt(
     val origin: String,
     val resources: List<String>,
-    val request: PermissionRequest
+    val request: PermissionRequest,
+    val tabId: String = "",
+    val expectedOrigin: String? = null
 )
 
 data class WebNotificationPermissionPrompt(
@@ -247,17 +268,18 @@ enum class HideBarsMode(val id: String) {
 enum class MenuActionId(val defaultTitle: String) {
     // Page 1
     AI_ASSISTANT("AI"),
+    CRYNDAL_WATCH("Cryndal Watch"),
     NIGHT_MODE("Night mode"),
     BOOKMARKS("Bookmarks"),
     HISTORY("History"),
     DOWNLOADS("Downloads"),
     INCOGNITO("Incognito mode"),
-    SHARE("Share"),
     DESKTOP_SITE("Desktop site"),
     EXTENSIONS("Extensions"),
     SETTINGS("Settings"),
 
     // Page 2
+    SHARE("Share"),
     ADD_BOOKMARK("Add bookmark"),
     FIND_IN_PAGE("Find in page"),
     SAVE_PAGE("Save"),
@@ -268,9 +290,9 @@ enum class MenuActionId(val defaultTitle: String) {
     SHOW_IMAGES("Show images"),
     RESOURCE_SNIFFER("Resource sniffer"),
     USER_AGENT("User-agent"),
-    NETWORK_LOG("Network log"),
 
     // Page 3
+    NETWORK_LOG("Network log"),
     SCAN_QR("Scan QR code"),
     ADD_TO_HOME("Add to home screen"),
     READ_ALOUD("Read aloud"),
@@ -290,7 +312,7 @@ data class MenuConfigItem(
 
 data class TabHolder(
     val id: String,
-    var url: String,
+    @Volatile var url: String,
     var title: String = "",
     val isIncognito: Boolean = false,
     var isLoading: Boolean = false,
@@ -298,6 +320,7 @@ data class TabHolder(
     @Volatile var blockedAds: Int = 0,
     var lastGood: String? = null,
     var lastErrorUrl: String? = null,
+    var lastErrorAllowHttpFallback: Boolean = false,
     var skipInitialLoad: Boolean = false,
     var openerTabId: String? = null,
     var openedWithoutGesture: Boolean = false,
@@ -309,7 +332,17 @@ data class TabHolder(
     var lastRedirectHopAtMs: Long = 0L,
     var redirectHopCount: Int = 0,
     var redirectBaseDomain: String = "",
-    var lastApprovedRedirectDomain: String = ""
+    var lastApprovedRedirectDomain: String = "",
+    @Volatile var autofillToken: String? = null,
+    @Volatile var autofillOrigin: String? = null,
+    @Volatile var lastAutoOrigin: String = "",
+    @Volatile var sslErrorOrigin: String? = null,
+    @Volatile var translateToken: String? = null,
+    @Volatile var playerToken: String? = null,
+    @Volatile var notifyToken: String? = null,
+    @Volatile var shieldToken: String? = null,
+    @Volatile var adMarkToken: String? = null,
+    @Volatile var watchPickToken: String? = null
 )
 
 enum class BrowserToolId {
@@ -328,7 +361,8 @@ enum class BrowserToolId {
     AUTO_SCROLL,
     EYE_CARE_FILTER,
     PAGE_SCREENSHOT,
-    EXTRACT_LINKS
+    EXTRACT_LINKS,
+    WATCH_THIS_PAGE
 }
 
 data class AutoScrollState(

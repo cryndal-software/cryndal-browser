@@ -30,4 +30,9 @@
     <string name="cd_audio_track">Audio track</string>
     <string name="cd_speed">Playback speed</string>
     <string name="cd_decoder">Decoder mode</string>
+    <string name="cd_watch">Cryndal Watch</string>
+    <string name="cd_edit_watch">Edit monitor</string>
+    <string name="cd_delete_watch">Delete monitor</string>
+    <string name="cd_check_watch">Check monitor now</string>
+    <string name="cd_view_diff">View before and after differences</string>
 </resources>

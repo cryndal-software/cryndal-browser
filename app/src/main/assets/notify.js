@@ -18,6 +18,16 @@
 
   var bridge = window.BBNotify;
   if (!bridge) return;
+  if (window !== window.top) {
+    try {
+      if (window.top && window.top.Notification) {
+        window.Notification = window.top.Notification;
+      }
+    } catch (e) {}
+    return;
+  }
+  var __tok = (typeof __bbTok === 'string') ? __bbTok : '';
+  if (!__tok) return;
 
   var seq = 0;
   var pendingReqs = Object.create(null);
@@ -25,7 +35,7 @@
 
   function currentPermission() {
     try {
-      var p = bridge.permission();
+      var p = bridge.permission(__tok);
       if (p === 'granted' || p === 'denied' || p === 'default') return p;
     } catch (e) {}
     return 'default';
@@ -109,7 +119,7 @@
       if (closed) return;
       closed = true;
       delete activeNotifs[id];
-      try { bridge.close(id); } catch (e) {}
+      try { bridge.close(__tok, id); } catch (e) {}
       setTimeout(function () { emitEvent(self, 'close'); }, 0);
     };
 
@@ -120,7 +130,7 @@
 
     activeNotifs[id] = self;
     try {
-      var ok = bridge.show(id, self.title, self.body, self.tag, self.icon);
+      var ok = bridge.show(__tok, id, self.title, self.body, self.tag, self.icon);
       setTimeout(function () {
         emitEvent(self, ok ? 'show' : 'error');
       }, 0);
@@ -160,7 +170,7 @@
       var reqId = 'r_' + (++seq);
       pendingReqs[reqId] = { resolve: resolve, cb: deprecatedCallback };
       try {
-        bridge.requestPermission(reqId);
+        bridge.requestPermission(__tok, reqId);
       } catch (e) {
         delete pendingReqs[reqId];
         if (typeof deprecatedCallback === 'function') {

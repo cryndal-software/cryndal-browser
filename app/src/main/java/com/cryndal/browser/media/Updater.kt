@@ -12,6 +12,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import com.cryndal.browser.BuildConfig
+import com.cryndal.browser.security.SystemTls
 import com.cryndal.browser.core.PrefsStore
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -169,7 +170,9 @@ object Updater {
         return try {
             var url = RELEASES
             for (i in 0 until 6) {
+                if (!TubeInstaller.isAllowedGitHubHttpsUrl(url)) return null
                 cn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    SystemTls.applySystemOnlyTrust(this)
                     connectTimeout = 10000
                     readTimeout = 10000
                     instanceFollowRedirects = false
@@ -181,7 +184,9 @@ object Updater {
                     cn.disconnect()
                     cn = null
                     if (loc == null) return null
-                    url = URL(URL(url), loc).toString()
+                    val nextUrl = URL(URL(url), loc).toString()
+                    if (!TubeInstaller.isAllowedGitHubHttpsUrl(nextUrl)) return null
+                    url = nextUrl
                     continue
                 }
                 return if (code == 200) firstTag(url) else null
@@ -211,7 +216,7 @@ object Updater {
             var href = m.group(1) ?: continue
             if (href.lowercase(Locale.US).contains("tube")) continue
             if (href.startsWith("/")) href = "https://github.com$href"
-            return href
+            if (TubeInstaller.isAllowedGitHubHttpsUrl(href)) return href
         }
         return null
     }
@@ -221,7 +226,9 @@ object Updater {
         return try {
             var u = url
             for (i in 0 until 6) {
+                if (!TubeInstaller.isAllowedGitHubHttpsUrl(u)) return null
                 cn = (URL(u).openConnection() as HttpURLConnection).apply {
+                    SystemTls.applySystemOnlyTrust(this)
                     connectTimeout = 10000
                     readTimeout = 15000
                     instanceFollowRedirects = false
@@ -236,15 +243,22 @@ object Updater {
                     cn.disconnect()
                     cn = null
                     if (loc == null) return null
-                    u = URL(URL(u), loc).toString()
+                    val nextUrl = URL(URL(u), loc).toString()
+                    if (!TubeInstaller.isAllowedGitHubHttpsUrl(nextUrl)) return null
+                    u = nextUrl
                     continue
                 }
                 if (code != 200) return null
                 cn.inputStream.use { input ->
                     val bos = ByteArrayOutputStream()
                     val buf = ByteArray(8192)
+                    var total = 0
                     var n: Int
-                    while (input.read(buf).also { n = it } > 0) bos.write(buf, 0, n)
+                    while (input.read(buf).also { n = it } > 0) {
+                        total += n
+                        if (total > 5 * 1024 * 1024) return null
+                        bos.write(buf, 0, n)
+                    }
                     return bos.toString("UTF-8")
                 }
             }

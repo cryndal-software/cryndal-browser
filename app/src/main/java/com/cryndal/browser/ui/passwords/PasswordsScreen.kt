@@ -82,6 +82,8 @@ import com.cryndal.browser.core.Favicon
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.security.Creds
 import com.cryndal.browser.security.Lock
+import com.cryndal.browser.security.VaultEncryptionException
+import com.cryndal.browser.security.VaultStatus
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,9 +109,11 @@ fun PasswordsScreen(
     var vaultUri by remember { mutableStateOf<android.net.Uri?>(null) }
     var vaultPass by remember { mutableStateOf("") }
     var pendingSecretAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var vaultStatus by remember { mutableStateOf(VaultStatus.OK) }
 
     fun reload() {
         entries = Creds.list(context)
+        vaultStatus = Creds.vaultStatus(context)
     }
 
     val legacyLockLauncher = rememberLauncherForActivityResult(
@@ -192,6 +196,11 @@ fun PasswordsScreen(
                 activity?.runOnUiThread {
                     reload()
                     Toast.makeText(context, "${Lang.t("পাসওয়ার্ড আনা হয়েছে")} ($n)", Toast.LENGTH_SHORT).show()
+                }
+            } catch (_: VaultEncryptionException) {
+                activity?.runOnUiThread {
+                    reload()
+                    Toast.makeText(context, Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"), Toast.LENGTH_LONG).show()
                 }
             } catch (_: Exception) {
                 activity?.runOnUiThread {
@@ -355,6 +364,28 @@ fun PasswordsScreen(
                         modifier = Modifier.padding(vertical = 4.dp)
                     )
 
+                    if (vaultStatus == VaultStatus.DECRYPTION_FAILED || vaultStatus == VaultStatus.ENCRYPTION_UNAVAILABLE) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                                .testTag("passwords_vault_warning")
+                        ) {
+                            Text(
+                                text = if (vaultStatus == VaultStatus.DECRYPTION_FAILED) {
+                                    Lang.t("ভল্ট ডিক্রিপ্ট করা যায়নি। বিদ্যমান পাসওয়ার্ড মুছে ফেলা হয়নি।")
+                                } else {
+                                    Lang.t("এনক্রিপ্টেড ভল্ট এই ডিভাইসে চালু নেই। নতুন পাসওয়ার্ড সেভ করা যাবে না।")
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
                         value = search,
                         onValueChange = { search = it },
@@ -450,9 +481,14 @@ fun PasswordsScreen(
                 Spacer(Modifier.height(16.dp))
                 OutlinedButton(
                     onClick = {
-                        Creds.remove(context, entry.id)
-                        selectedEntry = null
-                        reload()
+                        val removed = Creds.remove(context, entry.id)
+                        if (removed) {
+                            selectedEntry = null
+                            reload()
+                        } else {
+                            reload()
+                            Toast.makeText(context, Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"), Toast.LENGTH_LONG).show()
+                        }
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -512,10 +548,15 @@ fun PasswordsScreen(
                             Toast.makeText(context, Lang.t("সব ঘর পূরণ করুন"), Toast.LENGTH_SHORT).show()
                             return@TextButton
                         }
-                        Creds.save(context, host.trim(), user.trim(), pass)
-                        showAddDialog = false
-                        reload()
-                        Toast.makeText(context, Lang.t("পাসওয়ার্ড সেভ হয়েছে"), Toast.LENGTH_SHORT).show()
+                        val saved = Creds.save(context, host.trim(), user.trim(), pass)
+                        if (saved) {
+                            showAddDialog = false
+                            reload()
+                            Toast.makeText(context, Lang.t("পাসওয়ার্ড সেভ হয়েছে"), Toast.LENGTH_SHORT).show()
+                        } else {
+                            reload()
+                            Toast.makeText(context, Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"), Toast.LENGTH_LONG).show()
+                        }
                     }
                 ) { Text(Lang.t("সেভ")) }
             },
@@ -589,6 +630,11 @@ fun PasswordsScreen(
                                         reload()
                                         Toast.makeText(context, "${Lang.t("পাসওয়ার্ড ফিরে এসেছে")} ($n)", Toast.LENGTH_SHORT).show()
                                     }
+                                }
+                            } catch (_: VaultEncryptionException) {
+                                activity?.runOnUiThread {
+                                    reload()
+                                    Toast.makeText(context, Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"), Toast.LENGTH_LONG).show()
                                 }
                             } catch (_: Exception) {
                                 activity?.runOnUiThread {

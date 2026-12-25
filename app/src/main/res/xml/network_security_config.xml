@@ -11,8 +11,51 @@
   Cryndal Software.
 -->
 
-<!-- প্লেইন http খোলার অনুমতি, আর ফোনে ইনস্টল করা সার্টিফিকেট (AdGuard ইত্যাদি) মানা -->
+<!--
+  Browser web browsing keeps cleartext HTTP and user-installed CAs (e.g. AdGuard / local routers)
+  in base-config, while all app-owned update, translation, and built-in AI API domains strictly
+  require HTTPS and system-only CAs.
+-->
 <network-security-config>
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">github.com</domain>
+        <domain includeSubdomains="true">githubusercontent.com</domain>
+        <domain includeSubdomains="true">googleapis.com</domain>
+        <domain includeSubdomains="true">api.openai.com</domain>
+        <domain includeSubdomains="true">openrouter.ai</domain>
+        <domain includeSubdomains="true">api.anthropic.com</domain>
+        <domain includeSubdomains="true">api.cohere.com</domain>
+        <domain includeSubdomains="true">api.deepseek.com</domain>
+        <domain includeSubdomains="true">api.groq.com</domain>
+        <domain includeSubdomains="true">api.mistral.ai</domain>
+        <domain includeSubdomains="true">api.x.ai</domain>
+        <domain includeSubdomains="true">api.perplexity.ai</domain>
+        <domain includeSubdomains="true">api.together.xyz</domain>
+        <domain includeSubdomains="true">api.cerebras.ai</domain>
+        <domain includeSubdomains="true">api.fireworks.ai</domain>
+        <domain includeSubdomains="true">integrate.api.nvidia.com</domain>
+        <domain includeSubdomains="true">api.sambanova.ai</domain>
+        <domain includeSubdomains="true">api-inference.huggingface.co</domain>
+        <domain includeSubdomains="true">api.cloudflare.com</domain>
+        <domain includeSubdomains="true">api.deepinfra.com</domain>
+        <domain includeSubdomains="true">api.studio.nebius.com</domain>
+        <domain includeSubdomains="true">api.novita.ai</domain>
+        <domain includeSubdomains="true">api.hyperbolic.xyz</domain>
+        <domain includeSubdomains="true">inference.baseten.co</domain>
+        <domain includeSubdomains="true">api.lambda.ai</domain>
+        <domain includeSubdomains="true">api.featherless.ai</domain>
+        <domain includeSubdomains="true">llm.chutes.ai</domain>
+        <domain includeSubdomains="true">api.friendli.ai</domain>
+        <domain includeSubdomains="true">api.ai21.com</domain>
+        <domain includeSubdomains="true">api.venice.ai</domain>
+        <domain includeSubdomains="true">router.requesty.ai</domain>
+        <domain includeSubdomains="true">ai-gateway.vercel.sh</domain>
+        <domain includeSubdomains="true">api.poe.com</domain>
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </domain-config>
+
     <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />

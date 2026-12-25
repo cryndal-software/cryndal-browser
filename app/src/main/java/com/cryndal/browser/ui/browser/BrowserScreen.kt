@@ -36,6 +36,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -71,15 +73,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -146,6 +153,10 @@ import com.cryndal.browser.media.Updater
 import com.cryndal.browser.ui.extensions.PendingUserScriptInstallDialog
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
 import com.cryndal.browser.ui.theme.toBareHex6
+import com.cryndal.browser.watch.WatchInterval
+import com.cryndal.browser.watch.WatchSectionCandidate
+import com.cryndal.browser.watch.WatchStore
+import com.cryndal.browser.watch.WatchUrlGuard
 import java.util.Locale
 
 @Composable
@@ -156,7 +167,8 @@ fun BrowserScreen(
     onOpenProfile: () -> Unit,
     onOpenPasswords: () -> Unit,
     onOpenExtensions: () -> Unit = {},
-    onOpenAdBlock: () -> Unit = {}
+    onOpenAdBlock: () -> Unit = {},
+    onOpenWatch: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -185,6 +197,8 @@ fun BrowserScreen(
     val tubePicker by viewModel.tubePicker.collectAsState()
     val tubeInstallPhase by viewModel.tubeInstallPhase.collectAsState()
     val downloadPicker by viewModel.downloadPicker.collectAsState()
+    val pendingDownloadPrompt by viewModel.pendingDownloadPrompt.collectAsState()
+    val downloadStartBanner by viewModel.downloadStartBanner.collectAsState()
     val translateSheet by viewModel.translateSheet.collectAsState()
     val langPickerSheet by viewModel.langPickerSheet.collectAsState()
     val siteEditor by viewModel.siteEditor.collectAsState()
@@ -259,6 +273,10 @@ fun BrowserScreen(
     val pageScreenshot by viewModel.pageScreenshot.collectAsState()
     val pendingScriptInstall by viewModel.pendingScriptInstall.collectAsState()
     val activeExtensionsCount by viewModel.activeExtensionsCount.collectAsState()
+    val watchPickActive by viewModel.watchPickActive.collectAsState()
+    val pendingWatchSection by viewModel.pendingWatchSection.collectAsState()
+    val watchMonitors by WatchStore.monitors.collectAsState()
+    val watchUnreadCount = remember(watchMonitors) { watchMonitors.count { it.hasUnreadChange } }
 
     val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
     val cs = MaterialTheme.colorScheme
@@ -307,6 +325,7 @@ fun BrowserScreen(
 
     LaunchedEffect(Unit) {
         viewModel.checkDefaultBrowserOnStartup()
+        viewModel.warmUpNotificationTabs(context)
     }
 
     LaunchedEffect(Unit) {
@@ -394,6 +413,7 @@ fun BrowserScreen(
     BackHandler {
         when {
             fullscreenView != null -> viewModel.exitFullscreenVideo()
+            watchPickActive -> viewModel.stopWatchSectionPicker()
             markAdActive -> viewModel.stopMarkAsAd()
             isFullscreenBrowser -> viewModel.exitFullscreenBrowser()
             findVisible -> viewModel.closeFind()
@@ -407,7 +427,11 @@ fun BrowserScreen(
                 val now = System.currentTimeMillis()
                 if (now - lastBackAt < 2000L) {
                     viewModel.saveSession(sync = true)
-                    activity?.finish()
+                    if (viewModel.hasGrantedNotificationTabs()) {
+                        activity?.moveTaskToBack(true)
+                    } else {
+                        activity?.finish()
+                    }
                 } else {
                     lastBackAt = now
                     Toast.makeText(context, Lang.t("বের হতে আবার Back চাপুন"), Toast.LENGTH_SHORT).show()
@@ -948,6 +972,27 @@ fun BrowserScreen(
                 }
             }
 
+            // Download Start Animation Banner
+            androidx.compose.animation.AnimatedVisibility(
+                visible = downloadStartBanner != null && doneBanner == null,
+                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(200)),
+                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(180)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                downloadStartBanner?.let { banner ->
+                    DownloadStartedAnimBanner(
+                        banner = banner,
+                        onOpenDownloads = {
+                            viewModel.dismissDownloadStartBanner()
+                            viewModel.setOverlay(BrowserOverlay.DOWNLOADS)
+                        },
+                        onDismiss = viewModel::dismissDownloadStartBanner
+                    )
+                }
+            }
+
             // Download Done Banner
             doneBanner?.let { banner ->
                 Surface(
@@ -1247,10 +1292,66 @@ fun BrowserScreen(
                 }
             }
 
+            // Cryndal Watch Section Picker Banner
+            if (watchPickActive && pendingWatchSection == null) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cs.primaryContainer,
+                    shadowElevation = 8.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 14.dp)
+                        .widthIn(max = 560.dp)
+                        .testTag("watch_picker_banner")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_watch),
+                            contentDescription = stringResource(R.string.cd_watch),
+                            tint = cs.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Select section to monitor",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = cs.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Tap any block on the page, or monitor full page",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onPrimaryContainer.copy(alpha = 0.85f),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(
+                            onClick = viewModel::pickFullPageForWatch,
+                            modifier = Modifier.testTag("watch_pick_full_page_button")
+                        ) {
+                            Text("Full page", color = cs.primary, fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(
+                            onClick = viewModel::stopWatchSectionPicker,
+                            modifier = Modifier.testTag("watch_pick_cancel_button")
+                        ) {
+                            Text(Lang.t("বাতিল"), color = cs.onPrimaryContainer)
+                        }
+                    }
+                }
+            }
+
             // Floating Undo Closed Tab Banner (Chrome-style)
             undoClosedBanner?.let { banner ->
                 if (!findVisible && !isFullscreenBrowser && overlay == BrowserOverlay.NONE &&
-                    !readAloud.isActive && !autoScroll.isActive && !markAdActive && doneBanner == null
+                    !readAloud.isActive && !autoScroll.isActive && !markAdActive && !watchPickActive && doneBanner == null
                 ) {
                     Surface(
                         shape = RoundedCornerShape(16.dp),
@@ -1309,7 +1410,7 @@ fun BrowserScreen(
             // Floating Blocked Popup / Redirect Banner with "Open anyway"
             blockedNavBanner?.let { banner ->
                 if (!findVisible && !isFullscreenBrowser && overlay == BrowserOverlay.NONE &&
-                    !readAloud.isActive && !autoScroll.isActive && !markAdActive &&
+                    !readAloud.isActive && !autoScroll.isActive && !markAdActive && !watchPickActive &&
                     doneBanner == null && undoClosedBanner == null
                 ) {
                     Surface(
@@ -1502,6 +1603,7 @@ fun BrowserScreen(
                 canReopenClosedTab = closedTabs.isNotEmpty(),
                 activeDownloadCount = activeDownloads.size,
                 activeExtensionsCount = activeExtensionsCount,
+                watchUnreadCount = watchUnreadCount,
                 isDefaultBrowser = isDefaultBrowser,
                 onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
                 onOpenProfile = onOpenProfile,
@@ -1543,6 +1645,7 @@ fun BrowserScreen(
                         MenuActionId.MARK_AS_AD -> {
                             if (markAdActive) viewModel.stopMarkAsAd() else viewModel.startMarkAsAd()
                         }
+                        MenuActionId.CRYNDAL_WATCH -> onOpenWatch(null)
                         MenuActionId.TEXT_SIZE -> viewModel.setTextSizeDialog(true)
                         MenuActionId.CLEAR_DATA -> viewModel.setClearDataDialog(true)
                         MenuActionId.DEFAULT_BROWSER -> launchDefaultBrowserSetup()
@@ -1749,8 +1852,7 @@ fun BrowserScreen(
     pendingSsl?.let { ssl ->
         SslWarningDialog(
             warning = ssl,
-            onContinue = { viewModel.resolveSslWarning(true) },
-            onBack = { viewModel.resolveSslWarning(false) }
+            onBack = { viewModel.resolveSslWarning() }
         )
     }
 
@@ -1774,7 +1876,8 @@ fun BrowserScreen(
                 viewModel.openPlayer(m.url, m.label)
             },
             onRescan = { viewModel.requestDownloadMedia() },
-            onDismiss = viewModel::dismissMediaPicker
+            onDismiss = viewModel::dismissMediaPicker,
+            isIncognito = activeTab?.isIncognito == true
         )
     }
 
@@ -1800,6 +1903,14 @@ fun BrowserScreen(
             onInstallApk = viewModel::relaunchCryndalTubeApkInstall,
             onShare = { viewModel.shareCurrentPage(context, data.pageUrl) },
             onDismiss = viewModel::dismissTubePicker
+        )
+    }
+
+    pendingDownloadPrompt?.let { prompt ->
+        DownloadConfirmDialog(
+            prompt = prompt,
+            onConfirm = { chosenName -> viewModel.confirmPendingDownload(chosenName) },
+            onDismiss = viewModel::dismissPendingDownloadPrompt
         )
     }
 
@@ -2004,6 +2115,37 @@ fun BrowserScreen(
         )
     }
 
+    pendingWatchSection?.let { candidate ->
+        WatchSectionConfirmDialog(
+            candidate = candidate,
+            isAiConfigured = isAiReady,
+            onRequestNotifPerm = {
+                if (Build.VERSION.SDK_INT >= 33 &&
+                    ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    ) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    webNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onConfirm = { title, url, selector, intervalMin, notify, unmetered, robots, ignoreNums, aiSummary ->
+                viewModel.confirmWatchSectionMonitor(
+                    title = title,
+                    url = url,
+                    cssSelector = selector,
+                    intervalMinutes = intervalMin,
+                    notifyOnChange = notify,
+                    requireUnmetered = unmetered,
+                    respectRobotsTxt = robots,
+                    ignoreNumbersNoise = ignoreNums,
+                    aiSummaryEnabled = aiSummary
+                )
+            },
+            onDismiss = viewModel::stopWatchSectionPicker
+        )
+    }
+
     if (defaultBrowserPromptVisible) {
         DefaultBrowserPromptDialog(
             onSetDefault = {
@@ -2018,6 +2160,235 @@ fun BrowserScreen(
             }
         )
     }
+}
+
+@Composable
+private fun WatchSectionConfirmDialog(
+    candidate: WatchSectionCandidate,
+    isAiConfigured: Boolean,
+    onRequestNotifPerm: () -> Unit,
+    onConfirm: (
+        title: String,
+        url: String,
+        selector: String,
+        intervalMinutes: Int,
+        notifyOnChange: Boolean,
+        requireUnmetered: Boolean,
+        respectRobotsTxt: Boolean,
+        ignoreNumbersNoise: Boolean,
+        aiSummaryEnabled: Boolean
+    ) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var title by remember(candidate) { mutableStateOf(candidate.title.ifBlank { candidate.url }) }
+    var selector by remember(candidate) { mutableStateOf(candidate.cssSelector) }
+    var selectedInterval by remember { mutableStateOf(WatchInterval.HOUR_1) }
+    var notifyOnChange by remember { mutableStateOf(true) }
+    var requireUnmetered by remember { mutableStateOf(false) }
+    var respectRobotsTxt by remember { mutableStateOf(true) }
+    var ignoreNumbersNoise by remember { mutableStateOf(false) }
+    var aiSummaryEnabled by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_watch),
+                    contentDescription = null,
+                    tint = cs.primary,
+                    modifier = Modifier.size(22.dp)
+                )
+                Text(
+                    text = "Monitor with Cryndal Watch",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Monitor label") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_confirm_title_input")
+                )
+
+                Text(
+                    text = candidate.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.primary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                OutlinedTextField(
+                    value = selector,
+                    onValueChange = { selector = it },
+                    label = { Text("CSS selector (blank = full page)") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_confirm_selector_input")
+                )
+
+                if (candidate.previewText.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = cs.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = candidate.previewText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Check interval",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    WatchInterval.entries.forEach { interval ->
+                        FilterChip(
+                            selected = selectedInterval == interval,
+                            onClick = { selectedInterval = interval },
+                            label = { Text(interval.shortLabel) },
+                            modifier = Modifier.testTag("watch_confirm_interval_${interval.minutes}")
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Notify on change", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = notifyOnChange,
+                        onCheckedChange = { enabled ->
+                            notifyOnChange = enabled
+                            if (enabled) onRequestNotifPerm()
+                        },
+                        modifier = Modifier.testTag("watch_confirm_notify_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text("AI change summary", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            text = if (isAiConfigured) {
+                                "Sends only changed diff text to your AI provider"
+                            } else {
+                                "Configure an AI provider in AI Assistant to enable"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = aiSummaryEnabled,
+                        enabled = isAiConfigured,
+                        onCheckedChange = { aiSummaryEnabled = it },
+                        modifier = Modifier.testTag("watch_confirm_ai_switch")
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Wi-Fi / unmetered only", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = requireUnmetered,
+                        onCheckedChange = { requireUnmetered = it }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Respect robots.txt", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = respectRobotsTxt,
+                        onCheckedChange = { respectRobotsTxt = it }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Ignore minor counter/number churn", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = ignoreNumbersNoise,
+                        onCheckedChange = { ignoreNumbersNoise = it }
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cleanUrl = WatchUrlGuard.sanitizeUrl(candidate.url) ?: return@Button
+                    if (notifyOnChange) onRequestNotifPerm()
+                    onConfirm(
+                        title.trim().ifBlank { cleanUrl },
+                        cleanUrl,
+                        selector.trim(),
+                        selectedInterval.minutes,
+                        notifyOnChange,
+                        requireUnmetered,
+                        respectRobotsTxt,
+                        ignoreNumbersNoise,
+                        aiSummaryEnabled && isAiConfigured
+                    )
+                },
+                modifier = Modifier.testTag("watch_confirm_save_button")
+            ) {
+                Text("Start Watch")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(Lang.t("বাতিল"))
+            }
+        }
+    )
 }
 
 @Composable

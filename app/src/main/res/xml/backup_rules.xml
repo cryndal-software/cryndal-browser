@@ -13,4 +13,9 @@
 
 <full-backup-content>
     <exclude domain="sharedpref" path="cryndal_vault.xml" />
+    <exclude domain="sharedpref" path="cryndal_ai_keys.xml" />
+    <exclude domain="sharedpref" path="cryndal_internal.xml" />
+    <exclude domain="sharedpref" path="cryndal_extensions.xml" />
+    <exclude domain="root" path="app_webview" />
+    <exclude domain="database" path="." />
 </full-backup-content>

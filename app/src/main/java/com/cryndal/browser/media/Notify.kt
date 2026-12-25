@@ -20,17 +20,78 @@ import android.os.Build
 import com.cryndal.browser.MainActivity
 import com.cryndal.browser.R
 import com.cryndal.browser.core.Lang
+import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 object Notify {
     private const val CHANNEL = "downloads"
     private const val WEB_CHANNEL = "web_sites"
+    private const val WEB_BG_CHANNEL = "web_bg_sync"
+    private const val WATCH_CHANNEL = "cryndal_watch"
+    private const val INTERNAL_PREFS = "cryndal_internal"
+    private const val KEY_WEB_NOTIF_TOKEN = "web_notif_token"
+    private const val WEB_NOTIF_TOKEN_BYTES = 32
+    private const val WEB_NOTIF_TOKEN_HEX_LEN = WEB_NOTIF_TOKEN_BYTES * 2
     const val ID = 7401
+    const val WEB_BG_SERVICE_ID = 7402
+    const val ACTION_STOP_WEB_BG_SERVICE = "com.cryndal.browser.action.STOP_WEB_BG_SERVICE"
     const val ACTION_OPEN_WEB_NOTIFICATION = "com.cryndal.browser.OPEN_WEB_NOTIFICATION"
     const val EXTRA_WEB_NOTIF_URL = "com.cryndal.browser.EXTRA_WEB_NOTIF_URL"
+    const val EXTRA_WEB_NOTIF_TOKEN = "com.cryndal.browser.EXTRA_WEB_NOTIF_TOKEN"
+    const val ACTION_OPEN_WATCH_ALERT = "com.cryndal.browser.OPEN_WATCH_ALERT"
+    const val EXTRA_WATCH_ID = "com.cryndal.browser.EXTRA_WATCH_ID"
+    const val EXTRA_WATCH_TOKEN = "com.cryndal.browser.EXTRA_WATCH_TOKEN"
 
     private val webNotifIds = ConcurrentHashMap<String, Int>()
+    private val tokenLock = Any()
+
+    private fun webNotifToken(context: Context): String = synchronized(tokenLock) {
+        val prefs = context.getSharedPreferences(INTERNAL_PREFS, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_WEB_NOTIF_TOKEN, null)
+        if (!existing.isNullOrEmpty() && existing.length == WEB_NOTIF_TOKEN_HEX_LEN) {
+            return existing
+        }
+        val bytes = ByteArray(WEB_NOTIF_TOKEN_BYTES)
+        SecureRandom().nextBytes(bytes)
+        val hexChars = "0123456789abcdef"
+        val generated = buildString(WEB_NOTIF_TOKEN_HEX_LEN) {
+            for (b in bytes) {
+                val v = b.toInt() and 0xFF
+                append(hexChars[v ushr 4])
+                append(hexChars[v and 0x0F])
+            }
+        }
+        prefs.edit().putString(KEY_WEB_NOTIF_TOKEN, generated).commit()
+        generated
+    }
+
+    fun isValidWebNotificationIntent(context: Context, intent: Intent?): Boolean {
+        if (intent == null || intent.action != ACTION_OPEN_WEB_NOTIFICATION) return false
+        val provided = intent.getStringExtra(EXTRA_WEB_NOTIF_TOKEN) ?: return false
+        if (provided.length != WEB_NOTIF_TOKEN_HEX_LEN) return false
+        val expected = context.getSharedPreferences(INTERNAL_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WEB_NOTIF_TOKEN, null) ?: return false
+        if (expected.length != WEB_NOTIF_TOKEN_HEX_LEN) return false
+        return MessageDigest.isEqual(
+            provided.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    fun isValidWatchNotificationIntent(context: Context, intent: Intent?): Boolean {
+        if (intent == null || intent.action != ACTION_OPEN_WATCH_ALERT) return false
+        val provided = intent.getStringExtra(EXTRA_WATCH_TOKEN) ?: return false
+        if (provided.length != WEB_NOTIF_TOKEN_HEX_LEN) return false
+        val expected = context.getSharedPreferences(INTERNAL_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_WEB_NOTIF_TOKEN, null) ?: return false
+        if (expected.length != WEB_NOTIF_TOKEN_HEX_LEN) return false
+        return MessageDigest.isEqual(
+            provided.toByteArray(Charsets.UTF_8),
+            expected.toByteArray(Charsets.UTF_8)
+        )
+    }
 
     fun allowed(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 33) return true
@@ -107,6 +168,7 @@ object Notify {
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 action = ACTION_OPEN_WEB_NOTIFICATION
                 putExtra(EXTRA_WEB_NOTIF_URL, pageUrl)
+                putExtra(EXTRA_WEB_NOTIF_TOKEN, webNotifToken(context))
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
@@ -124,7 +186,7 @@ object Notify {
             val b = if (Build.VERSION.SDK_INT >= 26) {
                 Notification.Builder(context, WEB_CHANNEL)
             } else {
-                Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
+                Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
             }
             val cleanTitle = title.trim().ifEmpty { originHost.ifEmpty { "Cryndal Browser" } }
             val cleanBody = body.trim()
@@ -132,6 +194,11 @@ object Notify {
                 .setContentTitle(cleanTitle)
                 .setAutoCancel(true)
                 .setContentIntent(pi)
+                .setWhen(System.currentTimeMillis())
+                .setShowWhen(true)
+            if (Build.VERSION.SDK_INT >= 21) {
+                b.setCategory(Notification.CATEGORY_MESSAGE)
+            }
             if (originHost.isNotEmpty()) {
                 b.setSubText(originHost)
             }
@@ -150,6 +217,68 @@ object Notify {
 
     fun cancelWebNotification(context: Context, originHost: String, jsId: String) {
         val notifId = webNotifIds.remove("$originHost|$jsId") ?: return
+        try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.cancel(notifId)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun postWatchNotification(
+        context: Context,
+        monitorId: String,
+        title: String,
+        host: String,
+        summaryText: String
+    ): Boolean {
+        if (!allowed(context)) return false
+        return try {
+            val nm = watchManager(context) ?: return false
+            val notifId = 50000 + (abs(monitorId.hashCode()) % 30000)
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_OPEN_WATCH_ALERT
+                putExtra(EXTRA_WATCH_ID, monitorId)
+                putExtra(EXTRA_WATCH_TOKEN, webNotifToken(context))
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                )
+            }
+            val pi = PendingIntent.getActivity(
+                context,
+                notifId,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            @Suppress("DEPRECATION")
+            val b = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(context, WATCH_CHANNEL)
+            } else {
+                Notification.Builder(context).setPriority(Notification.PRIORITY_DEFAULT)
+            }
+            val cleanTitle = title.trim().ifEmpty { host.ifEmpty { "Cryndal Watch" } }
+            val cleanSummary = summaryText.trim().ifEmpty { Lang.t("ওয়েবসাইটে পরিবর্তন পাওয়া গেছে") }
+            b.setSmallIcon(R.drawable.ic_watch)
+                .setContentTitle(cleanTitle)
+                .setContentText(cleanSummary)
+                .setStyle(Notification.BigTextStyle().bigText(cleanSummary))
+                .setAutoCancel(true)
+                .setContentIntent(pi)
+            if (host.isNotEmpty()) {
+                b.setSubText("Cryndal Watch · $host")
+            } else {
+                b.setSubText("Cryndal Watch")
+            }
+            nm.notify(notifId, b.build())
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun cancelWatchNotification(context: Context, monitorId: String) {
+        val notifId = 50000 + (abs(monitorId.hashCode()) % 30000)
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             nm?.cancel(notifId)
@@ -301,8 +430,81 @@ object Notify {
             val ch = NotificationChannel(
                 WEB_CHANNEL,
                 Lang.t("ওয়েবসাইট নোটিফিকেশন"),
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                setShowBadge(true)
+                enableVibration(true)
+                enableLights(true)
+            }
+            nm.createNotificationChannel(ch)
+        }
+        return nm
+    }
+
+    private fun webBgManager(context: Context): NotificationManager? {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (nm != null && Build.VERSION.SDK_INT >= 26) {
+            val ch = NotificationChannel(
+                WEB_BG_CHANNEL,
+                Lang.t("ওয়েবসাইট নোটিফিকেশন সিঙ্ক"),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                setShowBadge(false)
+                description = "Keeps website notification connections active in background"
+            }
+            nm.createNotificationChannel(ch)
+        }
+        return nm
+    }
+
+    fun buildWebBgNotification(context: Context, siteCount: Int): Notification {
+        webBgManager(context)
+        val stopIntent = Intent(context, WebNotificationService::class.java).apply {
+            action = ACTION_STOP_WEB_BG_SERVICE
+        }
+        val stopPi = serviceActionPendingIntent(
+            context = context,
+            requestCode = 201,
+            intent = stopIntent
+        )
+
+        val contentText = if (siteCount > 1) {
+            "${Lang.t("ওয়েবসাইট নোটিফিকেশন চালু আছে")} ($siteCount)"
+        } else {
+            Lang.t("ওয়েবসাইট নোটিফিকেশন চালু আছে")
+        }
+
+        @Suppress("DEPRECATION")
+        val b = if (Build.VERSION.SDK_INT >= 26) {
+            Notification.Builder(context, WEB_BG_CHANNEL)
+        } else {
+            Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
+        }
+
+        return b.setSmallIcon(R.drawable.ic_notifications)
+            .setContentTitle("Cryndal Browser")
+            .setContentText(contentText)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setContentIntent(openIntent(context))
+            .addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                Lang.t("বন্ধ করুন"),
+                stopPi
+            )
+            .build()
+    }
+
+    private fun watchManager(context: Context): NotificationManager? {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        if (nm != null && Build.VERSION.SDK_INT >= 26) {
+            val ch = NotificationChannel(
+                WATCH_CHANNEL,
+                "Cryndal Watch",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
+                description = "Alerts when monitored web pages change"
                 setShowBadge(true)
             }
             nm.createNotificationChannel(ch)

@@ -21,6 +21,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -42,6 +43,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -109,6 +111,7 @@ import com.cryndal.browser.ui.browser.StartupMode
 import com.cryndal.browser.ui.browser.UpdateAvailableDialog
 import com.cryndal.browser.ui.browser.UpdatePromptData
 import com.cryndal.browser.ui.theme.ThemeMode
+import com.cryndal.browser.watch.WatchStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -127,7 +130,8 @@ fun SettingsScreen(
     onPrepareBackup: () -> Unit = {},
     onBackupRestored: () -> Unit = {},
     onOpenExtensions: () -> Unit = {},
-    onOpenAdBlock: () -> Unit = {}
+    onOpenAdBlock: () -> Unit = {},
+    onOpenWatch: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -171,6 +175,7 @@ fun SettingsScreen(
     var pullToRefresh by remember { mutableStateOf(prefs.getBoolean("pull_refresh", true)) }
     var videoPlayerEnabled by remember { mutableStateOf(prefs.getBoolean("video_player", true)) }
     var webNotifications by remember { mutableStateOf(prefs.getBoolean("web_notifications", true)) }
+    var bgWebNotifications by remember { mutableStateOf(prefs.getBoolean("bg_web_notifications", true)) }
     var browserEngine by remember { mutableStateOf(WebEngine.currentMode(prefs)) }
     var webViewProvider by remember { mutableStateOf("Android WebView") }
     var chromeInstalled by remember { mutableStateOf(false) }
@@ -181,9 +186,11 @@ fun SettingsScreen(
     val enabledAddonIds by ExtensionsEngine.enabledAddons.collectAsState()
     val installedScripts by ExtensionsEngine.userScripts.collectAsState()
     val activeExtCount = enabledAddonIds.size + installedScripts.count { it.enabled }
+    val watchMonitors by WatchStore.monitors.collectAsState()
 
     LaunchedEffect(Unit) {
         ExtensionsEngine.init(context)
+        WatchStore.init(context)
         val (def, cnt, hz) = withContext(Dispatchers.IO) {
             Triple(
                 BrowserRole.isDefault(context),
@@ -653,6 +660,19 @@ fun SettingsScreen(
                             }
                         )
                         SectionDivider()
+                        SettingsSwitchRow(
+                            iconRes = R.drawable.ic_notifications,
+                            title = Lang.t("ব্যাকগ্রাউন্ড নোটিফিকেশন সিঙ্ক"),
+                            subtitle = Lang.t("অন্য অ্যাপে থাকলেও বা ব্রাউজার ব্যাকগ্রাউন্ডে গেলেও নোটিফিকেশন আসবে"),
+                            checked = bgWebNotifications && webNotifications,
+                            tag = "settings_bg_web_notifications_switch",
+                            onCheckedChange = { enabled ->
+                                bgWebNotifications = enabled
+                                prefs.edit().putBoolean("bg_web_notifications", enabled).apply()
+                                onSettingsChanged()
+                            }
+                        )
+                        SectionDivider()
                         SettingsRow(
                             iconRes = R.drawable.ic_extension,
                             title = Lang.t("এক্সটেনশন ও ইউজারস্ক্রিপ্ট"),
@@ -660,6 +680,20 @@ fun SettingsScreen(
                             tag = "settings_extensions_row",
                             trailingChevron = true,
                             onClick = onOpenExtensions
+                        )
+                        SectionDivider()
+                        val watchActive = watchMonitors.count { it.enabled }
+                        val watchUnread = watchMonitors.count { it.hasUnreadChange }
+                        SettingsRow(
+                            iconRes = R.drawable.ic_watch,
+                            title = "Cryndal Watch",
+                            subtitle = buildString {
+                                append("$watchActive active · ${watchMonitors.size} total")
+                                if (watchUnread > 0) append(" · $watchUnread updated")
+                            },
+                            tag = "settings_watch_row",
+                            trailingChevron = true,
+                            onClick = onOpenWatch
                         )
                         SectionDivider()
                         SettingsRow(
@@ -958,23 +992,112 @@ fun SettingsScreen(
     }
 
     if (showThemeDialog) {
-        val options = listOf(
-            ThemeMode.SYSTEM to Lang.t("সিস্টেম সেটিং"),
-            ThemeMode.LIGHT to Lang.t("হালকা"),
-            ThemeMode.DARK to Lang.t("রাতের"),
-            ThemeMode.FORCE to Lang.t("জোর করে কালো")
-        )
-        SingleChoiceDialog(
-            title = Lang.t("থিম"),
-            options = options,
-            selected = themeMode,
-            onSelect = {
-                themeMode = it
-                prefs.edit().putString("theme", it).apply()
-                showThemeDialog = false
-                onSettingsChanged()
+        AlertDialog(
+            onDismissRequest = { showThemeDialog = false },
+            title = {
+                Column {
+                    Text(
+                        text = Lang.t("থিম প্যালেট"),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (materialYou) Lang.t("ওয়ালপেপারের রঙ চালু (কাস্টম থিম পেতে বন্ধ করুন)") else Lang.t("পছন্দের রঙ বেছে নিন"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
             },
-            onDismiss = { showThemeDialog = false }
+            text = {
+                val presets = listOf(
+                    ThemeMode.SYSTEM to Triple(Lang.t("সিস্টেম সেটিং"), Color(0xFF0A58CA), cs.surfaceContainer),
+                    ThemeMode.CHROME to Triple(Lang.t("ক্রোম — সাদা"), Color(0xFF1A73E8), Color(0xFFFFFFFF)),
+                    ThemeMode.EDGE to Triple(Lang.t("এজ — সাদা"), Color(0xFF0078D4), Color(0xFFFBFBFD)),
+                    ThemeMode.SATA to Triple(Lang.t("সাদা — খাঁটি সাদা"), Color(0xFF18181B), Color(0xFFFFFFFF)),
+                    ThemeMode.AMOLED to Triple(Lang.t("অ্যামোলেড ব্ল্যাক"), Color(0xFF38BDF8), Color(0xFF000000)),
+                    ThemeMode.DARK to Triple(Lang.t("ক্লাসিক ডার্ক"), Color(0xFF6BA6FF), Color(0xFF0B0F17)),
+                    ThemeMode.BLUE to Triple(Lang.t("নীল"), Color(0xFF0284C7), Color(0xFFF0F6FF)),
+                    ThemeMode.RED to Triple(Lang.t("লাল"), Color(0xFFDC2626), Color(0xFFFFECEE)),
+                    ThemeMode.ORANGE to Triple(Lang.t("কমলা"), Color(0xFFEA580C), Color(0xFFFFEEDD)),
+                    ThemeMode.GREEN to Triple(Lang.t("সবুজ"), Color(0xFF059669), Color(0xFFE7F9F0)),
+                    ThemeMode.PURPLE to Triple(Lang.t("বেগুনী"), Color(0xFF7C3AED), Color(0xFFF3EDFF)),
+                    ThemeMode.LIGHT to Triple(Lang.t("হালকা"), Color(0xFF0A58CA), Color(0xFFF8FAFE)),
+                    ThemeMode.FORCE to Triple(Lang.t("জোর করে কালো"), Color(0xFF6BA6FF), Color(0xFF0B0F17))
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(360.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(presets) { (id, triple) ->
+                        val (label, accentCol, bgCol) = triple
+                        val isSelected = themeMode == id
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) cs.primaryContainer.copy(alpha = 0.5f) else cs.surfaceContainerLow,
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) cs.primary else cs.outlineVariant.copy(alpha = 0.5f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    themeMode = id
+                                    prefs.edit().putString("theme", id).apply()
+                                    showThemeDialog = false
+                                    onSettingsChanged()
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .background(bgCol, CircleShape)
+                                        .border(1.dp, cs.outlineVariant, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .background(accentCol, CircleShape)
+                                    )
+                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = cs.onSurface,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (isSelected) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showThemeDialog = false },
+                    modifier = Modifier.testTag("theme_dialog_close")
+                ) {
+                    Text(Lang.t("বন্ধ"))
+                }
+            }
         )
     }
 
@@ -2124,8 +2247,17 @@ private fun AppLanguagePickerDialog(
 }
 
 private fun themeLabel(mode: String): String = when (mode) {
-    ThemeMode.LIGHT -> Lang.t("হালকা")
+    ThemeMode.CHROME -> Lang.t("ক্রোম — সাদা")
+    ThemeMode.EDGE -> Lang.t("এজ — সাদা")
+    ThemeMode.SATA -> Lang.t("সাদা — খাঁটি সাদা")
+    ThemeMode.AMOLED -> Lang.t("অ্যামোলেড ব্ল্যাক")
     ThemeMode.DARK -> Lang.t("রাতের")
+    ThemeMode.BLUE -> Lang.t("নীল")
+    ThemeMode.RED -> Lang.t("লাল")
+    ThemeMode.ORANGE -> Lang.t("কমলা")
+    ThemeMode.GREEN -> Lang.t("সবুজ")
+    ThemeMode.PURPLE -> Lang.t("বেগুনী")
+    ThemeMode.LIGHT -> Lang.t("হালকা")
     ThemeMode.FORCE -> Lang.t("জোর করে কালো")
     else -> Lang.t("সিস্টেম সেটিং")
 }

@@ -225,7 +225,8 @@
 
   function viaBridge(url, lines) {
     if (!(window.BBTranslate && window.BBTranslate.get)) throw new Error('no bridge');
-    var body = window.BBTranslate.get(url);
+    var tok = (typeof __bbTok === 'string') ? __bbTok : '';
+    var body = window.BBTranslate.get(tok, url);
     if (!body) throw new Error('bridge empty');
     return parse(body, lines);
   }

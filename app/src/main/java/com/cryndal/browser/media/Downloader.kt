@@ -200,10 +200,11 @@ object Downloader {
     fun publishFile(context: Context, src: File, name: String, mime: String?): Uri? {
         var publicUri: Uri? = null
         var file: File? = null
+        val safeName = sanitizeFileName(name)
         val safeMime = if (mime.isNullOrEmpty()) "application/octet-stream" else mime
         if (Build.VERSION.SDK_INT >= 29) {
             val cv = ContentValues().apply {
-                put("_display_name", name)
+                put("_display_name", safeName)
                 put("mime_type", safeMime)
                 put("relative_path", Environment.DIRECTORY_DOWNLOADS)
                 put("is_pending", 1)
@@ -212,10 +213,14 @@ object Downloader {
         } else {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             if (!dir.exists()) dir.mkdirs()
-            var candidate = File(dir, name)
+            val dirPrefix = dir.canonicalPath + File.separator
+            var candidate = File(dir, safeName)
             var n = 1
             while (candidate.exists()) {
-                candidate = File(dir, numbered(name, n++))
+                candidate = File(dir, numbered(safeName, n++))
+            }
+            if (!candidate.canonicalPath.startsWith(dirPrefix)) {
+                return null
             }
             file = candidate
         }
@@ -243,7 +248,8 @@ object Downloader {
         context: Context,
         dataUrl: String,
         suggestedName: String?,
-        fallbackMime: String?
+        fallbackMime: String?,
+        isIncognito: Boolean = false
     ) {
         val appCtx = context.applicationContext
         Lang.init(appCtx, PrefsStore.prefs(appCtx))
@@ -262,20 +268,23 @@ object Downloader {
                 } else {
                     URLDecoder.decode(payload, "UTF-8").toByteArray(Charsets.UTF_8)
                 }
-                val name = suggestedName?.takeIf { it.isNotBlank() }
+                val rawName = suggestedName?.takeIf { it.isNotBlank() }
                     ?: fileName("download", null, parsedMime)
+                val name = sanitizeFileName(rawName)
                 val temp = File(appCtx.cacheDir, "dl_blob_${System.currentTimeMillis()}.tmp")
                 FileOutputStream(temp).use { it.write(bytes) }
                 val uri = publishFile(appCtx, temp, name, parsedMime)
                 temp.delete()
-                PrefsStore.addDownloadRecord(
-                    context = appCtx,
-                    name = name,
-                    uri = uri?.toString().orEmpty(),
-                    mime = parsedMime,
-                    size = bytes.size.toLong(),
-                    sourceUrl = ""
-                )
+                if (!isIncognito) {
+                    PrefsStore.addDownloadRecord(
+                        context = appCtx,
+                        name = name,
+                        uri = uri?.toString().orEmpty(),
+                        mime = parsedMime,
+                        size = bytes.size.toLong(),
+                        sourceUrl = ""
+                    )
+                }
                 emitCompleted(name, uri, parsedMime, false)
                 toast(appCtx, Lang.t("ডাউনলোড সম্পন্ন") + ": " + name)
             } catch (_: Exception) {
@@ -291,11 +300,17 @@ object Downloader {
         contentDisposition: String?,
         mime: String?,
         len: Long,
-        referer: String? = null
+        referer: String? = null,
+        isIncognito: Boolean = false,
+        cookieOverride: String? = null,
+        customFileName: String? = null
     ) {
         val appCtx = context.applicationContext
         Lang.init(appCtx, PrefsStore.prefs(appCtx))
-        val task = Task(fileName(url, contentDisposition, mime), mime, url)
+        val resolvedName = customFileName?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { sanitizeFileName(it) }
+            ?: fileName(url, contentDisposition, mime)
+        val task = Task(resolvedName, mime, if (isIncognito) "" else url)
         task.total = if (len > 0) len else 0L
         task.selfUpdate = isAppUpdate(url, task.name)
         addTask(task)
@@ -304,7 +319,7 @@ object Downloader {
         toast(appCtx, Lang.t("ডাউনলোড শুরু হয়েছে: ") + task.name)
 
         Thread {
-            runDownload(appCtx, url, ua, task, referer)
+            runDownload(appCtx, url, ua, task, referer, isIncognito, cookieOverride)
         }.start()
     }
 
@@ -314,7 +329,9 @@ object Downloader {
         url: String,
         ua: String?,
         task: Task,
-        referer: String?
+        referer: String?,
+        isIncognito: Boolean,
+        cookieOverride: String?
     ) {
         var publicUri: Uri? = null
         var file: File? = null
@@ -330,27 +347,63 @@ object Downloader {
                 val resumeFrom = task.done
                 var cn: HttpURLConnection? = null
                 var pausedMidStream = false
+                var currentUrl = url
+                var activeCode = -1
                 try {
-                    cn = (URL(url).openConnection() as HttpURLConnection).apply {
-                        instanceFollowRedirects = true
-                        connectTimeout = 20000
-                        readTimeout = 30000
-                        setRequestProperty(
-                            "User-Agent",
-                            if (ua.isNullOrEmpty()) "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36" else ua
-                        )
-                        val cookie = try { CookieManager.getInstance().getCookie(url) } catch (_: Exception) { null }
-                        if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
-                        if (!referer.isNullOrEmpty()) setRequestProperty("Referer", referer)
-                        setRequestProperty("Accept", "*/*")
-                        if (resumeFrom > 0L) {
-                            setRequestProperty("Range", "bytes=$resumeFrom-")
+                    val effectiveUa = if (ua.isNullOrEmpty()) {
+                        "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36"
+                    } else {
+                        ua
+                    }
+                    for (hop in 0..8) {
+                        val parsed = try { URL(currentUrl) } catch (_: Exception) { null }
+                        val proto = parsed?.protocol?.lowercase(Locale.US).orEmpty()
+                        if (proto != "http" && proto != "https") {
+                            cn = null
+                            break
                         }
+                        val nextConn = (parsed!!.openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            connectTimeout = 20000
+                            readTimeout = 30000
+                            setRequestProperty("User-Agent", effectiveUa)
+                            val cookie = if (isIncognito) {
+                                if (hop == 0) cookieOverride.orEmpty() else ""
+                            } else {
+                                try {
+                                    CookieManager.getInstance().getCookie(currentUrl)
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                            if (!cookie.isNullOrEmpty()) setRequestProperty("Cookie", cookie)
+                            if (!referer.isNullOrEmpty() && hop == 0) setRequestProperty("Referer", referer)
+                            setRequestProperty("Accept", "*/*")
+                            if (resumeFrom > 0L) {
+                                setRequestProperty("Range", "bytes=$resumeFrom-")
+                            }
+                        }
+                        cn = nextConn
+                        val respCode = nextConn.responseCode
+                        if (respCode in 300..399) {
+                            val loc = nextConn.getHeaderField("Location")
+                            nextConn.disconnect()
+                            cn = null
+                            if (loc.isNullOrBlank()) break
+                            val nextParsed = try { URL(parsed, loc) } catch (_: Exception) { null } ?: break
+                            val nextProto = nextParsed.protocol.lowercase(Locale.US)
+                            if (nextProto != "http" && nextProto != "https") break
+                            if (proto == "https" && nextProto == "http") break
+                            currentUrl = nextParsed.toString()
+                            continue
+                        }
+                        activeCode = respCode
+                        break
                     }
 
-                    val code = cn.responseCode
-                    if (code !in 200..399) {
-                        fail = "${Lang.t("সার্ভার ফাইলটা দিচ্ছে না (")}$code)"
+                    val code = activeCode
+                    if (cn == null || code !in 200..299) {
+                        fail = if (code > 0) "${Lang.t("সার্ভার ফাইলটা দিচ্ছে না (")}$code)" else Lang.t("নেটওয়ার্ক সমস্যা, ফাইলটা নামানো যায়নি")
                         break
                     }
 
@@ -382,9 +435,15 @@ object Downloader {
                         } else {
                             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                             if (!dir.exists()) dir.mkdirs()
-                            var candidate = File(dir, task.name)
+                            val dirPrefix = dir.canonicalPath + File.separator
+                            val safeTaskName = sanitizeFileName(task.name)
+                            var candidate = File(dir, safeTaskName)
                             var n = 1
-                            while (candidate.exists()) candidate = File(dir, numbered(task.name, n++))
+                            while (candidate.exists()) candidate = File(dir, numbered(safeTaskName, n++))
+                            if (!candidate.canonicalPath.startsWith(dirPrefix)) {
+                                fail = Lang.t("ফোনে ফাইল রাখার জায়গা পাওয়া যায়নি")
+                                break
+                            }
                             file = candidate
                         }
                     }
@@ -465,25 +524,25 @@ object Downloader {
         }
 
         val record = publicUri ?: file?.let { Uri.fromFile(it) }
-        PrefsStore.addDownloadRecord(
-            context = ctx,
-            name = task.name,
-            uri = record?.toString().orEmpty(),
-            mime = task.mime,
-            size = task.done,
-            sourceUrl = task.url
-        )
+        if (!isIncognito) {
+            PrefsStore.addDownloadRecord(
+                context = ctx,
+                name = task.name,
+                uri = record?.toString().orEmpty(),
+                mime = task.mime,
+                size = task.done,
+                sourceUrl = task.url
+            )
+        }
         removeTask(task)
         Notify.done(ctx, task, record, task.mime)
         emitCompleted(task.name, record, task.mime, task.selfUpdate)
     }
 
-    private fun isAppUpdate(url: String?, name: String?): Boolean {
-        val u = url?.lowercase(Locale.US).orEmpty()
-        val n = name?.lowercase(Locale.US).orEmpty()
-        val ourRepo = "/cryndal-browser/" in u && u.endsWith(".apk")
-        val ourFile = (n.startsWith("cryndalbrowser-") || n.startsWith("skyblebrowser-")) && n.endsWith(".apk")
-        return ourRepo || ourFile
+    internal fun isAppUpdate(url: String?, name: String?): Boolean {
+        val u = url?.trim()?.lowercase(Locale.US).orEmpty()
+        return u.startsWith("https://github.com/cryndal-software/cryndal-browser/") &&
+            u.substringBefore('?').substringBefore('#').endsWith(".apk")
     }
 
     private fun toast(ctx: Context, msg: String) {
@@ -524,13 +583,28 @@ object Downloader {
                 name = Uri.parse(url).lastPathSegment
             }
         } catch (_: Exception) {}
-        var out = if (name.isNullOrEmpty()) "download" else name
-        out = out.replace("/", "_").replace("\\", "_").replace("..", "_")
+        return appendMimeExtension(sanitizeFileName(name), mime)
+    }
+
+    internal fun sanitizeFileName(raw: String?): String {
+        var out = if (raw.isNullOrEmpty()) "download" else raw
+        out = out.filter { it.code >= 0x20 && it.code != 0x7F }
+            .replace("/", "_")
+            .replace("\\", "_")
+            .replace("..", "_")
+            .trim()
+            .trimStart('.')
+            .ifEmpty { "download" }
         if (out.length > 90) {
             val dot = out.lastIndexOf('.')
             val ext = if (dot > 0) out.substring(dot) else ""
             out = out.substring(0, 80) + ext
         }
+        return out
+    }
+
+    private fun appendMimeExtension(name: String, mime: String?): String {
+        var out = name
         if ('.' !in out) {
             val m = mime?.lowercase(Locale.US).orEmpty()
             out += when {

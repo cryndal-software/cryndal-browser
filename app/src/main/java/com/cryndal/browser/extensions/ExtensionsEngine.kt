@@ -18,6 +18,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
 import com.cryndal.browser.core.Lang
+import com.cryndal.browser.security.PinnedHttpClient
+import com.cryndal.browser.security.WebSecurity
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,11 +27,10 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.UUID
+import java.util.WeakHashMap
 import java.util.zip.ZipInputStream
 
 enum class RunAtPhase {
@@ -80,6 +81,12 @@ object ExtensionsEngine {
     private const val KEY_USERSCRIPTS = "userscripts_v1"
     private const val KEY_GM_PREFIX = "gm_val_"
     private const val MAX_SCRIPT_CHARS = 512 * 1024
+    private const val MAX_EXT_RESPONSE_BYTES = 2 * 1024 * 1024 // 2 MiB
+    private val bridgeTokens = WeakHashMap<WebView, String>()
+
+    private fun tokenFor(webView: WebView): String = synchronized(bridgeTokens) {
+        bridgeTokens[webView] ?: WebSecurity.newBridgeToken().also { bridgeTokens[webView] = it }
+    }
 
     val builtInAddons: List<BuiltInAddon> = listOf(
         BuiltInAddon(
@@ -488,14 +495,15 @@ object ExtensionsEngine {
     fun attachBridge(webView: WebView, onOpenNewTab: (String) -> Unit) {
         val ctx = webView.context.applicationContext
         init(ctx)
+        val token = tokenFor(webView)
         webView.addJavascriptInterface(
-            CryndalExtBridge(ctx, webView, onOpenNewTab),
+            CryndalExtBridge(ctx, webView, token, onOpenNewTab),
             "__CryndalExtBridge"
         )
     }
 
     fun injectForPhase(context: Context, webView: WebView, url: String, phase: RunAtPhase) {
-        if (!url.startsWith("http://") && !url.startsWith("https://")) return
+        if (!WebSecurity.isSafeHttpUrl(url)) return
         init(context)
 
         val enabledIds = _enabledAddons.value
@@ -507,20 +515,21 @@ object ExtensionsEngine {
         }
         if (activeAddons.isEmpty() && activeScripts.isEmpty()) return
 
+        val token = tokenFor(webView)
         for (addon in activeAddons) {
-            val js = addonJs(addon.id)
+            val js = addonJs(addon.id, token)
             if (js.isNotEmpty()) {
                 webView.evaluateJavascript(js, null)
             }
         }
 
         for (script in activeScripts) {
-            val wrapped = buildScriptPayload(context, script)
+            val wrapped = buildScriptPayload(context, script, token)
             webView.evaluateJavascript(wrapped, null)
         }
     }
 
-    private fun buildScriptPayload(context: Context, script: UserScriptEntry): String {
+    private fun buildScriptPayload(context: Context, script: UserScriptEntry, bridgeToken: String): String {
         val storeRaw = prefs(context).getString("$KEY_GM_PREFIX${script.id}", "{}") ?: "{}"
         val safeStoreJson = try {
             JSONObject(storeRaw).toString()
@@ -539,6 +548,8 @@ object ExtensionsEngine {
         return """
             (function(){
               try {
+                if (window !== window.top) return;
+                var __btok = ${JSONObject.quote(bridgeToken)};
                 var __sid = $scriptIdJson;
                 var __store = $safeStoreJson;
                 var __cbMap = window.__cryndalGmCbs = window.__cryndalGmCbs || {};
@@ -557,7 +568,7 @@ object ExtensionsEngine {
                 function __syncStore() {
                   try {
                     if (window.__CryndalExtBridge) {
-                      window.__CryndalExtBridge.saveStore(__sid, JSON.stringify(__store));
+                      window.__CryndalExtBridge.saveStore(__btok, __sid, JSON.stringify(__store));
                     }
                   } catch(e) {}
                 }
@@ -590,15 +601,15 @@ object ExtensionsEngine {
                   return Object.keys(__store);
                 }
                 function GM_setClipboard(text) {
-                  try { if (window.__CryndalExtBridge) window.__CryndalExtBridge.copyText(String(text || '')); } catch(e) {}
+                  try { if (window.__CryndalExtBridge) window.__CryndalExtBridge.copyText(__btok, String(text || '')); } catch(e) {}
                 }
                 function GM_openInTab(u) {
-                  try { if (window.__CryndalExtBridge && u) window.__CryndalExtBridge.openTab(String(u)); } catch(e) {}
+                  try { if (window.__CryndalExtBridge && u) window.__CryndalExtBridge.openTab(__btok, String(u)); } catch(e) {}
                 }
                 function GM_notification(details, title) {
                   try {
                     var msg = typeof details === 'string' ? details : (details && (details.text || details.title) || title || '');
-                    if (window.__CryndalExtBridge && msg) window.__CryndalExtBridge.notify(String(msg));
+                    if (window.__CryndalExtBridge && msg) window.__CryndalExtBridge.notify(__btok, String(msg));
                   } catch(e) {}
                 }
                 function GM_xmlhttpRequest(details) {
@@ -608,6 +619,7 @@ object ExtensionsEngine {
                   try {
                     if (window.__CryndalExtBridge) {
                       window.__CryndalExtBridge.httpRequest(
+                        __btok,
                         cid,
                         String(details.method || 'GET'),
                         String(details.url),
@@ -671,7 +683,7 @@ object ExtensionsEngine {
         """.trimIndent()
     }
 
-    private fun addonJs(id: String): String = when (id) {
+    private fun addonJs(id: String, bridgeToken: String): String = when (id) {
         "cookie_blocker" -> """
             (function(){
               if(window.__cryndalCookieBlk) return; window.__cryndalCookieBlk=1;
@@ -879,7 +891,7 @@ object ExtensionsEngine {
                 btn.onclick=function(e){
                   e.stopPropagation();
                   var txt=pre.innerText.replace(/Copy$/,'').trim();
-                  if(window.__CryndalExtBridge) window.__CryndalExtBridge.copyText(txt);
+                  if(window.__CryndalExtBridge) window.__CryndalExtBridge.copyText(${JSONObject.quote(bridgeToken)}, txt);
                   btn.textContent='Copied!';
                   setTimeout(function(){ btn.textContent='Copy'; }, 1200);
                 };
@@ -1023,22 +1035,30 @@ object ExtensionsEngine {
     private class CryndalExtBridge(
         private val context: Context,
         private val webView: WebView,
+        private val expectedToken: String,
         private val onOpenNewTab: (String) -> Unit
     ) {
         private val mainHandler = Handler(Looper.getMainLooper())
 
         @JavascriptInterface
-        fun saveStore(scriptId: String, json: String) {
-            if (scriptId.isBlank() || json.length > 256 * 1024) return
-            prefs(context).edit().putString("$KEY_GM_PREFIX$scriptId", json).apply()
+        fun saveStore(token: String?, scriptId: String?, json: String?) {
+            if (!WebSecurity.tokenEquals(expectedToken, token)) return
+            val sid = scriptId ?: return
+            val body = json ?: return
+            if (!WebSecurity.isValidScriptId(sid) || body.length > 256 * 1024) return
+            if (_userScripts.value.none { it.id == sid }) return
+            prefs(context).edit().putString("$KEY_GM_PREFIX$sid", body).apply()
         }
 
         @JavascriptInterface
-        fun copyText(text: String) {
+        fun copyText(token: String?, text: String?) {
+            if (!WebSecurity.tokenEquals(expectedToken, token)) return
+            val value = text ?: return
+            if (value.length > 256 * 1024) return
             mainHandler.post {
                 try {
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    cm?.setPrimaryClip(ClipData.newPlainText("cryndal", text))
+                    cm?.setPrimaryClip(ClipData.newPlainText("cryndal", value))
                     Toast.makeText(context, Lang.t("কপি হয়েছে"), Toast.LENGTH_SHORT).show()
                 } catch (_: Exception) {
                 }
@@ -1046,69 +1066,100 @@ object ExtensionsEngine {
         }
 
         @JavascriptInterface
-        fun openTab(url: String) {
-            if (url.startsWith("http://") || url.startsWith("https://")) {
-                mainHandler.post { onOpenNewTab(url) }
+        fun openTab(token: String?, url: String?) {
+            if (!WebSecurity.tokenEquals(expectedToken, token)) return
+            if (WebSecurity.isSafeHttpUrl(url)) {
+                val safeUrl = url!!.trim()
+                mainHandler.post { onOpenNewTab(safeUrl) }
             }
         }
 
         @JavascriptInterface
-        fun notify(msg: String) {
+        fun notify(token: String?, msg: String?) {
+            if (!WebSecurity.tokenEquals(expectedToken, token)) return
+            val value = msg?.take(300)?.takeIf { it.isNotBlank() } ?: return
             mainHandler.post {
-                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, value, Toast.LENGTH_SHORT).show()
             }
         }
 
         @JavascriptInterface
-        fun httpRequest(callbackId: String, method: String, urlStr: String, headersJson: String, body: String) {
-            if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) return
+        fun httpRequest(
+            token: String?,
+            callbackId: String?,
+            method: String?,
+            urlStr: String?,
+            headersJson: String?,
+            body: String?
+        ) {
+            if (!WebSecurity.tokenEquals(expectedToken, token)) return
+            val cbId = callbackId?.takeIf { it.isNotBlank() && it.length <= 64 } ?: return
+            val safeMethod = WebSecurity.sanitizeHttpMethod(method) ?: return
+            if (!WebSecurity.isAllowedExtensionRequestUrl(urlStr)) {
+                dispatchError(cbId, "Blocked URL")
+                return
+            }
+            val targetUrl = urlStr!!.trim()
+            val reqBody = body.orEmpty()
+            val reqHeaders = headersJson.orEmpty()
             Thread {
-                var conn: HttpURLConnection? = null
                 try {
-                    conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                        requestMethod = method.uppercase(Locale.US).ifBlank { "GET" }
-                        connectTimeout = 10000
-                        readTimeout = 12000
-                        setRequestProperty("User-Agent", "CryndalBrowser/3.0")
-                    }
+                    val headerMap = LinkedHashMap<String, String>()
                     try {
-                        val hObj = JSONObject(headersJson)
-                        val keys = hObj.keys()
-                        while (keys.hasNext()) {
-                            val k = keys.next()
-                            conn.setRequestProperty(k, hObj.optString(k, ""))
+                        if (reqHeaders.isNotBlank() && reqHeaders.length <= 8192) {
+                            val hObj = JSONObject(reqHeaders)
+                            val keys = hObj.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                headerMap[k] = hObj.optString(k, "")
+                            }
                         }
                     } catch (_: Exception) {
                     }
-                    if (body.isNotEmpty() && (conn.requestMethod == "POST" || conn.requestMethod == "PUT" || conn.requestMethod == "PATCH")) {
-                        conn.doOutput = true
-                        conn.outputStream.use { it.write(body.toByteArray(StandardCharsets.UTF_8)) }
-                    }
-                    val status = conn.responseCode
-                    val stream = try {
-                        if (status in 200..399) conn.inputStream else conn.errorStream
-                    } catch (_: Exception) {
-                        null
-                    }
-                    val respText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    val resp = PinnedHttpClient.execute(
+                        method = safeMethod,
+                        urlStr = targetUrl,
+                        headers = headerMap,
+                        body = reqBody,
+                        maxResponseBytes = MAX_EXT_RESPONSE_BYTES
+                    )
                     val resultObj = JSONObject().apply {
-                        put("status", status)
-                        put("statusText", conn.responseMessage.orEmpty())
-                        put("responseText", respText)
-                        put("finalUrl", conn.url?.toString() ?: urlStr)
+                        put("status", resp.status)
+                        put("statusText", resp.statusText)
+                        put("responseText", resp.body)
+                        put("finalUrl", resp.finalUrl)
                     }
-                    val js = "window.__cryndalGmDispatch && window.__cryndalGmDispatch(${JSONObject.quote(callbackId)}, true, ${JSONObject.quote(resultObj.toString())});"
+                    val js = "window.__cryndalGmDispatch && window.__cryndalGmDispatch(${JSONObject.quote(cbId)}, true, ${JSONObject.quote(resultObj.toString())});"
                     mainHandler.post { webView.evaluateJavascript(js, null) }
-                } catch (e: Exception) {
-                    val errObj = JSONObject().apply {
-                        put("error", e.message ?: "Request failed")
-                    }
-                    val js = "window.__cryndalGmDispatch && window.__cryndalGmDispatch(${JSONObject.quote(callbackId)}, false, ${JSONObject.quote(errObj.toString())});"
-                    mainHandler.post { webView.evaluateJavascript(js, null) }
-                } finally {
-                    conn?.disconnect()
+                } catch (_: SecurityException) {
+                    dispatchError(cbId, "Blocked URL")
+                } catch (_: Exception) {
+                    dispatchError(cbId, "Request failed")
                 }
             }.start()
+        }
+
+        private fun dispatchError(callbackId: String, message: String) {
+            val errObj = JSONObject().apply { put("error", message) }
+            val js = "window.__cryndalGmDispatch && window.__cryndalGmDispatch(${JSONObject.quote(callbackId)}, false, ${JSONObject.quote(errObj.toString())});"
+            mainHandler.post { webView.evaluateJavascript(js, null) }
+        }
+
+        private fun readBoundedUtf8(input: InputStream?, maxBytes: Int): String {
+            if (input == null) return ""
+            return input.use { stream ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (total < maxBytes) {
+                    val toRead = minOf(buf.size, maxBytes - total)
+                    val n = stream.read(buf, 0, toRead)
+                    if (n <= 0) break
+                    out.write(buf, 0, n)
+                    total += n
+                }
+                out.toString(StandardCharsets.UTF_8.name())
+            }
         }
     }
 }
