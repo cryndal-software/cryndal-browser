@@ -39,10 +39,10 @@ class WebNotificationService : Service() {
             }
             try {
                 ContextCompat.startForegroundService(appCtx, intent)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 try {
                     appCtx.startService(intent)
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -55,7 +55,7 @@ class WebNotificationService : Service() {
             }
             try {
                 appCtx.startService(intent)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
 
@@ -99,11 +99,11 @@ class WebNotificationService : Service() {
     private fun stopServiceCleanly() {
         try {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             try {
                 @Suppress("DEPRECATION")
                 stopForeground(true)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         isRunning = false
@@ -123,10 +123,10 @@ class WebNotificationService : Service() {
         }
         try {
             ServiceCompat.startForeground(this, Notify.WEB_BG_SERVICE_ID, notification, type)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             try {
                 startForeground(Notify.WEB_BG_SERVICE_ID, notification)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
     }

@@ -14,7 +14,10 @@
 package com.cryndal.browser
 
 import android.app.Application
+import android.content.Context
+import android.util.Log
 import android.webkit.WebView
+import androidx.work.Configuration
 import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
@@ -23,17 +26,36 @@ import com.cryndal.browser.security.Backup
 import com.cryndal.browser.watch.WatchScheduler
 import com.cryndal.browser.watch.WatchStore
 
-class CryndalApp : Application() {
+class CryndalApp : Application(), Configuration.Provider {
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setMinimumLoggingLevel(if (BuildConfig.DEBUG) Log.DEBUG else Log.ERROR)
+            .build()
+
+    override fun attachBaseContext(base: Context?) {
+        super.attachBaseContext(base)
+        runSafe("attachBaseContext") { CrashReporter.install(this) }
+    }
+
     override fun onCreate() {
         super.onCreate()
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-        Backup.applyPendingWebViewRestore(this)
-        Trace.init(this)
-        Lang.init(this, PrefsStore.prefs(this))
+        runSafe("installCrashReporter") { CrashReporter.install(this) }
+        runSafe("WebViewDebug") { WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG) }
+        runSafe("Backup.applyPendingWebViewRestore") { Backup.applyPendingWebViewRestore(this) }
+        runSafe("Trace.init") { Trace.init(this) }
+        runSafe("Lang.init") { Lang.init(this, PrefsStore.prefs(this)) }
         Thread {
-            AdBlock.init(this)
-            WatchStore.init(this)
-            WatchScheduler.sync(this)
+            runSafe("AdBlock.init") { AdBlock.init(this) }
+            runSafe("WatchStore.init") { WatchStore.init(this) }
+            runSafe("WatchScheduler.sync") { WatchScheduler.sync(this) }
         }.start()
+    }
+
+    private fun runSafe(tag: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            CrashReporter.record(this, "CryndalApp.$tag", t)
+        }
     }
 }

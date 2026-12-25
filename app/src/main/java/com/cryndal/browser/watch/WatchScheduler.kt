@@ -14,6 +14,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.cryndal.browser.CrashReporter
 import java.util.concurrent.TimeUnit
 
 object WatchScheduler {
@@ -22,16 +23,29 @@ object WatchScheduler {
     private const val PREF_LAST_SCHEDULED_UNMETERED = "watch_last_unmetered"
 
     fun sync(context: Context) {
+        try {
+            syncInternal(context)
+        } catch (t: Throwable) {
+            CrashReporter.record(context, "WatchScheduler.sync", t)
+        }
+    }
+
+    private fun syncInternal(context: Context) {
         val enabledMonitors = WatchStore.init(context).filter { it.enabled }
         val wm = try {
             WorkManager.getInstance(context.applicationContext)
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            CrashReporter.record(context, "WatchScheduler.getInstance", t)
             return
         }
 
         if (enabledMonitors.isEmpty()) {
-            wm.cancelUniqueWork(PERIODIC_WORK_NAME)
-            saveSchedulePrefs(context, 0, false)
+            try {
+                wm.cancelUniqueWork(PERIODIC_WORK_NAME)
+                saveSchedulePrefs(context, 0, false)
+            } catch (t: Throwable) {
+                CrashReporter.record(context, "WatchScheduler.cancel", t)
+            }
             return
         }
 
@@ -64,8 +78,12 @@ object WatchScheduler {
         } else {
             ExistingPeriodicWorkPolicy.KEEP
         }
-        wm.enqueueUniquePeriodicWork(PERIODIC_WORK_NAME, policy, request)
-        saveSchedulePrefs(context, minIntervalMin, allRequireUnmetered)
+        try {
+            wm.enqueueUniquePeriodicWork(PERIODIC_WORK_NAME, policy, request)
+            saveSchedulePrefs(context, minIntervalMin, allRequireUnmetered)
+        } catch (t: Throwable) {
+            CrashReporter.record(context, "WatchScheduler.enqueue", t)
+        }
     }
 
     private fun saveSchedulePrefs(context: Context, intervalMin: Long, unmetered: Boolean) {

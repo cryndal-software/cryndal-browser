@@ -84,11 +84,32 @@ class MainActivity : ComponentActivity() {
                 super.onCreate(null)
             } catch (_: Throwable) {}
         }
-        RefreshRate.apply(this)
-        Pot.setHostActivity(this)
-        handleIncomingIntent(intent, isLaunch = true)
+        runSafe("RefreshRate.apply") { RefreshRate.apply(this) }
+        runSafe("Pot.setHostActivity") { Pot.setHostActivity(this) }
+        runSafe("handleIncomingIntent") { handleIncomingIntent(intent, isLaunch = true) }
 
-        setContent {
+        try {
+            setContent {
+                StartupContent()
+            }
+        } catch (t: Throwable) {
+            CrashReporter.record(this, "MainActivity.setContent", t)
+            try {
+                setContentView(android.widget.TextView(this).apply {
+                    text = "ক্রিন্ডাল ব্রাউজার চালু করা যায়নি।\n" +
+                        "বিস্তারিত: Download/CryndalBrowser/Cryndal-Browser-crash.txt"
+                    textSize = 16f
+                    setPadding(48, 96, 48, 48)
+                })
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    @androidx.compose.runtime.Composable
+    private fun StartupContent() {
+        run {
             val themeMode by viewModel.themeMode.collectAsState()
             val materialYou by viewModel.materialYou.collectAsState()
             val langCode by Lang.langFlow.collectAsState()
@@ -361,25 +382,33 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent, isLaunch = false)
+        runSafe("onNewIntent") { handleIncomingIntent(intent, isLaunch = false) }
     }
 
     override fun onResume() {
         super.onResume()
-        RefreshRate.apply(this)
-        viewModel.resumeWebViews()
-        viewModel.refreshDefaultBrowserStatus()
+        runSafe("onResume.RefreshRate") { RefreshRate.apply(this) }
+        runSafe("onResume.resumeWebViews") { viewModel.resumeWebViews() }
+        runSafe("onResume.refreshDefaultBrowserStatus") { viewModel.refreshDefaultBrowserStatus() }
     }
 
     override fun onPause() {
-        viewModel.saveSession(sync = true)
-        viewModel.pauseWebViews()
+        runSafe("onPause.saveSession") { viewModel.saveSession(sync = true) }
+        runSafe("onPause.pauseWebViews") { viewModel.pauseWebViews() }
         super.onPause()
     }
 
     override fun onDestroy() {
-        Pot.setHostActivity(null)
+        runSafe("onDestroy.Pot") { Pot.setHostActivity(null) }
         super.onDestroy()
+    }
+
+    private inline fun runSafe(tag: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            CrashReporter.record(this, "MainActivity.$tag", t)
+        }
     }
 
     private fun handleIncomingIntent(intent: Intent?, isLaunch: Boolean) {

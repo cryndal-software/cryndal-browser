@@ -82,6 +82,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.cryndal.browser.BuildConfig
+import com.cryndal.browser.CrashReporter
 import com.cryndal.browser.MainActivity
 import com.cryndal.browser.R
 import com.cryndal.browser.ai.AiAttachment
@@ -738,10 +739,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     val webNotifPermissionEvents: SharedFlow<Unit> = _webNotifPermissionEvents.asSharedFlow()
 
     init {
-        Lang.init(appCtx, prefs)
+        safeInit("Lang.init") { Lang.init(appCtx, prefs) }
         val rawUa = try {
             WebSettings.getDefaultUserAgent(appCtx)
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            CrashReporter.record(appCtx, "BrowserViewModel.defaultUserAgent", t)
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
         }
         uaMobile = cleanWebViewUserAgent(rawUa)
@@ -750,43 +752,66 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         uaDesktop = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVer Safari/537.36"
         uaTablet = "Mozilla/5.0 (Linux; Android 14; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVer Safari/537.36"
 
-        configureServiceWorkers()
-        refreshProfileHeader()
-        reloadPrefsLists()
-        loadAiChatSessions()
-        _savedPages.value = loadSavedPages()
-        _menuItems.value = loadMenuConfig()
-        PrefsStore.refreshDownloads(appCtx)
-        syncYouTubeTheme()
-        ExtensionsEngine.init(appCtx)
-        _activeExtensionsCount.value = ExtensionsEngine.activeCount(appCtx)
-
-        viewModelScope.launch(Dispatchers.IO) {
-            AdBlock.init(appCtx)
-            AdBlock.maybeAutoUpdateOnWifi(appCtx)
+        safeInit("configureServiceWorkers") { configureServiceWorkers() }
+        safeInit("refreshProfileHeader") { refreshProfileHeader() }
+        safeInit("reloadPrefsLists") { reloadPrefsLists() }
+        safeInit("loadAiChatSessions") { loadAiChatSessions() }
+        safeInit("loadSavedPages") { _savedPages.value = loadSavedPages() }
+        safeInit("loadMenuConfig") { _menuItems.value = loadMenuConfig() }
+        safeInit("refreshDownloads") { PrefsStore.refreshDownloads(appCtx) }
+        safeInit("syncYouTubeTheme") { syncYouTubeTheme() }
+        safeInit("ExtensionsEngine.init") { ExtensionsEngine.init(appCtx) }
+        safeInit("ExtensionsEngine.activeCount") {
+            _activeExtensionsCount.value = ExtensionsEngine.activeCount(appCtx)
         }
 
-        viewModelScope.launch {
-            Downloader.completedEvents.collect { ev ->
-                if (ev.selfUpdate && ev.uri != null) {
-                    _apkInstallEvents.tryEmit(ev.uri)
-                } else {
-                    _doneBanner.value = DoneBannerData(
-                        name = ev.name,
-                        uriString = ev.uri?.toString().orEmpty(),
-                        mime = ev.mime
-                    )
-                    delay(9000)
-                    if (_doneBanner.value?.name == ev.name) {
-                        _doneBanner.value = null
-                    }
-                }
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                AdBlock.init(appCtx)
+                AdBlock.maybeAutoUpdateOnWifi(appCtx)
+            } catch (t: Throwable) {
+                CrashReporter.record(appCtx, "BrowserViewModel.AdBlockInit", t)
             }
         }
 
-        restoreSessionOrOpenHome()
-        if (holders.none { it.isIncognito }) {
-            clearIncognitoFootprint()
+        viewModelScope.launch {
+            try {
+                Downloader.completedEvents.collect { ev ->
+                    if (ev.selfUpdate && ev.uri != null) {
+                        _apkInstallEvents.tryEmit(ev.uri)
+                    } else {
+                        _doneBanner.value = DoneBannerData(
+                            name = ev.name,
+                            uriString = ev.uri?.toString().orEmpty(),
+                            mime = ev.mime
+                        )
+                        delay(9000)
+                        if (_doneBanner.value?.name == ev.name) {
+                            _doneBanner.value = null
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                CrashReporter.record(appCtx, "BrowserViewModel.downloadEvents", t)
+            }
+        }
+
+        safeInit("restoreSessionOrOpenHome") { restoreSessionOrOpenHome() }
+        if (holders.isEmpty()) {
+            safeInit("fallbackOpenHome") { openTab(null, false) }
+        }
+        safeInit("clearIncognitoFootprint") {
+            if (holders.none { it.isIncognito }) {
+                clearIncognitoFootprint()
+            }
+        }
+    }
+
+    private inline fun safeInit(tag: String, block: () -> Unit) {
+        try {
+            block()
+        } catch (t: Throwable) {
+            CrashReporter.record(appCtx, "BrowserViewModel.$tag", t)
         }
     }
 
@@ -1069,7 +1094,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 try {
                     ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE_NAME)
                     WebViewCompat.setProfile(this, INCOGNITO_PROFILE_NAME)
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
             applyWebSettings(this, h.url, h.isIncognito)
@@ -1228,7 +1253,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val cm = if (isIncognito && isMultiProfileSupported()) {
             try {
                 WebViewCompat.getProfile(web).cookieManager
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
                 CookieManager.getInstance()
             }
         } else {
@@ -2108,7 +2133,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     WebSettingsCompat.setUserAgentMetadata(settings, mobileMeta)
                 }
             }
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
@@ -2445,7 +2470,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun isMultiProfileSupported(): Boolean = try {
         WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         false
     }
 
@@ -2461,7 +2486,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     profile.webStorage.deleteAllData()
                 }
                 store.deleteProfile(INCOGNITO_PROFILE_NAME)
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
         }
         // Intentionally do NOT call global CookieManager.removeAllCookies()/removeSessionCookies()
@@ -7292,25 +7317,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun syncWebNotificationService() {
-        val count = countGrantedNotificationTabs()
-        WebNotificationService.sync(appCtx, count)
+        try {
+            val count = countGrantedNotificationTabs()
+            WebNotificationService.sync(appCtx, count)
+        } catch (t: Throwable) {
+            CrashReporter.record(appCtx, "BrowserViewModel.syncWebNotificationService", t)
+        }
     }
 
     fun warmUpNotificationTabs(context: Context) {
-        if (!prefs.getBoolean("web_notifications", true) ||
-            !prefs.getBoolean("bg_web_notifications", true) ||
-            !Notify.allowed(appCtx)
-        ) return
+        try {
+            if (!prefs.getBoolean("web_notifications", true) ||
+                !prefs.getBoolean("bg_web_notifications", true) ||
+                !Notify.allowed(appCtx)
+            ) return
 
-        holders.forEach { h ->
-            if (shouldKeepTabAlive(h) && h.webView == null) {
-                try {
-                    getOrCreateWebView(context, h.id)
-                } catch (_: Exception) {
+            holders.forEach { h ->
+                if (shouldKeepTabAlive(h) && h.webView == null) {
+                    try {
+                        getOrCreateWebView(context, h.id)
+                    } catch (_: Throwable) {
+                    }
                 }
             }
+            syncWebNotificationService()
+        } catch (t: Throwable) {
+            CrashReporter.record(appCtx, "BrowserViewModel.warmUpNotificationTabs", t)
         }
-        syncWebNotificationService()
     }
 
     fun isSiteNotificationsAllowed(url: String, isIncognito: Boolean): Boolean {

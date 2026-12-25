@@ -54,6 +54,27 @@
     @kotlinx.serialization.Serializable class *;
 }
 
+# --- Kotlin Serialization / Navigation typed routes ---
+-keepclassmembers class com.cryndal.browser.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.cryndal.browser.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep class com.cryndal.browser.**$$serializer { *; }
+-keep class com.cryndal.browser.ui.*Route { *; }
+-keep class com.cryndal.browser.ui.**Route { *; }
+
+# --- WorkManager / Room ---
+-keep class com.cryndal.browser.watch.WatchWorker { *; }
+-keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class androidx.work.impl.model.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.work.ListenableWorker { *; }
+
+# --- AndroidX WebKit (optional features are called through reflection/version checks) ---
+-keep class androidx.webkit.** { *; }
+
 # --- Media3 / ExoPlayer & Biometric ---
 -dontwarn androidx.media3.**
 -dontwarn androidx.biometric.**

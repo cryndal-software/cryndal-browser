@@ -11,6 +11,7 @@ package com.cryndal.browser.watch
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.cryndal.browser.CrashReporter
 
 class WatchWorker(
     appContext: Context,
@@ -29,7 +30,8 @@ class WatchWorker(
             }
             WatchScheduler.sync(applicationContext)
             Result.success()
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            CrashReporter.record(applicationContext, "WatchWorker.doWork", t)
             Result.retry()
         }
     }
