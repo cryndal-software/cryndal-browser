@@ -12,7 +12,7 @@
 -->
 
 <div align="center">
-  <a href="https://cryndal-software.github.io/cryndal-browser/">
+  <a href="https://cryndal.xyz/browser">
     <img src="docs/banner.png" alt="Cryndal Browser — A fast, light web browser for Android" width="100%" />
   </a>
 
@@ -23,12 +23,12 @@
   <p>
     <strong>A fast, privacy-first, open-source Android browser rebuilt in Kotlin &amp; Jetpack Compose.</strong>
     <br />
-    Powerful ad blocker · Zero telemetry · Built-in Media3 player with PiP · Smart media downloader · Encrypted password vault · BYOK AI assistant
+    Powerful ad blocker · Zero telemetry · Built-in Media3 1.7.1 player with PiP, 10-bit video &amp; 5.1 audio · Smart media downloader · Cryndal Watch page monitor · Encrypted password vault · BYOK AI assistant
   </p>
 
   <p>
     <a href="https://github.com/cryndal-software/cryndal-browser/releases">
-      <img src="https://img.shields.io/badge/Version-3.2.1-0B57D0?style=flat-square" alt="Version 3.2.1" />
+      <img src="https://img.shields.io/badge/Version-3.3.0-0B57D0?style=flat-square" alt="Version 3.3.0" />
     </a>
     <a href="https://github.com/cryndal-software/cryndal-browser/actions/workflows/build.yml">
       <img src="https://img.shields.io/github/actions/workflow/status/cryndal-software/cryndal-browser/build.yml?branch=main&style=flat-square&label=Build" alt="Build Status" />
@@ -44,7 +44,7 @@
   </p>
 
   <p>
-    <a href="https://cryndal-software.github.io/cryndal-browser/">Website</a>
+    <a href="https://cryndal.xyz/browser">Website</a>
     ·
     <a href="https://github.com/cryndal-software/cryndal-browser/releases/latest">Latest Releases</a>
     ·
@@ -59,7 +59,7 @@
 ---
 
 > [!TIP]
-> **Cryndal Browser v3.2.1 (`versionCode 321`) is here.** YouTube downloads now open in **Cryndal Tube**. If the Tube app is missing, the browser finds its latest release, downloads it with a progress bar, verifies the APK and offers to install it, with retry and cancel. YouTube and Netflix pages keep their own player instead of being taken over by the built-in one, and the new Tube strings are translated into all 20 interface languages.
+> **Cryndal Browser v3.3.0 (`versionCode 330`) is here.** It adds **Cryndal Watch** page monitoring with snapshots, diffs, background checks and optional AI summaries, **site web notifications** with per-site and global switches plus background sync, and a major **security hardening pass**. The player upgrades to **Media3 1.7.1 + nextlib media3ext 1.7.1-0.9.0** with native FFmpeg decoders for 10-bit video, 5.1 surround audio and more formats. It also fixes the immediate startup crash and writes crash reports to `Download/CryndalBrowser/Cryndal-Browser-crash.txt`.
 
 ---
 
@@ -67,7 +67,7 @@
 
 **Cryndal Browser** is a lightweight, open-source web browser for Android built around the device's **Android System WebView** rather than bundling a second copy of Chromium. This keeps the app compact, responsive, and memory-efficient while delivering desktop-class browsing tools, a powerful ad blocker, media playback, and downloads in one clean Material 3 interface.
 
-The built-in ad blocker goes beyond host lists: subscribe to EasyList, EasyPrivacy, Peter Lowe's list, Fanboy's Annoyance & Popup List or any list by URL, write your own ABP / EasyList rules, hide empty ad boxes, stop popups, popunders and tap redirects, and allow sites you trust. The redesigned video player adds picture-in-picture, rotation modes, a quality picker with HLS/DASH master playlist selection, codec info and external player handoff.
+The built-in ad blocker goes beyond host lists: subscribe to EasyList, EasyPrivacy, Peter Lowe's list, Fanboy's Annoyance & Popup List or any list by URL, write your own ABP / EasyList rules, hide empty ad boxes, stop popups, popunders and tap redirects, and allow sites you trust. The redesigned video player adds picture-in-picture, rotation modes, a quality picker with HLS/DASH master playlist selection, codec info and external player handoff, and native FFmpeg decoders play 10-bit video, 5.1 surround audio, any audio format and higher-quality media formats. **Cryndal Watch** monitors pages for changes with snapshots, diffs, robots.txt-aware background checks and optional AI summaries, site notifications stay in sync while granted tabs are open, and the 3.3.0 build hardens web bridges, app endpoints, AI keys, credentials and backups.
 
 There are **no ads, no analytics SDKs, no account requirements, and no hidden tracking**.
 
@@ -100,20 +100,27 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 - **JavaScript Dialogs & Permissions**: `alert`, `confirm`, `prompt` and the leave-page warning show as native dialogs, site permission requests are answered in-app, and `data:` URL downloads are saved.
 
 ### Media Player & Smart Downloads
-- **Built-in Media3 ExoPlayer**: Plays `MP4`, `WebM`, `MKV`, `MOV`, `MP3`, `M4A`, `HLS (.m3u8)`, and `DASH (.mpd)` streams with gesture controls (brightness, volume, seek), aspect ratio modes (`Fit`, `Fill`, `Stretch`), `0.5x`–`2.0x` playback speed, audio track switching, subtitles, loop and screen lock.
+- **Built-in Media3 1.7.1 ExoPlayer**: Plays `MP4`, `WebM`, `MKV`, `MOV`, `MP3`, `M4A`, `HLS (.m3u8)`, and `DASH (.mpd)` streams with gesture controls (brightness, volume, seek), aspect ratio modes (`Fit`, `Fill`, `Stretch`), `0.5x`–`2.0x` playback speed, audio track switching, subtitles, loop and screen lock. Native FFmpeg decoders from **nextlib media3ext 1.7.1-0.9.0** extend playback to **10-bit video**, **5.1 surround audio**, any audio format and higher-quality media formats.
 - **Picture-in-Picture, Rotation & Quality Picker**: Picture-in-picture on Android 8.0+, rotation modes (auto sensor, landscape, portrait), and a video quality menu with Auto (High), Highest or a specific resolution that picks the right HLS/DASH master playlist and remembers your choice.
 - **Decoder & Stream Info**: Choose Auto, HW, SW or legacy decoder with automatic hardware-to-software fallback, see resolution, video/audio codec and stream format, open the stream in an external player (VLC/MX) or the browser, and get clear messages for 403/401 blocks, expired links, network errors and unsupported codecs.
 - **Categorized Website Media Sniffer**: Scans webpages (including DOM elements, lazy attributes, posters, iframes, and cross-origin network/resource streams), finds the best HLS/DASH master playlist, ranks video quality variants, stops listing the same stream twice, and organizes detected media into **Videos**, **Photos** (with live grid previews), **Audio**, and **Files** tabs.
-- **Multi-Connection Downloader**: Built-in parallel HTTP downloader with pause/resume, progress notifications, and optional handoff to external download managers (such as ADM or 1DM).
+- **Multi-Connection Downloader**: Built-in parallel HTTP downloader with pause/resume, progress notifications, and optional handoff to external download managers (such as ADM or 1DM). Blob and `data:` downloads ask for confirmation before starting, and download completion broadcasts are protected by a signature-level permission.
 - **YouTube via Cryndal Tube**: The YouTube download button opens the video in **Cryndal Tube**, which resolves streams up to 4K and 320KBPS Audio. If the Tube app is not installed, the browser downloads its latest release from GitHub, checks the APK and offers to install it, with a progress bar, retry and cancel.
+
+### Cryndal Watch & Site Notifications
+- **Cryndal Watch page monitor**: Save a public page URL with a label and an interval from every 15 minutes to every 24 hours, and optionally enter a CSS selector or pick a section straight from the open page with a live preview. Each check keeps a snapshot and shows a before/after diff; ignore number-only noise, respect `robots.txt`, `Crawl-delay`, `Retry-After` and per-host cooldowns, use HTTP cache headers, and choose to check only on unmetered networks. WorkManager runs checks in the background and changes trigger a notification that opens the page; an optional AI summary describes what changed.
+- **Site web notifications with background sync**: Sites request notification permission with an **Allow / Block** prompt. A per-site switch lives in the site panel and global switches sit in Settings; Android 13+ asks for the system notification permission when needed. A foreground data-sync service keeps notifications alive while granted tabs are open, tapping a notification opens the page, and incognito notifications are cleared when the tab closes.
 
 ### Privacy, Security & Developer Tools
 - **Site Panel**: Shows the encrypted connection, blocked, popup and redirect counts, per-site switches to allow ads or redirects, JavaScript, images and desktop site toggles, reader mode, view source, save offline, clear site cookies and a shortcut to Block settings.
 - **Inspector Tools**: Live **Network Log** (showing allowed vs. blocked requests) and **Resource Sniffer** for inspecting page assets.
 - **SSL Certificate Warnings**: Alerts you before loading sites with untrusted or invalid certificates.
-- **Encrypted Password Vault & Autofill**: Credentials are encrypted locally using the **Android Keystore**, protected behind **Biometric / Device Lock** authentication, with one-tap login autofill and passphrase-encrypted full backups.
+- **Hardened Web Bridges & Network Policy**: JavaScript bridges validate a fresh random token per tab and page-facing bridges are blocked in incognito where appropriate. App-owned update, translation and AI endpoints require HTTPS with system CAs, while normal browsing keeps cleartext HTTP and user-installed certificates such as AdGuard. Userscript and extension HTTP requests go through a pinned, DNS-rebinding-safe client that resolves DNS once, rejects private, loopback and reserved addresses and verifies TLS and hostnames without automatic redirects.
+- **Encrypted Password Vault & Autofill**: Credentials are encrypted locally using the **Android Keystore**, protected behind **Biometric / Device Lock** authentication, with one-tap login autofill and passphrase-encrypted full backups. Saved logins, autofill and backup export/restore were hardened in 3.3.0 and covered by new tests.
+- **Keystore-Encrypted AI Keys & Hardened Backups**: Custom AI provider keys are stored with Android Keystore-backed encryption instead of plain preferences. System backup rules exclude sensitive preferences, app WebView data and databases, fewer components are exported, and the download inbox requires a signature-level permission.
 - **Full Encrypted Backup**: One AES-256-GCM backup file, with each part chosen by you: settings, profile, passwords, bookmarks, history, tabs and site logins. Open it on a new phone to restore.
 - **One-Tap Data Clear**: Wipe history, cookies, cache, and site data directly from Settings.
+- **Guarded Startup & Crash Reports**: WorkManager initializes lazily instead of during startup, startup paths are guarded, and unexpected crashes are written to `Download/CryndalBrowser/Cryndal-Browser-crash.txt` with an internal copy.
 
 ### Productivity & BYOK AI Assistant
 - **Bring-Your-Own-Key (BYOK) AI Assistant**: Connect your own API keys (stored locally on your device) across **72 supported providers** — including **OpenAI, Anthropic Claude, OpenRouter, DeepSeek, Groq, Mistral, xAI Grok, Perplexity, GitHub Models, Hugging Face, Cloudflare AI**, and custom OpenAI-compatible or local endpoints — with configurable thinking levels, page-context Q&A, prompt chips, start-page AI search, and file/image attachments.
@@ -130,7 +137,9 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 | **UI Framework** | Jetpack Compose + Material Design 3 (`Compose BOM 2025.05.00`) |
 | **Navigation** | Navigation Compose (`2.9.0`) with type-safe `@Serializable` routes |
 | **Web Engine** | Android System WebView (hardware-accelerated, custom inset & client handling) |
-| **Media Playback** | AndroidX Media3 (`ExoPlayer`, `HLS`, `DASH`, `1.6.1`) |
+| **Media Playback** | AndroidX Media3 (`ExoPlayer`, `HLS`, `DASH`, `1.7.1`) |
+| **Media Extensions** | nextlib media3ext (`1.7.1-0.9.0`) native FFmpeg decoders: 10-bit video, 5.1 surround audio, more formats |
+| **Background Work** | AndroidX WorkManager (`2.10.1`) for Cryndal Watch checks |
 | **Security** | Android Keystore AES encryption + AndroidX Biometric (`1.1.0`) |
 | **QR & Utilities** | ZXing Core (`3.5.3`), Kotlin Serialization (`1.8.1`), Coroutines / `StateFlow` |
 | **Build System** | Gradle `9.9.3` (Kotlin DSL) · AGP `9.1.1` · Min SDK `21` · Target/Compile SDK `36` |
@@ -139,15 +148,16 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 
 - `ai/` — Multi-provider BYOK AI client, prompt context, and attachment handling (`AiAssistant.kt`)
 - `core/` — Ad blocker, localization (`Lang.kt`, `Langs.kt`), preferences, favicon & QR helpers, APK `FileProvider`, display refresh rate
-- `media/` — Media scanner (`MediaFinder.kt`), multi-threaded `Downloader.kt`, `DownloadService.kt`, YouTube resolver (`Tube.kt`), MP4 `Muxer.kt`, external downloaders, and GitHub `Updater.kt`
-- `security/` — Keystore credential vault (`Creds.kt`), `Autofill.kt`, biometric `Lock.kt`, and encrypted `Backup.kt`
-- `ui/` — Compose screens & ViewModel (`browser/`, `settings/`, `profile/`, `passwords/`, `player/`, `theme/`)
+- `media/` — Media scanner (`MediaFinder.kt`), multi-threaded `Downloader.kt`, `DownloadService.kt`, `DownloadInbox.kt`, `WebNotificationService.kt`, YouTube resolver (`Tube.kt`), MP4 `Muxer.kt`, external downloaders, and GitHub `Updater.kt`
+- `security/` — Keystore credential vault (`Creds.kt`), `Autofill.kt`, biometric `Lock.kt`, encrypted `Backup.kt`, `AiKeyStore.kt`, `PinnedHttpClient.kt`, `SystemTls.kt` and `WebSecurity.kt`
+- `watch/` — Cryndal Watch engine, `WatchWorker.kt`, `WatchScheduler.kt`, `WatchStore.kt`, `WatchDiffEngine.kt`, `WatchHtmlExtractor.kt`, `WatchRobotsPolicy.kt` and `WatchAiSummarizer.kt`
+- `ui/` — Compose screens & ViewModel (`browser/`, `settings/`, `profile/`, `passwords/`, `player/`, `watch/`, `theme/`), plus `CrashReporter.kt` at the root package
 
 ---
 
 ## Download & Installation
 
-1. Visit the [**Releases**](https://github.com/cryndal-software/cryndal-browser/releases) page or [**cryndal-software.github.io/cryndal-browser**](https://cryndal-software.github.io/cryndal-browser/).
+1. Visit the [**Releases**](https://github.com/cryndal-software/cryndal-browser/releases) page or [**cryndal.xyz/browser**](https://cryndal.xyz/browser).
 2. Download the latest `CryndalBrowser-*.apk` asset.
 3. Open the APK on your Android 5.0+ device and allow installation from your file manager or browser when prompted.
 
