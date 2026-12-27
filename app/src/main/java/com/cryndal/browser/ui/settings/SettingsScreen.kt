@@ -131,7 +131,8 @@ fun SettingsScreen(
     onBackupRestored: () -> Unit = {},
     onOpenExtensions: () -> Unit = {},
     onOpenAdBlock: () -> Unit = {},
-    onOpenWatch: () -> Unit = {}
+    onOpenWatch: () -> Unit = {},
+    onOpenSiteNotifications: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -174,8 +175,6 @@ fun SettingsScreen(
     }
     var pullToRefresh by remember { mutableStateOf(prefs.getBoolean("pull_refresh", true)) }
     var videoPlayerEnabled by remember { mutableStateOf(prefs.getBoolean("video_player", true)) }
-    var webNotifications by remember { mutableStateOf(prefs.getBoolean("web_notifications", true)) }
-    var bgWebNotifications by remember { mutableStateOf(prefs.getBoolean("bg_web_notifications", true)) }
     var browserEngine by remember { mutableStateOf(WebEngine.currentMode(prefs)) }
     var webViewProvider by remember { mutableStateOf("Android WebView") }
     var chromeInstalled by remember { mutableStateOf(false) }
@@ -278,25 +277,6 @@ fun SettingsScreen(
             pendingRestoreUri = uri
             backupPass = ""
             pendingPassphraseFor = "restore"
-        }
-    }
-
-    val webNotifPermLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            webNotifications = true
-            prefs.edit().putBoolean("web_notifications", true).apply()
-            onSettingsChanged()
-        } else {
-            webNotifications = false
-            prefs.edit().putBoolean("web_notifications", false).apply()
-            Toast.makeText(
-                context,
-                Lang.t("নোটিফিকেশনের অনুমতি দেওয়া হয়নি"),
-                Toast.LENGTH_SHORT
-            ).show()
-            onSettingsChanged()
         }
     }
 
@@ -638,39 +618,23 @@ fun SettingsScreen(
                             }
                         )
                         SectionDivider()
-                        SettingsSwitchRow(
+                        val webNotifEnabled = prefs.getBoolean("web_notifications", true)
+                        val notifEntries = prefs.all.entries.filter {
+                            it.key.startsWith("web_notif_perm_") && (it.value == "granted" || it.value == "denied")
+                        }
+                        val notifAllowedCount = notifEntries.count { it.value == "granted" }
+                        val notifBlockedCount = notifEntries.count { it.value == "denied" }
+                        SettingsRow(
                             iconRes = R.drawable.ic_notifications,
                             title = Lang.t("ওয়েবসাইট নোটিফিকেশন"),
-                            subtitle = Lang.t("ওয়েবসাইটগুলোকে নোটিফিকেশন পাঠানোর অনুমতি জিজ্ঞাসা করতে দিন"),
-                            checked = webNotifications,
-                            tag = "settings_web_notifications_switch",
-                            onCheckedChange = { enabled ->
-                                if (enabled && Build.VERSION.SDK_INT >= 33 &&
-                                    ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.POST_NOTIFICATIONS
-                                    ) != PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    webNotifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    webNotifications = enabled
-                                    prefs.edit().putBoolean("web_notifications", enabled).apply()
-                                    onSettingsChanged()
-                                }
-                            }
-                        )
-                        SectionDivider()
-                        SettingsSwitchRow(
-                            iconRes = R.drawable.ic_notifications,
-                            title = Lang.t("ব্যাকগ্রাউন্ড নোটিফিকেশন সিঙ্ক"),
-                            subtitle = Lang.t("অন্য অ্যাপে থাকলেও বা ব্রাউজার ব্যাকগ্রাউন্ডে গেলেও নোটিফিকেশন আসবে"),
-                            checked = bgWebNotifications && webNotifications,
-                            tag = "settings_bg_web_notifications_switch",
-                            onCheckedChange = { enabled ->
-                                bgWebNotifications = enabled
-                                prefs.edit().putBoolean("bg_web_notifications", enabled).apply()
-                                onSettingsChanged()
-                            }
+                            subtitle = if (!webNotifEnabled) {
+                                Lang.t("বন্ধ আছে")
+                            } else {
+                                "${Lang.t("অনুমোদিত")}: $notifAllowedCount · ${Lang.t("ব্লক করা")}: $notifBlockedCount"
+                            },
+                            tag = "settings_web_notifications_row",
+                            trailingChevron = true,
+                            onClick = onOpenSiteNotifications
                         )
                         SectionDivider()
                         SettingsRow(

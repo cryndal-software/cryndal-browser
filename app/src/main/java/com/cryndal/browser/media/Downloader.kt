@@ -286,7 +286,6 @@ object Downloader {
                     )
                 }
                 emitCompleted(name, uri, parsedMime, false)
-                toast(appCtx, Lang.t("ডাউনলোড সম্পন্ন") + ": " + name)
             } catch (_: Exception) {
                 toast(appCtx, Lang.t("নেটওয়ার্ক সমস্যা, ফাইলটা নামানো যায়নি"))
             }
@@ -316,7 +315,6 @@ object Downloader {
         addTask(task)
         DownloadService.start(appCtx)
         Notify.start(appCtx, task)
-        toast(appCtx, Lang.t("ডাউনলোড শুরু হয়েছে: ") + task.name)
 
         Thread {
             runDownload(appCtx, url, ua, task, referer, isIncognito, cookieOverride)

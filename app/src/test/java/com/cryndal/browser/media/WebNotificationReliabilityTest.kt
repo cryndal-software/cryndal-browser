@@ -66,21 +66,36 @@ class WebNotificationReliabilityTest {
             .putString("web_notif_perm_https://example.com", "granted")
             .putString("web_notif_perm_https://denied.org", "denied")
             .putBoolean("web_notifications", true)
-            .putBoolean("bg_web_notifications", true)
             .commit()
 
+        // Default: no persistent background foreground service notification
+        assertFalse(vm.shouldKeepTabAliveInBackground(tabNormal))
+        assertFalse(vm.shouldKeepTabAlive(tabNormal))
+        // Still keeps granted tabs alive while switching tabs inside the app
+        assertTrue(vm.shouldKeepTabAliveInApp(tabNormal))
+        assertFalse("Incognito tabs must never stay alive in app", vm.shouldKeepTabAliveInApp(tabIncognito))
+        assertFalse("Home page should not stay alive as notification tab", vm.shouldKeepTabAliveInApp(tabHome))
+        assertFalse("Denied site must not stay alive", vm.shouldKeepTabAliveInApp(tabDenied))
+
+        // When user explicitly opts in to background keep-alive
+        prefs.edit().putBoolean(BrowserViewModel.PREF_WEB_NOTIF_BG_KEEP_ALIVE, true).commit()
         assertTrue(vm.shouldKeepTabAlive(tabNormal))
         assertFalse("Incognito tabs must never stay alive in background", vm.shouldKeepTabAlive(tabIncognito))
         assertFalse("Home page should not stay alive as notification tab", vm.shouldKeepTabAlive(tabHome))
         assertFalse("Denied site must not stay alive", vm.shouldKeepTabAlive(tabDenied))
 
-        // When user toggles off bg_web_notifications
-        prefs.edit().putBoolean("bg_web_notifications", false).commit()
+        // When user toggles off background keep-alive
+        prefs.edit().putBoolean(BrowserViewModel.PREF_WEB_NOTIF_BG_KEEP_ALIVE, false).commit()
         assertFalse(vm.shouldKeepTabAlive(tabNormal))
+        assertTrue(vm.shouldKeepTabAliveInApp(tabNormal))
 
         // When user toggles off web_notifications completely
-        prefs.edit().putBoolean("bg_web_notifications", true).putBoolean("web_notifications", false).commit()
+        prefs.edit()
+            .putBoolean(BrowserViewModel.PREF_WEB_NOTIF_BG_KEEP_ALIVE, true)
+            .putBoolean("web_notifications", false)
+            .commit()
         assertFalse(vm.shouldKeepTabAlive(tabNormal))
+        assertFalse(vm.shouldKeepTabAliveInApp(tabNormal))
     }
 
     @Test

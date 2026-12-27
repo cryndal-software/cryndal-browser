@@ -55,7 +55,6 @@ object Muxer {
         Downloader.addTask(task)
         DownloadService.start(appCtx)
         Notify.start(appCtx, task)
-        toast(appCtx, Lang.t("ডাউনলোড শুরু হয়েছে: ") + name)
 
         Thread {
             run(activity, appCtx, id, rows, from, name, task)

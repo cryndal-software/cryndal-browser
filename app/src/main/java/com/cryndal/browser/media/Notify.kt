@@ -27,7 +27,7 @@ import kotlin.math.abs
 
 object Notify {
     private const val CHANNEL = "downloads"
-    private const val WEB_CHANNEL = "web_sites"
+    const val WEB_CHANNEL = "web_sites"
     private const val WEB_BG_CHANNEL = "web_bg_sync"
     private const val WATCH_CHANNEL = "cryndal_watch"
     private const val INTERNAL_PREFS = "cryndal_internal"
@@ -93,11 +93,40 @@ object Notify {
         )
     }
 
-    fun allowed(context: Context): Boolean {
+    fun hasRuntimePermission(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < 33) return true
         return try {
             context.checkSelfPermission("android.permission.POST_NOTIFICATIONS") ==
                 PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun allowed(context: Context): Boolean {
+        if (!hasRuntimePermission(context)) return false
+        return try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null && Build.VERSION.SDK_INT >= 24) {
+                nm.areNotificationsEnabled()
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    fun isWebChannelEnabled(context: Context): Boolean {
+        if (!allowed(context)) return false
+        return try {
+            val nm = webManager(context) ?: return false
+            if (Build.VERSION.SDK_INT >= 26) {
+                val ch = nm.getNotificationChannel(WEB_CHANNEL)
+                ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+            } else {
+                true
+            }
         } catch (_: Exception) {
             true
         }
@@ -193,9 +222,13 @@ object Notify {
             b.setSmallIcon(R.drawable.ic_notifications)
                 .setContentTitle(cleanTitle)
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
                 .setContentIntent(pi)
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
+            if (Build.VERSION.SDK_INT < 26) {
+                b.setDefaults(Notification.DEFAULT_ALL)
+            }
             if (Build.VERSION.SDK_INT >= 21) {
                 b.setCategory(Notification.CATEGORY_MESSAGE)
             }

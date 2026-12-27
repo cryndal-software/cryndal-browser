@@ -55,12 +55,14 @@ import com.cryndal.browser.ui.ExtensionsRoute
 import com.cryndal.browser.ui.PasswordsRoute
 import com.cryndal.browser.ui.ProfileRoute
 import com.cryndal.browser.ui.SettingsRoute
+import com.cryndal.browser.ui.SiteNotificationsRoute
 import com.cryndal.browser.ui.WatchRoute
 import com.cryndal.browser.ui.adblock.AdBlockScreen
 import com.cryndal.browser.ui.browser.BrowserScreen
 import com.cryndal.browser.ui.browser.BrowserViewModel
 import com.cryndal.browser.ui.browser.PendingDownloadPerm
 import com.cryndal.browser.ui.extensions.ExtensionsScreen
+import com.cryndal.browser.ui.notifications.SiteNotificationsScreen
 import com.cryndal.browser.ui.passwords.PasswordsScreen
 import com.cryndal.browser.ui.player.PlayerActivity
 import com.cryndal.browser.ui.profile.ProfileScreen
@@ -310,7 +312,8 @@ class MainActivity : ComponentActivity() {
                                 onBackupRestored = { viewModel.markRestoredForRestart() },
                                 onOpenExtensions = { navController.navigate(ExtensionsRoute) },
                                 onOpenAdBlock = { navController.navigate(AdBlockRoute) },
-                                onOpenWatch = { navController.navigate(WatchRoute()) }
+                                onOpenWatch = { navController.navigate(WatchRoute()) },
+                                onOpenSiteNotifications = { navController.navigate(SiteNotificationsRoute) }
                             )
                         }
 
@@ -342,6 +345,14 @@ class MainActivity : ComponentActivity() {
                             AdBlockScreen(
                                 onBack = { navController.popBackStack() },
                                 onSettingsChanged = { viewModel.onSettingsUpdated() }
+                            )
+                        }
+
+                        composable<SiteNotificationsRoute> {
+                            SiteNotificationsScreen(
+                                onBack = { navController.popBackStack() },
+                                onSettingsChanged = { viewModel.onSettingsUpdated() },
+                                onOpenUrlInBrowser = { url -> viewModel.openTab(url, incognito = false) }
                             )
                         }
 
