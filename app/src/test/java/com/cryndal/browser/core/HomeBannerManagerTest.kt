@@ -58,8 +58,15 @@ class HomeBannerManagerTest {
         assertNotNull(HomeBannerManager.parseBannerJson(json, "en", "note-0", utcMs("2026-12-25T10:00:00Z")))
     }
 
+    private fun zoneMs(isoLocal: String, tz: TimeZone = TimeZone.getDefault()): Long {
+        val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+            timeZone = tz
+        }
+        return fmt.parse(isoLocal)!!.time
+    }
+
     @Test
-    fun `schedule startAt and endAt control banner visibility inclusive of end date`() {
+    fun `schedule startAt and endAt control banner visibility inclusive of end date in local timezone`() {
         val json = """
             {
               "id":"christmas-2026",
@@ -72,10 +79,10 @@ class HomeBannerManagerTest {
             }
         """.trimIndent()
 
-        assertNull(HomeBannerManager.parseBannerJson(json, "en", "", utcMs("2026-12-23T23:59:59Z")))
-        assertNotNull(HomeBannerManager.parseBannerJson(json, "en", "", utcMs("2026-12-24T00:00:00Z")))
-        assertNotNull(HomeBannerManager.parseBannerJson(json, "en", "", utcMs("2026-12-26T23:59:59Z")))
-        assertNull(HomeBannerManager.parseBannerJson(json, "en", "", utcMs("2026-12-27T00:00:00Z")))
+        assertNull(HomeBannerManager.parseBannerJson(json, "en", "", zoneMs("2026-12-23T23:59:59")))
+        assertNotNull(HomeBannerManager.parseBannerJson(json, "en", "", zoneMs("2026-12-24T00:00:00")))
+        assertNotNull(HomeBannerManager.parseBannerJson(json, "en", "", zoneMs("2026-12-26T23:59:59")))
+        assertNull(HomeBannerManager.parseBannerJson(json, "en", "", zoneMs("2026-12-27T00:00:00")))
     }
 
     @Test
@@ -531,7 +538,77 @@ class HomeBannerManagerTest {
     }
 
     @Test
-    fun `updated home-banner json preserves all items and configures new-year-2027 cleanly`() {
+    fun `local new year countdown and schedules adapt automatically across device timezones`() {
+        val origTz = TimeZone.getDefault()
+        try {
+            val zonesAndExpectedUtc = listOf(
+                "Asia/Dhaka" to "2026-12-31T18:00:00Z",
+                "Europe/London" to "2027-01-01T00:00:00Z",
+                "America/New_York" to "2027-01-01T05:00:00Z",
+                "America/Los_Angeles" to "2027-01-01T08:00:00Z",
+                "Pacific/Auckland" to "2026-12-31T11:00:00Z" // NZDT (+13:00 in Jan)
+            )
+            val json = """
+                {
+                  "v": 2,
+                  "items": [
+                    {
+                      "id":"ny-local",
+                      "enabled":true,
+                      "layout":"hero",
+                      "title":"Hello 2027!",
+                      "startAt":"2026-12-30",
+                      "endAt":"2027-01-02",
+                      "countdownTo":"2027-01-01T00:00:00"
+                    }
+                  ]
+                }
+            """.trimIndent()
+            for ((tzId, expectedUtc) in zonesAndExpectedUtc) {
+                val tz = TimeZone.getTimeZone(tzId)
+                TimeZone.setDefault(tz)
+                val nowMiddayLocal = zoneMs("2026-12-31T12:00:00", tz)
+                val res = HomeBannerManager.validateAndParseBundle(json, "en", nowMs = nowMiddayLocal)
+                assertEquals("Banner should be active in $tzId", 1, res.items.size)
+                assertEquals("Countdown mismatch in $tzId", utcMs(expectedUtc), res.items[0].countdownTo)
+                assertEquals(
+                    "End date should end at 23:59:59.999 local in $tzId",
+                    zoneMs("2027-01-02T23:59:59", tz) + 999L,
+                    res.items[0].endAtMs
+                )
+            }
+        } finally {
+            TimeZone.setDefault(origTz)
+        }
+    }
+
+    @Test
+    fun `dst spring forward and fall back days compute exact local boundaries`() {
+        val origTz = TimeZone.getDefault()
+        try {
+            val ny = TimeZone.getTimeZone("America/New_York")
+            TimeZone.setDefault(ny)
+
+            // 2027-03-14 in America/New_York is Spring Forward (23-hour day: EST -> EDT)
+            val springEnd = HomeBannerManager.parseScheduleTimestamp("2027-03-14", isEnd = true)
+            // 2027-03-15 00:00 EDT is 2027-03-15 04:00 UTC -> 23:59:59.999 is 03:59:59.999Z
+            assertEquals(utcMs("2027-03-15T03:59:59Z") + 999L, springEnd)
+            val springMidday = HomeBannerManager.parseScheduleTimestamp("2027-03-14T12:00:00", isEnd = false)
+            assertEquals(utcMs("2027-03-14T16:00:00Z"), springMidday)
+
+            // 2026-11-01 in America/New_York is Fall Back (25-hour day: EDT -> EST)
+            val fallEnd = HomeBannerManager.parseScheduleTimestamp("2026-11-01", isEnd = true)
+            // 2026-11-02 00:00 EST is 2026-11-02 05:00 UTC -> 23:59:59.999 is 04:59:59.999Z
+            assertEquals(utcMs("2026-11-02T04:59:59Z") + 999L, fallEnd)
+            val fallMidday = HomeBannerManager.parseScheduleTimestamp("2026-11-01T12:00:00", isEnd = false)
+            assertEquals(utcMs("2026-11-01T17:00:00Z"), fallMidday)
+        } finally {
+            TimeZone.setDefault(origTz)
+        }
+    }
+
+    @Test
+    fun `updated home-banner json preserves all items and targets local midnight for new-year-2027`() {
         val candidates = listOf(
             java.io.File("home-banner.json"),
             java.io.File("../home-banner.json")
@@ -557,29 +634,42 @@ class HomeBannerManagerTest {
             ),
             ids
         )
+        val nyRaw = (0 until itemsArr.length())
+            .map { itemsArr.getJSONObject(it) }
+            .first { it.getString("id") == "new-year-2027" }
+        assertEquals("2027-01-01T00:00:00", nyRaw.getString("countdownTo"))
 
-        // Test enabling every item in a copy to verify all 6 parse without errors
+        // Test enabling every item in a copy to verify all 6 parse without errors across timezones
         for (i in 0 until itemsArr.length()) {
             itemsArr.getJSONObject(i).put("enabled", true)
         }
-        val dec25 = utcMs("2026-12-25T12:00:00Z")
-        val enRes = HomeBannerManager.validateAndParseBundle(root.toString(), "en", nowMs = dec25)
-        assertEquals(5, enRes.items.size) // capped at MAX_ITEMS=5 by priority
-        val nyEn = enRes.items.first { it.id == "new-year-2027" }
-        assertEquals("Hello 2027!", nyEn.title)
-        assertEquals("Starts in", nyEn.countdownLabel)
-        assertEquals(utcMs("2026-12-31T18:00:00Z"), nyEn.countdownTo)
-        assertEquals("settings", nyEn.actionRoute)
-        assertTrue(nyEn.effects.snowfall)
-        assertTrue(nyEn.effects.fireworks)
-        assertTrue(nyEn.effects.christmasLights)
-        assertTrue(nyEn.effects.christmasTree)
-        assertTrue(nyEn.effects.sparkles)
+        val origTz = TimeZone.getDefault()
+        try {
+            val dec25 = utcMs("2026-12-25T12:00:00Z")
 
-        val bnRes = HomeBannerManager.validateAndParseBundle(root.toString(), "bn", nowMs = dec25)
-        val nyBn = bnRes.items.first { it.id == "new-year-2027" }
-        assertEquals("স্বাগতম ২০২৭!", nyBn.title)
-        assertEquals("বাকি", nyBn.countdownLabel)
-        assertEquals("দেখুন", nyBn.actionLabel)
+            TimeZone.setDefault(TimeZone.getTimeZone("Asia/Dhaka"))
+            val bdRes = HomeBannerManager.validateAndParseBundle(root.toString(), "en", nowMs = dec25)
+            assertEquals(5, bdRes.items.size) // capped at MAX_ITEMS=5 by priority
+            val nyBd = bdRes.items.first { it.id == "new-year-2027" }
+            assertEquals("Hello 2027!", nyBd.title)
+            assertEquals("Starts in", nyBd.countdownLabel)
+            assertEquals(utcMs("2026-12-31T18:00:00Z"), nyBd.countdownTo)
+            assertEquals("settings", nyBd.actionRoute)
+            assertTrue(nyBd.effects.snowfall)
+            assertTrue(nyBd.effects.fireworks)
+            assertTrue(nyBd.effects.christmasLights)
+            assertTrue(nyBd.effects.christmasTree)
+            assertTrue(nyBd.effects.sparkles)
+
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            val nycRes = HomeBannerManager.validateAndParseBundle(root.toString(), "bn", nowMs = dec25)
+            val nyNyc = nycRes.items.first { it.id == "new-year-2027" }
+            assertEquals("স্বাগতম ২০২৭!", nyNyc.title)
+            assertEquals("বাকি", nyNyc.countdownLabel)
+            assertEquals("দেখুন", nyNyc.actionLabel)
+            assertEquals(utcMs("2027-01-01T05:00:00Z"), nyNyc.countdownTo)
+        } finally {
+            TimeZone.setDefault(origTz)
+        }
     }
 }

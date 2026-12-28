@@ -23,6 +23,7 @@ import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Collections
 import java.util.Locale
 import java.util.TimeZone
@@ -348,6 +349,11 @@ object HomeBannerManager {
         else -> DISPLAY_AUTO
     }
 
+    fun currentTimezoneSignature(
+        nowMs: Long = System.currentTimeMillis(),
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String = "${timeZone.id}@${timeZone.getOffset(nowMs)}"
+
     fun isReducedMotion(context: Context): Boolean {
         val prefs = PrefsStore.prefs(context)
         if (prefs.getBoolean(PREF_REDUCED_MOTION, false)) return true
@@ -644,7 +650,8 @@ object HomeBannerManager {
         rawJson: String,
         langCode: String,
         dismissedId: String,
-        nowMs: Long
+        nowMs: Long,
+        timeZone: TimeZone = TimeZone.getDefault()
     ): LiveHomeBanner? {
         val dismissedMap = if (dismissedId.isNotBlank()) mapOf(dismissedId.trim() to -1L) else emptyMap()
         val result = validateAndParseBundle(
@@ -653,7 +660,8 @@ object HomeBannerManager {
             dismissedMap = dismissedMap,
             sessionDismissed = emptySet(),
             nowMs = nowMs,
-            appVersion = BuildConfig.VERSION_NAME
+            appVersion = BuildConfig.VERSION_NAME,
+            timeZone = timeZone
         )
         return result.items.firstOrNull()
     }
@@ -665,7 +673,8 @@ object HomeBannerManager {
         sessionDismissed: Set<String> = emptySet(),
         nowMs: Long = System.currentTimeMillis(),
         appVersion: String = BuildConfig.VERSION_NAME,
-        configuredPublicKey: String = ""
+        configuredPublicKey: String = "",
+        timeZone: TimeZone = TimeZone.getDefault()
     ): BannerValidationResult {
         val warnings = mutableListOf<String>()
         val trimmed = rawJson.trim()
@@ -744,7 +753,8 @@ object HomeBannerManager {
                 sessionDismissed = sessionDismissed,
                 nowMs = nowMs,
                 appVersion = appVersion,
-                warnings = warnings
+                warnings = warnings,
+                timeZone = timeZone
             )
             if (item != null) parsedItems.add(item)
         }
@@ -778,7 +788,8 @@ object HomeBannerManager {
         sessionDismissed: Set<String>,
         nowMs: Long,
         appVersion: String,
-        warnings: MutableList<String>
+        warnings: MutableList<String>,
+        timeZone: TimeZone
     ): LiveHomeBanner? {
         if (!obj.optBoolean("enabled", false)) return null
 
@@ -792,7 +803,7 @@ object HomeBannerManager {
 
         val rawStart = obj.optString("startAt", "").trim()
         if (rawStart.isNotEmpty()) {
-            val startMs = parseScheduleTimestamp(rawStart, isEnd = false)
+            val startMs = parseScheduleTimestamp(rawStart, isEnd = false, timeZone = timeZone)
             if (startMs == null) {
                 warnings.add("$prefix: invalid startAt '$rawStart'.")
             } else if (nowMs < startMs) {
@@ -801,7 +812,7 @@ object HomeBannerManager {
         }
         val rawEnd = obj.optString("endAt", "").trim()
         val endMs: Long? = if (rawEnd.isNotEmpty()) {
-            val parsedEnd = parseScheduleTimestamp(rawEnd, isEnd = true)
+            val parsedEnd = parseScheduleTimestamp(rawEnd, isEnd = true, timeZone = timeZone)
             if (parsedEnd == null) {
                 warnings.add("$prefix: invalid endAt '$rawEnd'.")
             } else if (nowMs > parsedEnd) {
@@ -931,7 +942,7 @@ object HomeBannerManager {
 
         val rawCountdown = obj.optString("countdownTo", "").trim()
         val countdownTo = if (rawCountdown.isEmpty()) null else {
-            val parsed = parseScheduleTimestamp(rawCountdown, isEnd = false)
+            val parsed = parseScheduleTimestamp(rawCountdown, isEnd = false, timeZone = timeZone)
             if (parsed == null) warnings.add("$prefix: invalid countdownTo '$rawCountdown'.")
             parsed
         }
@@ -1146,13 +1157,21 @@ object HomeBannerManager {
         return clean.split('.').map { it.trim().toIntOrNull() ?: 0 }
     }
 
-    internal fun parseScheduleTimestamp(raw: String?, isEnd: Boolean): Long? {
+    internal fun parseScheduleTimestamp(
+        raw: String?,
+        isEnd: Boolean,
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): Long? {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty()) return null
         if (text.length == 10) {
-            return parseUtcDateTime(text, listOf("yyyy-MM-dd"))?.let { ms ->
-                if (isEnd) ms + 86_399_999L else ms
+            val dayStart = parseDateTimeWithZone(text, listOf("yyyy-MM-dd"), timeZone) ?: return null
+            if (!isEnd) return dayStart
+            val cal = Calendar.getInstance(timeZone, Locale.US).apply {
+                timeInMillis = dayStart
+                add(Calendar.DAY_OF_MONTH, 1)
             }
+            return cal.timeInMillis - 1L
         }
         val offsetMatch = ISO_OFFSET_PATTERN.matcher(text)
         if (offsetMatch.matches()) {
@@ -1161,24 +1180,38 @@ object HomeBannerManager {
             val offHours = offsetMatch.group(3)?.toIntOrNull() ?: return null
             val offMins = offsetMatch.group(4)?.toIntOrNull() ?: return null
             if (offHours !in 0..23 || offMins !in 0..59) return null
-            val utcBaseMs = parseUtcDateTime(
+            val utcBaseMs = parseDateTimeWithZone(
                 baseDateTime,
-                listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm")
+                listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm"),
+                TimeZone.getTimeZone("UTC")
             ) ?: return null
             val offsetMs = sign * (offHours * 60L + offMins) * 60_000L
             return utcBaseMs - offsetMs
         }
-        return parseUtcDateTime(
+        if (text.endsWith("Z", ignoreCase = true)) {
+            val normalized = text.dropLast(1) + "Z"
+            return parseDateTimeWithZone(
+                normalized,
+                listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm'Z'"),
+                TimeZone.getTimeZone("UTC")
+            )
+        }
+        return parseDateTimeWithZone(
             text,
-            listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm'Z'")
+            listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm"),
+            timeZone
         )
     }
 
-    private fun parseUtcDateTime(text: String, patterns: List<String>): Long? {
+    private fun parseDateTimeWithZone(
+        text: String,
+        patterns: List<String>,
+        timeZone: TimeZone
+    ): Long? {
         for (p in patterns) {
             try {
                 val fmt = SimpleDateFormat(p, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
+                    this.timeZone = timeZone
                     isLenient = false
                 }
                 val date = fmt.parse(text) ?: continue

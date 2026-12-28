@@ -126,23 +126,6 @@
     cursor:pointer;font-family:inherit;
   }
   .live-action:active{transform:scale(.97)}
-  .live-dismiss{
-    flex:none;width:44px;height:44px;min-width:44px;padding:0;
-    margin:-7px -7px -7px 0;
-    border-radius:999px;border:0;
-    background:transparent;color:var(--muted);
-    display:flex;align-items:center;justify-content:center;
-    cursor:pointer;position:relative;z-index:3;
-  }
-  html[dir="rtl"] .live-dismiss{margin:-7px 0 -7px -7px}
-  .live-dismiss-circle{
-    width:28px;height:28px;border-radius:999px;
-    display:flex;align-items:center;justify-content:center;
-    background:rgba(127,138,148,.16);border:1px solid rgba(127,138,148,.22);
-    font-size:16px;line-height:1;font-weight:600;
-    color:currentColor;transition:transform .16s ease,background .16s ease;
-  }
-  .live-dismiss:active .live-dismiss-circle{transform:scale(.9)}
 
   /* ---- v2 Banner Engine ---- */
   .hero.bb-replaced{display:none}
@@ -201,7 +184,6 @@
   .bb-card.align-center .bb-actions,
   .bb-card.align-center .bb-top-row{justify-content:center}
   .bb-card.align-center .bb-top-row{position:relative}
-  .bb-card.align-center .bb-dismiss-abs{position:absolute;inset-inline-end:-6px;top:-6px}
 
   .bb-bg-img{
     position:absolute;inset:0;width:100%;height:100%;
@@ -364,7 +346,6 @@
   .bb-card.layout-hero.bb-fx-has-lights .bb-inner{padding-top:25px}
   .bb-card.layout-split.bb-fx-has-lights .bb-inner{padding-top:22px}
   .bb-card.layout-hero.bb-fx-has-tree .bb-inner{padding-left:90px}
-  .bb-card.layout-hero.bb-fx-has-tree.align-center .bb-dismiss-abs{inset-inline-end:-4px;top:-2px}
 
   .bb-inner{position:relative;z-index:2}
 
@@ -374,9 +355,8 @@
     background:var(--c-tint);
   }
   .bb-card.layout-strip .bb-inner{
-    display:flex;align-items:center;gap:10px;padding:9px 10px 9px 12px;
+    display:flex;align-items:center;gap:10px;padding:9px 12px;
   }
-  html[dir="rtl"] .bb-card.layout-strip .bb-inner{padding:9px 12px 9px 10px}
   .bb-strip-icon{
     flex:none;width:28px;height:28px;border-radius:9px;
     display:flex;align-items:center;justify-content:center;
@@ -1321,23 +1301,6 @@
     return ALLOWED_ROUTES[r] ? r : "";
   }
 
-  function makeDismissBtn(item, isAbs) {
-    var btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "live-dismiss" + (isAbs ? " bb-dismiss-abs" : "");
-    btn.setAttribute("aria-label", "Dismiss");
-    var circle = document.createElement("span");
-    circle.className = "live-dismiss-circle";
-    circle.textContent = "×";
-    btn.appendChild(circle);
-    btn.onclick = function (ev) {
-      ev.preventDefault();
-      ev.stopPropagation();
-      dismissBannerItem(item.id, item.dismissMode || "permanent", item.remindAfterHours || 24);
-    };
-    return btn;
-  }
-
   function makeActionEl(label, url, route, className) {
     if (!label || (!url && !route)) return null;
     if (route) {
@@ -2030,7 +1993,6 @@
     var primaryUrl = safeActionUrl(item.actionUrl);
     var primaryRoute = safeRoute(item.actionRoute);
     var primaryLabel = String(item.actionLabel || "").trim();
-    var dismissible = item.dismissible !== false;
     var sec = item.secondaryAction || null;
     var imgUrl = safeHttpsUrl(item.imageUrl);
 
@@ -2065,7 +2027,6 @@
       inner.appendChild(sb);
       var sCta = makeActionEl(primaryLabel, primaryUrl, primaryRoute, "bb-strip-cta");
       if (sCta) inner.appendChild(sCta);
-      if (dismissible) inner.appendChild(makeDismissBtn(item, false));
     } else if (effectiveLayout === "pill") {
       if (fx.christmasTree) {
         var pit = document.createElement("span");
@@ -2089,7 +2050,6 @@
       inner.appendChild(pt);
       var pCta = makeActionEl(primaryLabel, primaryUrl, primaryRoute, "bb-pill-btn");
       if (pCta) inner.appendChild(pCta);
-      if (dismissible) inner.appendChild(makeDismissBtn(item, false));
     } else if (effectiveLayout === "split") {
       var media = document.createElement("div");
       media.className = "bb-split-media";
@@ -2154,7 +2114,6 @@
       }
       if (sActRow.childNodes.length) spBody.appendChild(sActRow);
       inner.appendChild(spBody);
-      if (dismissible) inner.appendChild(makeDismissBtn(item, false));
     } else {
       // Hero (and carousel item)
       var topRow = document.createElement("div");
@@ -2199,7 +2158,6 @@
       clockPill.textContent = h12 + ":" + (mm < 10 ? "0" + mm : mm) + " " + period;
       topRow.appendChild(clockPill);
 
-      if (dismissible) topRow.appendChild(makeDismissBtn(item, item.align === "center"));
       inner.appendChild(topRow);
 
       if (title) {
@@ -2246,35 +2204,8 @@
     if (bbExpiryTimer) { clearTimeout(bbExpiryTimer); bbExpiryTimer = null; }
   }
 
-  function dismissBannerItem(id, mode, remindHours) {
-    if (id && window.BBHome) {
-      if (typeof window.BBHome.dismissBannerEx === "function") {
-        try { window.BBHome.dismissBannerEx(id, mode || "permanent", remindHours || 24); } catch (e) { }
-      } else if (typeof window.BBHome.dismissBanner === "function") {
-        try { window.BBHome.dismissBanner(id); } catch (e) { }
-      }
-    }
-    if (LAST_BANNER_BUNDLE && Array.isArray(LAST_BANNER_BUNDLE.items)) {
-      var remaining = [];
-      for (var i = 0; i < LAST_BANNER_BUNDLE.items.length; i++) {
-        if (LAST_BANNER_BUNDLE.items[i].id !== id) remaining.push(LAST_BANNER_BUNDLE.items[i]);
-      }
-      LAST_BANNER_BUNDLE = {
-        v: LAST_BANNER_BUNDLE.v || 2,
-        displayMode: LAST_BANNER_BUNDLE.displayMode || "auto",
-        reducedMotion: !!LAST_BANNER_BUNDLE.reducedMotion,
-        isPreview: !!LAST_BANNER_BUNDLE.isPreview,
-        items: remaining
-      };
-      window.setLiveBannerBundle(LAST_BANNER_BUNDLE);
-    } else {
-      ACTIVE_BANNER_ID = "";
-      clearBannerMounts();
-    }
-  }
-
   window.dismissLiveBanner = function () {
-    dismissBannerItem(ACTIVE_BANNER_ID, "permanent", 24);
+    // Banner dismissal is disabled
   };
 
   window.setLiveBannerBundle = function (bundle) {

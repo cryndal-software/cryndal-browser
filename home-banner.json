@@ -15,7 +15,7 @@
     },
     "routes": ["settings", "theme", "extensions", "notifications", "watch", "adblock", "downloads", "profile", "passwords"],
     "dismissModes": ["session", "remindAfterHours", "permanent"],
-    "autoOffTime": "Set startAt / endAt / countdownTo as '2026-12-28', '2026-12-28T23:59:00Z', or ISO-8601 offset like '2027-01-01T00:00:00+06:00'. Banner turns off automatically and At a Glance returns."
+    "autoOffTime": "Set startAt / endAt / countdownTo without an offset (like '2026-12-28' or '2027-01-01T00:00:00') to follow each user's local device timezone automatically. Explicit 'Z' or '+06:00' offsets remain supported for fixed global times. Banner turns off automatically and At a Glance returns."
   },
   "items": [
     {
@@ -30,7 +30,7 @@
       "title_bn": "লাইভ ঘোষণা",
       "message": "Write your quick message here anytime.",
       "message_bn": "এখানে যেকোনো সময় আপনার জরুরি বা ছোট বার্তা লিখুন।",
-      "dismissible": true,
+      "dismissible": false,
       "dismissMode": "session"
     },
     {
@@ -54,7 +54,7 @@
         "label_bn": "থিম দেখুন",
         "route": "theme"
       },
-      "dismissible": true,
+      "dismissible": false,
       "dismissMode": "remindAfterHours",
       "remindAfterHours": 24,
       "startAt": "2026-12-24",
@@ -83,7 +83,7 @@
       "title_bn": "স্বাগতম ২০২৭!",
       "message": "Wishing everyone a bright, fast, and private new year.",
       "message_bn": "নতুন বছর সবার জন্য হোক আনন্দময় ও সুন্দর।",
-      "countdownTo": "2027-01-01T00:00:00+06:00",
+      "countdownTo": "2027-01-01T00:00:00",
       "countdownLabel": "Starts in",
       "countdownLabel_bn": "বাকি",
       "effects": {
@@ -100,7 +100,7 @@
         "label_bn": "দেখুন",
         "route": "settings"
       },
-      "dismissible": true,
+      "dismissible": false,
       "dismissMode": "remindAfterHours",
       "remindAfterHours": 12
     },
@@ -120,7 +120,7 @@
       "title_bn": "ঈদ মোবারক!",
       "message": "May this festive day bring joy and peace to you and your family.",
       "message_bn": "আপনার ও আপনার পরিবারের জন্য রইল ঈদের আন্তরিক শুভেচ্ছা।",
-      "dismissible": true,
+      "dismissible": false,
       "dismissMode": "permanent"
     },
     {
@@ -148,7 +148,7 @@
         "label_bn": "সেটিংস",
         "route": "settings"
       },
-      "dismissible": true,
+      "dismissible": false,
       "dismissMode": "remindAfterHours",
       "remindAfterHours": 48
     },
@@ -167,7 +167,7 @@
         "label_bn": "দেখুন",
         "url": "https://github.com/cryndal-software/cryndal-browser/releases"
       },
-      "dismissible": true,
+      "dismissible": false,
       "dismissMode": "session"
     }
   ]

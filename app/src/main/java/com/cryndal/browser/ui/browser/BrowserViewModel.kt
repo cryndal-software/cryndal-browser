@@ -12,6 +12,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
@@ -19,6 +20,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -163,6 +165,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Collections
 import java.util.Locale
+import java.util.TimeZone
 import java.util.UUID
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -778,6 +781,27 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _webNotifPermissionEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val webNotifPermissionEvents: SharedFlow<Unit> = _webNotifPermissionEvents.asSharedFlow()
 
+    @Volatile
+    private var lastBannerTimezoneSig: String = HomeBannerManager.currentTimezoneSignature()
+    private var timezoneReceiverRegistered = false
+    private val timezoneReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action == Intent.ACTION_TIMEZONE_CHANGED) {
+                val tzId = intent.getStringExtra("time-zone")
+                if (!tzId.isNullOrBlank()) {
+                    val resolved = TimeZone.getTimeZone(tzId)
+                    if (resolved.id == tzId) {
+                        TimeZone.setDefault(resolved)
+                    }
+                }
+                refreshBannerForTimezoneOrTimeChange(forceRepush = true)
+            } else if (action == Intent.ACTION_TIME_CHANGED) {
+                refreshBannerForTimezoneOrTimeChange(forceRepush = true)
+            }
+        }
+    }
+
     init {
         Lang.init(appCtx, prefs)
         val rawUa = try {
@@ -806,7 +830,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             AdBlock.init(appCtx)
             AdBlock.maybeAutoUpdateOnWifi(appCtx)
         }
+        HomeBannerManager.clearDismissals(appCtx)
         refreshHomeBannerIfDue()
+        runCatching {
+            val tzFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+            }
+            ContextCompat.registerReceiver(
+                appCtx,
+                timezoneReceiver,
+                tzFilter,
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+            timezoneReceiverRegistered = true
+        }
 
         viewModelScope.launch {
             Downloader.completedEvents.collect { ev ->
@@ -2128,6 +2166,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         view: WebView,
         bundle: BannerBundle = HomeBannerManager.getActiveBundle(appCtx)
     ) {
+        lastBannerTimezoneSig = HomeBannerManager.currentTimezoneSignature()
         val payload = bundle.toJsonObject().toString()
         view.evaluateJavascript(
             "window.setLiveBannerBundle && window.setLiveBannerBundle($payload);",
@@ -2142,6 +2181,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (isHomeUrl(h.url)) {
                 h.webView?.let { wv -> injectLiveBanner(wv, bundle) }
             }
+        }
+    }
+
+    private fun refreshBannerForTimezoneOrTimeChange(forceRepush: Boolean = false) {
+        val now = System.currentTimeMillis()
+        val currentSig = HomeBannerManager.currentTimezoneSignature(now)
+        if (!forceRepush && currentSig == lastBannerTimezoneSig) return
+        lastBannerTimezoneSig = currentSig
+        val updated = HomeBannerManager.getActiveBundle(appCtx, now)
+        viewModelScope.launch(Dispatchers.Main.immediate) {
+            pushLiveBannerToOpenHomeTabs(updated)
         }
     }
 
@@ -2555,6 +2605,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         syncWebNotificationService()
+        refreshBannerForTimezoneOrTimeChange()
         refreshHomeBannerIfDue()
     }
 
@@ -7422,21 +7473,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         @JavascriptInterface
         fun dismissBanner(id: String?) {
-            dismissBannerEx(id, "permanent", 24)
+            // Banner dismissal is disabled
         }
 
         @JavascriptInterface
         fun dismissBannerEx(id: String?, mode: String?, remindHours: Int) {
-            viewModelScope.launch(Dispatchers.Main) {
-                if (!onHome() || id.isNullOrBlank()) return@launch
-                HomeBannerManager.dismiss(
-                    context = appCtx,
-                    id = id,
-                    mode = mode ?: "permanent",
-                    remindAfterHours = remindHours
-                )
-                pushLiveBannerToOpenHomeTabs(HomeBannerManager.getActiveBundle(appCtx))
-            }
+            // Banner dismissal is disabled
         }
 
         @JavascriptInterface
@@ -7982,6 +8024,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             tts?.stop()
             tts?.shutdown()
         } catch (_: Exception) {
+        }
+        if (timezoneReceiverRegistered) {
+            runCatching { appCtx.unregisterReceiver(timezoneReceiver) }
+            timezoneReceiverRegistered = false
         }
         holders.forEach { destroyWebView(it.webView, it.isIncognito) }
         holders.clear()
