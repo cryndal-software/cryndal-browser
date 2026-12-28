@@ -62,7 +62,7 @@
     },
     {
       "id": "new-year-2027",
-      "enabled": false,
+      "enabled": true,
       "priority": 85,
       "layout": "hero",
       "themePreset": "midnight",
@@ -92,6 +92,8 @@
         "christmasLights": true,
         "christmasTree": true,
         "sparkles": true
+        "startAt": "2026-12-29T00:00:00+06:00",
+        "endAt": "2027-01-05T23:59:59+06:00"
       },
       "action": {
         "label": "Explore",
