@@ -1,0 +1,10 @@
+- Customizable bottom bar: choose 2–8 buttons, reorder them, add any menu action as a direct button, reset, or hide the bar and move navigation to a compact top bar.
+- Website notifications manager: allowed/blocked site lists with search, add site as allow/block, per-site controls, default behavior, test notification, permission status and background keep-alive option.
+- Multi-account autofill bar and picker sheet with avatars, account search, one-tap fill, copy, show/hide password, update-password prompt and editable username.
+- Exact-origin credential matching blocks scheme downgrade, subdomain and port mismatches; improved login-field detection.
+- Full-screen photo gallery with swipe, pinch/double-tap zoom, zoom reset and download, plus an inline audio player with seek, track switching and download.
+- Blob URL downloads, MIME normalization for MediaStore, RFC 5987 filename* parsing, safer streaming and cleanup.
+- YouTube resolution with multi-client fallback.
+- Address bar suggests recent visited URLs, matches bookmarks and history across every word, and shows clean URLs without scheme or www.
+- Redesigned Chrome-style compact tab cards and refreshed theme presets.
+- Reliability fixes for notifications permissions, filters, extensions and app startup.
