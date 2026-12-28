@@ -98,7 +98,7 @@
       "action": {
         "label": "Explore",
         "label_bn": "দেখুন",
-        "route": "https://cryndal.xyz/browser"
+        "url": "https://cryndal.xyz/browser"
       },
       "dismissible": false,
       "dismissMode": "remindAfterHours",
