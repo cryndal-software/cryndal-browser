@@ -1,6 +1,6 @@
 {
   "id": "christmas-2026",
-  "enabled": false,
+  "enabled": true,
   "mode": "banner",
   "badge": "Holiday",
   "badge_bn": "উৎসব",
@@ -14,7 +14,7 @@
   "actionLabel_bn": "",
   "actionUrl": "",
   "accentColor": "#C62828",
-  "dismissible": true,
+  "dismissible": false,
   "startAt": "2026-12-24",
-  "endAt": "2026-12-26"
+  "endAt": "2026-12-31"
 }
