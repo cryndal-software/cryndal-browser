@@ -102,4 +102,24 @@ class BottomBarAndThemeConfigTest {
         assertFalse(BottomBarAction.MenuItem(MenuActionId.AI_ASSISTANT) in withoutAi)
         assertFalse(prefs.getBoolean(BottomBarConfig.PREF_LEGACY_AI, true))
     }
+
+    @Test
+    fun `default bottom bar places AI button immediately to the left of Home`() {
+        val prefs = PrefsStore.prefs(app)
+        val loaded = BottomBarConfig.load(prefs)
+        val expected = listOf(
+            BottomBarAction.Back,
+            BottomBarAction.Forward,
+            BottomBarAction.MenuItem(MenuActionId.AI_ASSISTANT),
+            BottomBarAction.Home,
+            BottomBarAction.Tabs,
+            BottomBarAction.Menu
+        )
+        assertEquals(expected, BottomBarConfig.defaultItems(includeAi = true))
+        assertEquals(expected, loaded)
+
+        val aiIdx = loaded.indexOf(BottomBarAction.MenuItem(MenuActionId.AI_ASSISTANT))
+        val homeIdx = loaded.indexOf(BottomBarAction.Home)
+        assertTrue(aiIdx >= 0 && homeIdx == aiIdx + 1)
+    }
 }

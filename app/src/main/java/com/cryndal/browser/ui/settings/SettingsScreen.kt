@@ -160,11 +160,6 @@ fun SettingsScreen(
     var bottomBarItems by remember {
         mutableStateOf(BottomBarConfig.load(prefs))
     }
-    var showBottomAiButton by remember {
-        mutableStateOf(
-            bottomBarItems.any { it == com.cryndal.browser.ui.browser.BottomBarAction.MenuItem(com.cryndal.browser.ui.browser.MenuActionId.AI_ASSISTANT) }
-        )
-    }
     var maxRefresh by remember { mutableStateOf(prefs.getBoolean("maxrefresh", true)) }
     var searchEngine by remember { mutableStateOf(prefs.getString("search", "google") ?: "google") }
     var dlMgr by remember { mutableStateOf(prefs.getString("dlmgr", "builtin") ?: "builtin") }
@@ -422,22 +417,6 @@ fun SettingsScreen(
                                 tag = "settings_customize_bottom_bar_row",
                                 trailingChevron = true,
                                 onClick = { showBottomBarCustomizeDialog = true }
-                            )
-                            SectionDivider()
-                            SettingsSwitchRow(
-                                iconRes = R.drawable.ic_ai_assistant,
-                                title = Lang.t("বটম বারে AI বাটন"),
-                                subtitle = Lang.t("হোম বাটনের বাম পাশে AI শর্টকাট দেখান"),
-                                checked = showBottomAiButton,
-                                tag = "settings_bottom_ai_switch",
-                                onCheckedChange = {
-                                    val updated = BottomBarConfig.toggleAiShortcut(prefs, it)
-                                    bottomBarItems = updated
-                                    showBottomAiButton = updated.any { item ->
-                                        item == com.cryndal.browser.ui.browser.BottomBarAction.MenuItem(com.cryndal.browser.ui.browser.MenuActionId.AI_ASSISTANT)
-                                    }
-                                    onSettingsChanged()
-                                }
                             )
                         }
                         SectionDivider()
@@ -1132,9 +1111,6 @@ fun SettingsScreen(
             onSave = { updated ->
                 val saved = BottomBarConfig.save(prefs, updated)
                 bottomBarItems = saved
-                showBottomAiButton = saved.any { item ->
-                    item == com.cryndal.browser.ui.browser.BottomBarAction.MenuItem(com.cryndal.browser.ui.browser.MenuActionId.AI_ASSISTANT)
-                }
                 onSettingsChanged()
             },
             onReset = {
@@ -1143,7 +1119,6 @@ fun SettingsScreen(
                     .putBoolean(BottomBarConfig.PREF_LEGACY_AI, true)
                     .apply()
                 bottomBarItems = BottomBarConfig.defaultItems(includeAi = true)
-                showBottomAiButton = true
                 onSettingsChanged()
             },
             onDismiss = { showBottomBarCustomizeDialog = false }
