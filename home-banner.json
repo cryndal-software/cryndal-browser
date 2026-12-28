@@ -1,6 +1,6 @@
 {
   "v": 2,
-  "refreshMinutes": 20,
+  "refreshMinutes": 10,
   "_guide": {
     "howToUpdate": "Just set enabled: true on any card below (or edit text) and commit. No app update needed.",
     "layouts": ["strip", "pill", "split", "hero"],
