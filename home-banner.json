@@ -1,0 +1,20 @@
+{
+  "id": "christmas-2026",
+  "enabled": false,
+  "mode": "banner",
+  "badge": "Holiday",
+  "badge_bn": "উৎসব",
+  "icon": "🎄",
+  "title": "Merry Christmas!",
+  "title_bn": "শুভ বড়দিন!",
+  "message": "Wishing you peace, joy, and happy browsing this season.",
+  "message_bn": "সবাইকে বড়দিনের আন্তরিক শুভেচ্ছা ও ভালোবাসা।",
+  "imageUrl": "",
+  "actionLabel": "",
+  "actionLabel_bn": "",
+  "actionUrl": "",
+  "accentColor": "#C62828",
+  "dismissible": true,
+  "startAt": "2026-12-24",
+  "endAt": "2026-12-26"
+}

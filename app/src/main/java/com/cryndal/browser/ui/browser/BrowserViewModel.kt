@@ -99,8 +99,10 @@ import com.cryndal.browser.core.ApkProvider
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.DownloadRecord
 import com.cryndal.browser.core.Favicon
+import com.cryndal.browser.core.HomeBannerManager
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
+import com.cryndal.browser.core.LiveHomeBanner
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.core.WebEngine
 import com.cryndal.browser.extensions.ExtensionsEngine
@@ -768,6 +770,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             AdBlock.init(appCtx)
             AdBlock.maybeAutoUpdateOnWifi(appCtx)
         }
+        refreshHomeBannerIfDue()
 
         viewModelScope.launch {
             Downloader.completedEvents.collect { ev ->
@@ -960,6 +963,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     wv.loadUrl(homeUrl())
                     injectTheme(wv)
                     injectVersion(wv)
+                    injectProfileName(wv)
+                    injectLiveBanner(wv)
                     injectSites(wv)
                     injectRecent(wv)
                 } else if (isRealPage(h.url)) {
@@ -1472,6 +1477,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 applyWebSettings(view, u, tab.isIncognito)
                 injectTheme(view)
                 injectVersion(view)
+                injectProfileName(view)
+                injectLiveBanner(view)
                 injectSites(view)
                 injectRecent(view)
             } else if (view != null) {
@@ -2052,6 +2059,43 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    private fun injectProfileName(view: WebView) {
+        val name = prefs.getString("profile.name", "").orEmpty()
+            .ifBlank { prefs.getString("profile_name", "").orEmpty() }
+            .trim()
+        view.evaluateJavascript(
+            "window.setProfileName && window.setProfileName(${JSONObject.quote(name)});",
+            null
+        )
+    }
+
+    private fun injectLiveBanner(
+        view: WebView,
+        banner: LiveHomeBanner? = HomeBannerManager.getActiveBanner(appCtx)
+    ) {
+        val payload = banner?.toJsonObject()?.toString() ?: "null"
+        view.evaluateJavascript(
+            "window.setLiveBanner && window.setLiveBanner($payload);",
+            null
+        )
+    }
+
+    private fun pushLiveBannerToOpenHomeTabs(banner: LiveHomeBanner?) {
+        holders.forEach { h ->
+            if (isHomeUrl(h.url)) {
+                h.webView?.let { wv -> injectLiveBanner(wv, banner) }
+            }
+        }
+    }
+
+    private fun refreshHomeBannerIfDue(force: Boolean = false) {
+        HomeBannerManager.refreshIfDue(appCtx, force) { updated ->
+            viewModelScope.launch(Dispatchers.Main) {
+                pushLiveBannerToOpenHomeTabs(updated)
+            }
+        }
+    }
+
     private fun injectSites(view: WebView) {
         val arr = JSONArray()
         for (s in _sites.value) {
@@ -2444,6 +2488,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         syncWebNotificationService()
+        refreshHomeBannerIfDue()
     }
 
     private fun destroyWebView(wv: WebView?, clearEphemeral: Boolean = false) {
@@ -7105,6 +7150,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         fun order(json: String?) {
             viewModelScope.launch(Dispatchers.Main) {
                 if (onHome() && json != null) saveSiteOrder(json)
+            }
+        }
+
+        @JavascriptInterface
+        fun dismissBanner(id: String?) {
+            viewModelScope.launch(Dispatchers.Main) {
+                if (!onHome() || id.isNullOrBlank()) return@launch
+                HomeBannerManager.dismiss(appCtx, id)
+                pushLiveBannerToOpenHomeTabs(null)
             }
         }
     }

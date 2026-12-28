@@ -32,20 +32,166 @@
   }
   .wrap{max-width:640px;margin:0 auto}
   .hero{
-    display:flex;align-items:center;justify-content:space-between;gap:12px;
-    margin-bottom:20px;padding:14px 16px;border-radius:22px;
-    background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);
+    --banner-accent:var(--accent);
+    --banner-tint:rgba(0,122,90,.09);
+    --banner-border:var(--line);
+    position:relative;
+    margin-bottom:20px;padding:16px 18px;border-radius:24px;
+    background:linear-gradient(135deg,var(--surface) 0%,var(--surface2) 100%);
+    border:1px solid var(--line);box-shadow:var(--shadow);
+    overflow:hidden;
+    transition:border-color .2s ease,background .2s ease;
   }
-  .head{display:flex;align-items:center;gap:12px;min-width:0}
-  .logo{
-    width:46px;height:46px;border-radius:14px;flex:none;display:block;
-    box-shadow:0 2px 8px rgba(0,0,0,.12);
+  .glance-row{
+    display:flex;align-items:center;justify-content:space-between;gap:14px;
   }
-  .head h1{margin:0;font-size:17px;font-weight:700;letter-spacing:.1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .head p{margin:3px 0 0;font-size:12px;color:var(--muted)}
-  .badge{
-    flex:none;font-size:11px;font-weight:700;padding:6px 10px;border-radius:999px;
-    background:var(--surface2);color:var(--accent);border:1px solid var(--line);
+  .glance-left{display:flex;align-items:center;gap:12px;min-width:0;flex:1}
+  .glance-icon{
+    width:44px;height:44px;border-radius:15px;flex:none;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--surface);border:1px solid var(--line);
+    color:var(--accent);box-shadow:0 2px 8px rgba(0,0,0,.06);
+  }
+  html.dark .glance-icon{box-shadow:0 2px 10px rgba(0,0,0,.28)}
+  .glance-text{min-width:0;flex:1}
+  .glance-greet{
+    margin:0;font-size:17px;font-weight:700;letter-spacing:-.01em;
+    line-height:1.25;color:var(--text);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .glance-date{
+    margin:4px 0 0;font-size:12.5px;font-weight:500;color:var(--muted);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .glance-clock{
+    flex:none;display:flex;flex-direction:column;align-items:flex-end;justify-content:center;
+    padding-inline-start:12px;border-inline-start:1px solid var(--line);
+  }
+  .clock-time{
+    font-size:24px;font-weight:800;line-height:1;letter-spacing:-.03em;
+    color:var(--text);font-variant-numeric:tabular-nums;
+  }
+  .clock-meta{
+    margin-top:4px;font-size:10.5px;font-weight:700;letter-spacing:.06em;
+    text-transform:uppercase;color:var(--accent);
+    padding:2px 7px;border-radius:999px;
+    background:var(--surface);border:1px solid var(--line);
+    line-height:1.2;
+  }
+  .live-note{
+    display:none;align-items:flex-start;gap:10px;
+    margin-top:12px;padding-top:12px;
+    border-top:1px solid var(--line);
+  }
+  .hero.note-mode .live-note{display:flex}
+  .hero.note-mode{border-color:var(--banner-border)}
+  .live-note-icon{
+    flex:none;width:28px;height:28px;border-radius:10px;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--banner-tint);font-size:15px;line-height:1;
+    border:1px solid var(--banner-border);
+  }
+  .live-note-body{flex:1;min-width:0}
+  .live-note-top{
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:2px;
+  }
+  .live-badge{
+    display:none;font-size:10px;font-weight:800;letter-spacing:.05em;
+    text-transform:uppercase;padding:2px 7px;border-radius:999px;
+    background:var(--banner-accent);color:#FFFFFF;line-height:1.25;
+  }
+  .live-note-title{
+    font-size:13px;font-weight:700;color:var(--text);line-height:1.3;
+    word-break:break-word;
+  }
+  .live-note-msg{
+    margin:0;font-size:12.5px;color:var(--muted);line-height:1.45;
+    word-break:break-word;
+  }
+  .live-action{
+    display:none;align-items:center;gap:4px;margin-top:8px;
+    font-size:12px;font-weight:700;text-decoration:none;
+    color:var(--banner-accent);padding:5px 11px;border-radius:999px;
+    background:var(--banner-tint);border:1px solid var(--banner-border);
+  }
+  .live-action:active{transform:scale(.97)}
+  .live-dismiss{
+    flex:none;width:30px;height:30px;min-width:30px;padding:0;
+    border-radius:999px;border:1px solid var(--line);
+    background:var(--surface);color:var(--muted);
+    font-size:17px;line-height:1;font-weight:600;
+    display:flex;align-items:center;justify-content:center;
+    cursor:pointer;
+  }
+  .live-dismiss:active{transform:scale(.92)}
+  .banner-panel{display:none}
+  .hero.banner-mode{
+    padding:0;
+    border-color:var(--banner-border);
+    background:linear-gradient(145deg,var(--banner-tint) 0%,var(--surface) 62%,var(--surface2) 100%);
+  }
+  .hero.banner-mode .glance-row,
+  .hero.banner-mode .live-note{display:none}
+  .hero.banner-mode .banner-panel{display:block}
+  .banner-media{
+    display:none;width:100%;height:132px;object-fit:cover;
+    background:var(--surface2);border-bottom:1px solid var(--banner-border);
+  }
+  .banner-content{padding:15px 17px 16px}
+  .banner-top{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;
+    margin-bottom:10px;
+  }
+  .banner-meta{
+    display:flex;align-items:center;gap:7px;min-width:0;flex:1;flex-wrap:wrap;
+  }
+  .banner-emoji{
+    flex:none;font-size:18px;line-height:1;
+    width:32px;height:32px;border-radius:11px;
+    display:flex;align-items:center;justify-content:center;
+    background:var(--surface);border:1px solid var(--banner-border);
+  }
+  .banner-mini-glance{
+    flex:none;display:inline-flex;align-items:center;gap:5px;
+    padding:4px 9px;border-radius:999px;
+    background:var(--surface);border:1px solid var(--line);
+    font-size:11px;font-weight:700;color:var(--text);
+    font-variant-numeric:tabular-nums;
+    max-width:165px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  }
+  .banner-mini-sep{color:var(--muted);font-weight:400}
+  .banner-mini-date{
+    font-weight:500;color:var(--muted);overflow:hidden;text-overflow:ellipsis;
+  }
+  .banner-title{
+    margin:0;font-size:19px;font-weight:800;line-height:1.25;
+    letter-spacing:-.02em;color:var(--text);word-break:break-word;
+  }
+  .banner-msg{
+    margin:5px 0 0;font-size:13px;line-height:1.48;color:var(--muted);
+    word-break:break-word;
+  }
+  .banner-footer{
+    display:flex;align-items:center;justify-content:space-between;gap:10px;
+    margin-top:12px;
+  }
+  .banner-action{
+    display:none;align-items:center;gap:6px;
+    padding:8px 15px;border-radius:999px;text-decoration:none;
+    font-size:12.5px;font-weight:700;
+    background:var(--banner-accent);color:#FFFFFF;
+    box-shadow:0 2px 8px rgba(0,0,0,.14);
+  }
+  .banner-action:active{transform:scale(.97)}
+  @media (max-width:360px){
+    .hero{padding:14px}
+    .hero.banner-mode{padding:0}
+    .banner-content{padding:13px 14px 14px}
+    .glance-icon{width:38px;height:38px;border-radius:12px}
+    .glance-greet{font-size:15px}
+    .clock-time{font-size:20px}
+    .banner-title{font-size:17px}
+    .banner-mini-date,.banner-mini-sep{display:none}
   }
   form{
     display:flex;align-items:center;gap:8px;
@@ -175,15 +321,60 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="hero">
-    <div class="head">
-      <img class="logo" src="icon.png" alt="Cryndal Browser" id="logo">
-      <div>
-        <h1 data-i18n="brand">Cryndal Browser</h1>
-        <p data-i18n="subtitle">Fast, private &amp; lightweight</p>
+  <div class="hero" id="glanceBar" aria-label="Greetings, date and time">
+    <div class="glance-row">
+      <div class="glance-left">
+        <div class="glance-icon" id="glanceIcon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+        </div>
+        <div class="glance-text">
+          <h1 class="glance-greet" id="glanceGreet">Good day</h1>
+          <p class="glance-date" id="glanceDate"></p>
+        </div>
+      </div>
+      <div class="glance-clock">
+        <span class="clock-time" id="glanceTime">--:--</span>
+        <span class="clock-meta" id="glancePeriod">--</span>
       </div>
     </div>
-    <span class="badge">v<span data-ver>3.0</span></span>
+
+    <div class="live-note" id="liveNote" role="status" aria-live="polite">
+      <div class="live-note-icon" id="noteIcon" aria-hidden="true"></div>
+      <div class="live-note-body">
+        <div class="live-note-top" id="noteTop">
+          <span class="live-badge" id="noteBadge"></span>
+          <span class="live-note-title" id="noteTitle"></span>
+        </div>
+        <p class="live-note-msg" id="noteMsg"></p>
+        <a class="live-action" id="noteAction" href="#" rel="noopener noreferrer"></a>
+      </div>
+      <button type="button" class="live-dismiss" id="noteDismissBtn" aria-label="Dismiss" onclick="dismissLiveBanner()">×</button>
+    </div>
+
+    <div class="banner-panel" id="bannerPanel" role="region" aria-live="polite">
+      <img class="banner-media" id="bannerMedia" alt="" referrerpolicy="no-referrer">
+      <div class="banner-content">
+        <div class="banner-top">
+          <div class="banner-meta">
+            <span class="banner-emoji" id="bannerIcon" aria-hidden="true"></span>
+            <span class="live-badge" id="bannerBadge"></span>
+          </div>
+          <span class="banner-mini-glance">
+            <span id="glanceMiniTime">--:--</span>
+            <span class="banner-mini-sep" aria-hidden="true">·</span>
+            <span class="banner-mini-date" id="glanceMiniDate"></span>
+          </span>
+          <button type="button" class="live-dismiss" id="bannerDismissBtn" aria-label="Dismiss" onclick="dismissLiveBanner()">×</button>
+        </div>
+        <h2 class="banner-title" id="bannerTitle"></h2>
+        <p class="banner-msg" id="bannerMsg"></p>
+        <div class="banner-footer" id="bannerFooter">
+          <a class="banner-action" id="bannerAction" href="#" rel="noopener noreferrer"></a>
+        </div>
+      </div>
+    </div>
   </div>
 
   <form onsubmit="event.preventDefault();search()">
@@ -678,6 +869,287 @@
     for (var i = 0; i < n.length; i++) n[i].textContent = VER;
   }
 
+  var PROFILE_NAME = "";
+
+  var GREETINGS = {
+    bn: { morning: "শুভ সকাল", afternoon: "শুভ দুপুর", evening: "শুভ সন্ধ্যা", night: "শুভ রাত্রি" },
+    en: { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening", night: "Good night" },
+    hi: { morning: "सुप्रभात", afternoon: "शुभ दोपहर", evening: "शुभ संध्या", night: "शुभ रात्रि" },
+    ur: { morning: "صبح بخیر", afternoon: "سہ پہر بخیر", evening: "شام بخیر", night: "شب بخیر" },
+    ar: { morning: "صباح الخير", afternoon: "مساء الخير", evening: "مساء الخير", night: "تصبح على خير" },
+    es: { morning: "Buenos días", afternoon: "Buenas tardes", evening: "Buenas tardes", night: "Buenas noches" },
+    pt: { morning: "Bom dia", afternoon: "Boa tarde", evening: "Boa noite", night: "Boa noite" },
+    fr: { morning: "Bonjour", afternoon: "Bon après-midi", evening: "Bonsoir", night: "Bonne nuit" },
+    de: { morning: "Guten Morgen", afternoon: "Guten Tag", evening: "Guten Abend", night: "Gute Nacht" },
+    ru: { morning: "Доброе утро", afternoon: "Добрый день", evening: "Добрый вечер", night: "Доброй ночи" },
+    zh: { morning: "早上好", afternoon: "下午好", evening: "晚上好", night: "晚安" },
+    ja: { morning: "おはようございます", afternoon: "こんにちは", evening: "こんばんは", night: "おやすみなさい" },
+    ko: { morning: "좋은 아침입니다", afternoon: "좋은 오후입니다", evening: "좋은 저녁입니다", night: "안녕히 주무세요" },
+    tr: { morning: "Günaydın", afternoon: "İyi günler", evening: "İyi akşamlar", night: "İyi geceler" },
+    id: { morning: "Selamat pagi", afternoon: "Selamat siang", evening: "Selamat sore", night: "Selamat malam" },
+    vi: { morning: "Chào buổi sáng", afternoon: "Chào buổi chiều", evening: "Chào buổi tối", night: "Chúc ngủ ngon" },
+    th: { morning: "สวัสดีตอนเช้า", afternoon: "สวัสดีตอนบ่าย", evening: "สวัสดีตอนเย็น", night: "ราตรีสวัสดิ์" },
+    ms: { morning: "Selamat pagi", afternoon: "Selamat tengah hari", evening: "Selamat petang", night: "Selamat malam" },
+    tl: { morning: "Magandang umaga", afternoon: "Magandang hapon", evening: "Magandang gabi", night: "Magandang gabi" },
+    it: { morning: "Buongiorno", afternoon: "Buon pomeriggio", evening: "Buonasera", night: "Buonanotte" }
+  };
+
+  var GLANCE_ICONS = {
+    morning: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v3M4.93 10.93l2.12 2.12M19.07 10.93l-2.12 2.12M2 18h20"/><path d="M8 18a4 4 0 0 1 8 0"/></svg>',
+    afternoon: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+    evening: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 18a5 5 0 0 0-10 0"/><path d="M12 9V2M4.22 10.22l1.42 1.42M1 18h2M21 18h2M18.36 11.64l1.42-1.42M23 22H1"/><path d="M16 5l-4 4-4-4"/></svg>',
+    night: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>'
+  };
+
+  var lastGlanceBucket = "";
+
+  function updateGlance() {
+    var now = new Date();
+    var h = now.getHours();
+    var m = now.getMinutes();
+    var bucket = (h >= 5 && h < 12) ? "morning" : (h >= 12 && h < 17) ? "afternoon" : (h >= 17 && h < 21) ? "evening" : "night";
+    var gMap = GREETINGS[LANG] || GREETINGS.en;
+    var greetText = gMap[bucket] || GREETINGS.en[bucket];
+    if (PROFILE_NAME) greetText = greetText + ", " + PROFILE_NAME;
+
+    var greetEl = document.getElementById("glanceGreet");
+    if (greetEl) greetEl.textContent = greetText;
+
+    var iconEl = document.getElementById("glanceIcon");
+    if (iconEl && lastGlanceBucket !== bucket) {
+      lastGlanceBucket = bucket;
+      iconEl.innerHTML = GLANCE_ICONS[bucket];
+    }
+
+    var period = h >= 12 ? "PM" : "AM";
+    var h12 = h % 12;
+    if (h12 === 0) h12 = 12;
+    var mm = m < 10 ? "0" + m : String(m);
+    var timeEl = document.getElementById("glanceTime");
+    if (timeEl) timeEl.textContent = h12 + ":" + mm;
+    var periodEl = document.getElementById("glancePeriod");
+    if (periodEl) periodEl.textContent = period;
+
+    var dateEl = document.getElementById("glanceDate");
+    if (dateEl) {
+      var dateStr = "";
+      try {
+        dateStr = new Intl.DateTimeFormat(LANG === "bn" ? "bn-BD" : LANG, {
+          weekday: "long",
+          day: "numeric",
+          month: "long"
+        }).format(now);
+      } catch (e) {
+        try {
+          dateStr = new Intl.DateTimeFormat("en", {
+            weekday: "long",
+            day: "numeric",
+            month: "long"
+          }).format(now);
+        } catch (err) {
+          dateStr = now.toDateString();
+        }
+      }
+      dateEl.textContent = dateStr;
+    }
+
+    var miniTimeEl = document.getElementById("glanceMiniTime");
+    if (miniTimeEl) miniTimeEl.textContent = h12 + ":" + mm + " " + period;
+    var miniDateEl = document.getElementById("glanceMiniDate");
+    if (miniDateEl) {
+      var shortDate = "";
+      try {
+        shortDate = new Intl.DateTimeFormat(LANG === "bn" ? "bn-BD" : LANG, {
+          day: "numeric",
+          month: "short"
+        }).format(now);
+      } catch (e) {
+        shortDate = (now.getMonth() + 1) + "/" + now.getDate();
+      }
+      miniDateEl.textContent = shortDate;
+    }
+  }
+
+  window.setProfileName = function (name) {
+    PROFILE_NAME = String(name || "").trim();
+    updateGlance();
+  };
+
+  var ACTIVE_BANNER_ID = "";
+  var HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+  function hexToRgba(hex, alpha) {
+    var clean = hex.slice(1);
+    var r = parseInt(clean.slice(0, 2), 16);
+    var g = parseInt(clean.slice(2, 4), 16);
+    var b = parseInt(clean.slice(4, 6), 16);
+    return "rgba(" + r + "," + g + "," + b + "," + alpha + ")";
+  }
+
+  function safeHttpsUrl(raw) {
+    var u = String(raw || "").trim();
+    return /^https:\/\/[^\s]+$/i.test(u) ? u : "";
+  }
+
+  function safeActionUrl(raw) {
+    var u = String(raw || "").trim();
+    return /^https?:\/\/[^\s]+$/i.test(u) ? u : "";
+  }
+
+  function clearBannerStyles(hero) {
+    hero.classList.remove("note-mode", "banner-mode");
+    hero.style.removeProperty("--banner-accent");
+    hero.style.removeProperty("--banner-tint");
+    hero.style.removeProperty("--banner-border");
+    var media = document.getElementById("bannerMedia");
+    if (media) {
+      media.style.display = "none";
+      media.removeAttribute("src");
+    }
+  }
+
+  window.dismissLiveBanner = function () {
+    var id = ACTIVE_BANNER_ID;
+    ACTIVE_BANNER_ID = "";
+    var hero = document.getElementById("glanceBar");
+    if (hero) clearBannerStyles(hero);
+    if (id && window.BBHome && typeof window.BBHome.dismissBanner === "function") {
+      try { window.BBHome.dismissBanner(id); } catch (e) { }
+    }
+  };
+
+  window.setLiveBanner = function (data) {
+    var hero = document.getElementById("glanceBar");
+    if (!hero) return;
+    if (!data || typeof data !== "object") {
+      ACTIVE_BANNER_ID = "";
+      clearBannerStyles(hero);
+      return;
+    }
+    var id = String(data.id || "").trim();
+    var title = String(data.title || "").trim();
+    var message = String(data.message || "").trim();
+    if (!id || (!title && !message)) {
+      ACTIVE_BANNER_ID = "";
+      clearBannerStyles(hero);
+      return;
+    }
+
+    var mode = String(data.mode || "note").toLowerCase() === "banner" ? "banner" : "note";
+    var badge = String(data.badge || "").trim();
+    var icon = String(data.icon || "").trim();
+    var imageUrl = safeHttpsUrl(data.imageUrl);
+    var actionLabel = String(data.actionLabel || "").trim();
+    var actionUrl = safeActionUrl(data.actionUrl);
+    var hasAction = !!(actionLabel && actionUrl);
+    var accent = HEX_RE.test(String(data.accentColor || "").trim()) ? String(data.accentColor).trim() : "";
+    var dismissible = data.dismissible !== false;
+
+    ACTIVE_BANNER_ID = id;
+    clearBannerStyles(hero);
+
+    var isDark = document.documentElement.classList.contains("dark");
+    if (accent) {
+      hero.style.setProperty("--banner-accent", accent);
+      hero.style.setProperty("--banner-tint", hexToRgba(accent, isDark ? 0.22 : 0.11));
+      hero.style.setProperty("--banner-border", hexToRgba(accent, isDark ? 0.45 : 0.30));
+    }
+
+    if (mode === "banner") {
+      hero.classList.add("banner-mode");
+      var media = document.getElementById("bannerMedia");
+      if (media && imageUrl) {
+        media.onerror = function () { this.style.display = "none"; };
+        media.onload = function () { this.style.display = "block"; };
+        media.src = imageUrl;
+      }
+      var bIcon = document.getElementById("bannerIcon");
+      if (bIcon) {
+        bIcon.textContent = icon;
+        bIcon.style.display = icon ? "flex" : "none";
+      }
+      var bBadge = document.getElementById("bannerBadge");
+      if (bBadge) {
+        bBadge.textContent = badge;
+        bBadge.style.display = badge ? "inline-flex" : "none";
+      }
+      var bTitle = document.getElementById("bannerTitle");
+      if (bTitle) {
+        bTitle.textContent = title;
+        bTitle.style.display = title ? "block" : "none";
+      }
+      var bMsg = document.getElementById("bannerMsg");
+      if (bMsg) {
+        bMsg.textContent = message;
+        bMsg.style.display = message ? "block" : "none";
+      }
+      var bAction = document.getElementById("bannerAction");
+      var bFooter = document.getElementById("bannerFooter");
+      if (bAction && bFooter) {
+        if (hasAction) {
+          bAction.textContent = actionLabel;
+          bAction.href = actionUrl;
+          bAction.style.display = "inline-flex";
+          bFooter.style.display = "flex";
+        } else {
+          bAction.style.display = "none";
+          bAction.removeAttribute("href");
+          bFooter.style.display = "none";
+        }
+      }
+      var bDismiss = document.getElementById("bannerDismissBtn");
+      if (bDismiss) bDismiss.style.display = dismissible ? "flex" : "none";
+    } else {
+      hero.classList.add("note-mode");
+      var nIcon = document.getElementById("noteIcon");
+      if (nIcon) {
+        nIcon.textContent = icon;
+        nIcon.style.display = icon ? "flex" : "none";
+      }
+      var nBadge = document.getElementById("noteBadge");
+      if (nBadge) {
+        nBadge.textContent = badge;
+        nBadge.style.display = badge ? "inline-flex" : "none";
+      }
+      var nTitle = document.getElementById("noteTitle");
+      if (nTitle) {
+        nTitle.textContent = title;
+        nTitle.style.display = title ? "inline" : "none";
+      }
+      var nTop = document.getElementById("noteTop");
+      if (nTop) nTop.style.display = (badge || title) ? "flex" : "none";
+      var nMsg = document.getElementById("noteMsg");
+      if (nMsg) {
+        nMsg.textContent = message;
+        nMsg.style.display = message ? "block" : "none";
+      }
+      var nAction = document.getElementById("noteAction");
+      if (nAction) {
+        if (hasAction) {
+          nAction.textContent = actionLabel;
+          nAction.href = actionUrl;
+          nAction.style.display = "inline-flex";
+        } else {
+          nAction.style.display = "none";
+          nAction.removeAttribute("href");
+        }
+      }
+      var nDismiss = document.getElementById("noteDismissBtn");
+      if (nDismiss) nDismiss.style.display = dismissible ? "flex" : "none";
+    }
+    updateGlance();
+  };
+
+  var glanceTimer = null;
+  function startGlanceClock() {
+    updateGlance();
+    if (glanceTimer) { clearTimeout(glanceTimer); glanceTimer = null; }
+    var now = new Date();
+    var delay = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 50;
+    if (delay < 250 || delay > 61000) delay = 10000;
+    glanceTimer = setTimeout(startGlanceClock, delay);
+  }
+
   function applyLang() {
     var d = I18N[LANG] || I18N.en;
     document.documentElement.lang = LANG;
@@ -699,10 +1171,9 @@
       if (d[pk] != null) ph[i].setAttribute("placeholder", d[pk]);
     }
     document.title = d.title;
-    var logo = document.getElementById("logo");
-    if (logo) logo.setAttribute("alt", d.brand);
     syncSearchBarMode();
     paintVer();
+    updateGlance();
     fitNames(document.getElementById("tiles"));
   }
 
@@ -717,6 +1188,13 @@
 
   readEnv();
   applyLang();
+  startGlanceClock();
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden) startGlanceClock();
+  });
+  window.addEventListener("pageshow", function () {
+    startGlanceClock();
+  });
   window.addEventListener("hashchange", function () {
     readEnv();
     applyLang();
