@@ -589,9 +589,11 @@ fun PasswordsScreen(
         )
     }
 
-    if (vaultDialogMode != null && vaultUri != null) {
-        val mode = vaultDialogMode!!
-        val uri = vaultUri!!
+    val dialogMode = vaultDialogMode
+    val dialogUri = vaultUri
+    if (dialogMode != null && dialogUri != null) {
+        val mode = dialogMode
+        val uri = dialogUri
         AlertDialog(
             onDismissRequest = { vaultDialogMode = null },
             title = { Text(if (mode == "backup") Lang.t("শুধু পাসওয়ার্ডের ব্যাকআপ") else Lang.t("শুধু পাসওয়ার্ড ফিরিয়ে আনুন")) },

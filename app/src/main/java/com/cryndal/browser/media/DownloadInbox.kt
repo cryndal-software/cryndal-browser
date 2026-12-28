@@ -8,6 +8,7 @@
 
 package com.cryndal.browser.media
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -96,6 +97,7 @@ class DownloadInbox : BroadcastReceiver() {
             }
         }
 
+        @SuppressLint("SdCardPath")
         private fun isInsidePrivateAppStorage(context: Context, canonicalPath: String): Boolean {
             val pkg = context.packageName
             val privateRoots = buildList {

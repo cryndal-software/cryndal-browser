@@ -106,6 +106,8 @@ import com.cryndal.browser.media.Updater
 import com.cryndal.browser.security.Backup
 import com.cryndal.browser.security.BackupOptions
 import com.cryndal.browser.security.Creds
+import com.cryndal.browser.ui.browser.BottomBarConfig
+import com.cryndal.browser.ui.browser.CustomizeBottomBarDialog
 import com.cryndal.browser.ui.browser.HideBarsMode
 import com.cryndal.browser.ui.browser.StartupMode
 import com.cryndal.browser.ui.browser.UpdateAvailableDialog
@@ -141,7 +143,9 @@ fun SettingsScreen(
     val isEn by Lang.isEnFlow.collectAsState()
     val langCode by Lang.langFlow.collectAsState()
 
-    var themeMode by remember { mutableStateOf(prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM) }
+    var themeMode by remember {
+        mutableStateOf(ThemeMode.normalize(prefs.getString("theme", ThemeMode.SYSTEM)))
+    }
     var materialYou by remember { mutableStateOf(prefs.getBoolean("materialyou", true)) }
     var darkPages by remember { mutableStateOf(prefs.getBoolean("darkpages", true)) }
     val scope = rememberCoroutineScope()
@@ -150,7 +154,17 @@ fun SettingsScreen(
             prefs.getString("hide_bars_mode", HideBarsMode.NONE.id) ?: HideBarsMode.NONE.id
         )
     }
-    var showBottomAiButton by remember { mutableStateOf(prefs.getBoolean("bottom_bar_ai", true)) }
+    var hideBottomBarPermanently by remember {
+        mutableStateOf(prefs.getBoolean(BottomBarConfig.PREF_HIDE_PERMANENTLY, false))
+    }
+    var bottomBarItems by remember {
+        mutableStateOf(BottomBarConfig.load(prefs))
+    }
+    var showBottomAiButton by remember {
+        mutableStateOf(
+            bottomBarItems.any { it == com.cryndal.browser.ui.browser.BottomBarAction.MenuItem(com.cryndal.browser.ui.browser.MenuActionId.AI_ASSISTANT) }
+        )
+    }
     var maxRefresh by remember { mutableStateOf(prefs.getBoolean("maxrefresh", true)) }
     var searchEngine by remember { mutableStateOf(prefs.getString("search", "google") ?: "google") }
     var dlMgr by remember { mutableStateOf(prefs.getString("dlmgr", "builtin") ?: "builtin") }
@@ -209,6 +223,7 @@ fun SettingsScreen(
 
     var showThemeDialog by remember { mutableStateOf(false) }
     var showHideBarsDialog by remember { mutableStateOf(false) }
+    var showBottomBarCustomizeDialog by remember { mutableStateOf(false) }
     var showSearchDialog by remember { mutableStateOf(false) }
     var showZoomDialog by remember { mutableStateOf(false) }
     var showLangDialog by remember { mutableStateOf(false) }
@@ -387,17 +402,44 @@ fun SettingsScreen(
                         )
                         SectionDivider()
                         SettingsSwitchRow(
-                            iconRes = R.drawable.ic_ai_assistant,
-                            title = Lang.t("বটম বারে AI বাটন"),
-                            subtitle = Lang.t("হোম বাটনের বাম পাশে AI শর্টকাট দেখান"),
-                            checked = showBottomAiButton,
-                            tag = "settings_bottom_ai_switch",
+                            iconRes = R.drawable.ic_tab,
+                            title = Lang.t("বটম বার স্থায়ীভাবে লুকান"),
+                            subtitle = Lang.t("হোম, ট্যাব ও মেনু বাটন টপ বারে যাবে"),
+                            checked = hideBottomBarPermanently,
+                            tag = "settings_hide_bottom_bar_switch",
                             onCheckedChange = {
-                                showBottomAiButton = it
-                                prefs.edit().putBoolean("bottom_bar_ai", it).apply()
+                                hideBottomBarPermanently = it
+                                prefs.edit().putBoolean(BottomBarConfig.PREF_HIDE_PERMANENTLY, it).apply()
                                 onSettingsChanged()
                             }
                         )
+                        if (!hideBottomBarPermanently) {
+                            SectionDivider()
+                            SettingsRow(
+                                iconRes = R.drawable.ic_customize_grid,
+                                title = Lang.t("বটম বার কাস্টমাইজ করুন"),
+                                subtitle = "${bottomBarItems.size} / ${BottomBarConfig.MAX_BUTTONS} ${Lang.t("বাটন")} · ${Lang.t("সর্বনিম্ন ২, সর্বোচ্চ ৮")}",
+                                tag = "settings_customize_bottom_bar_row",
+                                trailingChevron = true,
+                                onClick = { showBottomBarCustomizeDialog = true }
+                            )
+                            SectionDivider()
+                            SettingsSwitchRow(
+                                iconRes = R.drawable.ic_ai_assistant,
+                                title = Lang.t("বটম বারে AI বাটন"),
+                                subtitle = Lang.t("হোম বাটনের বাম পাশে AI শর্টকাট দেখান"),
+                                checked = showBottomAiButton,
+                                tag = "settings_bottom_ai_switch",
+                                onCheckedChange = {
+                                    val updated = BottomBarConfig.toggleAiShortcut(prefs, it)
+                                    bottomBarItems = updated
+                                    showBottomAiButton = updated.any { item ->
+                                        item == com.cryndal.browser.ui.browser.BottomBarAction.MenuItem(com.cryndal.browser.ui.browser.MenuActionId.AI_ASSISTANT)
+                                    }
+                                    onSettingsChanged()
+                                }
+                            )
+                        }
                         SectionDivider()
                         SettingsSwitchRow(
                             iconRes = R.drawable.ic_speed,
@@ -976,8 +1018,6 @@ fun SettingsScreen(
             text = {
                 val presets = listOf(
                     ThemeMode.SYSTEM to Triple(Lang.t("সিস্টেম সেটিং"), Color(0xFF0A58CA), cs.surfaceContainer),
-                    ThemeMode.CHROME to Triple(Lang.t("ক্রোম — সাদা"), Color(0xFF1A73E8), Color(0xFFFFFFFF)),
-                    ThemeMode.EDGE to Triple(Lang.t("এজ — সাদা"), Color(0xFF0078D4), Color(0xFFFBFBFD)),
                     ThemeMode.SATA to Triple(Lang.t("সাদা — খাঁটি সাদা"), Color(0xFF18181B), Color(0xFFFFFFFF)),
                     ThemeMode.AMOLED to Triple(Lang.t("অ্যামোলেড ব্ল্যাক"), Color(0xFF38BDF8), Color(0xFF000000)),
                     ThemeMode.DARK to Triple(Lang.t("ক্লাসিক ডার্ক"), Color(0xFF6BA6FF), Color(0xFF0B0F17)),
@@ -1083,6 +1123,30 @@ fun SettingsScreen(
                 onSettingsChanged()
             },
             onDismiss = { showHideBarsDialog = false }
+        )
+    }
+
+    if (showBottomBarCustomizeDialog) {
+        CustomizeBottomBarDialog(
+            items = bottomBarItems,
+            onSave = { updated ->
+                val saved = BottomBarConfig.save(prefs, updated)
+                bottomBarItems = saved
+                showBottomAiButton = saved.any { item ->
+                    item == com.cryndal.browser.ui.browser.BottomBarAction.MenuItem(com.cryndal.browser.ui.browser.MenuActionId.AI_ASSISTANT)
+                }
+                onSettingsChanged()
+            },
+            onReset = {
+                prefs.edit()
+                    .remove(BottomBarConfig.PREF_ITEMS)
+                    .putBoolean(BottomBarConfig.PREF_LEGACY_AI, true)
+                    .apply()
+                bottomBarItems = BottomBarConfig.defaultItems(includeAi = true)
+                showBottomAiButton = true
+                onSettingsChanged()
+            },
+            onDismiss = { showBottomBarCustomizeDialog = false }
         )
     }
 
@@ -1563,8 +1627,7 @@ fun SettingsScreen(
         )
     }
 
-    if (confirmClearKey != null) {
-        val key = confirmClearKey!!
+    confirmClearKey?.let { key ->
         val (title, msg) = when (key) {
             "history" -> Lang.t("ইতিহাস মুছবেন?") to Lang.t("এটা ফিরিয়ে আনা যাবে না।")
             "bookmarks" -> Lang.t("তালিকা মুছবেন?") to Lang.t("এটা ফিরিয়ে আনা যাবে না।")
@@ -1644,9 +1707,11 @@ fun SettingsScreen(
         )
     }
 
-    if (pendingPassphraseFor != null && pendingRestoreUri != null) {
-        val mode = pendingPassphraseFor!!
-        val uri = pendingRestoreUri!!
+    val passMode = pendingPassphraseFor
+    val passUri = pendingRestoreUri
+    if (passMode != null && passUri != null) {
+        val mode = passMode
+        val uri = passUri
         val minLen = if (mode == "save") 6 else 4
         AlertDialog(
             onDismissRequest = { pendingPassphraseFor = null },
@@ -2210,9 +2275,7 @@ private fun AppLanguagePickerDialog(
     )
 }
 
-private fun themeLabel(mode: String): String = when (mode) {
-    ThemeMode.CHROME -> Lang.t("ক্রোম — সাদা")
-    ThemeMode.EDGE -> Lang.t("এজ — সাদা")
+private fun themeLabel(mode: String): String = when (ThemeMode.normalize(mode)) {
     ThemeMode.SATA -> Lang.t("সাদা — খাঁটি সাদা")
     ThemeMode.AMOLED -> Lang.t("অ্যামোলেড ব্ল্যাক")
     ThemeMode.DARK -> Lang.t("রাতের")

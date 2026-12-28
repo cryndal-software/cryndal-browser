@@ -29,6 +29,14 @@ data class TubeStream(
     val audioUrl: String
 )
 
+private data class TubeClientSpec(
+    val ctxJson: String,
+    val clientId: String,
+    val clientVersion: String,
+    val ua: String,
+    val extra: String? = null
+)
+
 object Tube {
     private const val KEY = "AIzaSyA8eiZmM1FaDVjRy-df2KTyQ_vz_yYM39w"
 
@@ -217,19 +225,19 @@ object Tube {
         val mwebClient = """{"clientName":"MWEB","clientVersion":"2.20250312.01.00","hl":"en","gl":"US"${if (vd == null) "" else ""","visitorData":"$vd""""}}"""
         val webEmbedClient = """{"clientName":"WEB_EMBEDDED_PLAYER","clientVersion":"1.20250310.01.00","clientScreen":"EMBED","hl":"en","gl":"US"}"""
         val tvEmbedClient = """{"clientName":"TVHTML5_SIMPLY_EMBEDDED_PLAYER","clientVersion":"2.0","clientScreen":"EMBED","hl":"en","gl":"US"}"""
-        val clients = arrayOf(
-            arrayOf(androidClient(vd), "3", "20.10.38", ANDROID_UA, null),
-            arrayOf(vrClient(), "28", "1.60.19", VR_UA, null),
-            arrayOf(iosClient, "5", "20.10.4", IOS_UA, null),
-            arrayOf(webEmbedClient, "56", "1.20250310.01.00", WEB_UA, """"thirdParty":{"embedUrl":"https://www.youtube.com/"}"""),
-            arrayOf(tvEmbedClient, "85", "2.0", COBALT_UA, """"thirdParty":{"embedUrl":"https://www.youtube.com/"}"""),
-            arrayOf(testsuiteClient(vd), "30", "1.9", TS_UA, null),
-            arrayOf(mwebClient, "2", "2.20250312.01.00", MOB_UA, null)
+        val clients = listOf(
+            TubeClientSpec(androidClient(vd), "3", "20.10.38", ANDROID_UA),
+            TubeClientSpec(vrClient(), "28", "1.60.19", VR_UA),
+            TubeClientSpec(iosClient, "5", "20.10.4", IOS_UA),
+            TubeClientSpec(webEmbedClient, "56", "1.20250310.01.00", WEB_UA, """"thirdParty":{"embedUrl":"https://www.youtube.com/"}"""),
+            TubeClientSpec(tvEmbedClient, "85", "2.0", COBALT_UA, """"thirdParty":{"embedUrl":"https://www.youtube.com/"}"""),
+            TubeClientSpec(testsuiteClient(vd), "30", "1.9", TS_UA),
+            TubeClientSpec(mwebClient, "2", "2.20250312.01.00", MOB_UA)
         )
         for (c in clients) {
-            val got = player(id, c[0]!!, c[1]!!, c[2]!!, c[3]!!, c[4])
+            val got = player(id, c.ctxJson, c.clientId, c.clientVersion, c.ua, c.extra)
             if (got.isEmpty()) continue
-            if (quickVerify(got[0].url, c[3]!!)) {
+            if (quickVerify(got[0].url, c.ua)) {
                 out.addAll(got)
                 return true
             }
@@ -659,46 +667,46 @@ object Tube {
 
     private fun scan(id: String) {
         val vd = visitorData()
-        val clients = arrayOf(
-            arrayOf(androidClient(vd), "3", "20.10.38", ANDROID_UA, null),
-            arrayOf(
+        val clients = listOf(
+            TubeClientSpec(androidClient(vd), "3", "20.10.38", ANDROID_UA),
+            TubeClientSpec(
                 """{"clientName":"IOS","clientVersion":"20.10.4","deviceMake":"Apple","deviceModel":"iPhone16,2","osName":"iPhone","osVersion":"18.3.2.22D82","hl":"en","gl":"US"}""",
-                "5", "20.10.4", IOS_UA, null
+                "5", "20.10.4", IOS_UA
             ),
-            arrayOf(
+            TubeClientSpec(
                 """{"clientName":"MWEB","clientVersion":"2.20250312.01.00","hl":"en","gl":"US"${if (vd == null) "" else ""","visitorData":"$vd""""}}""",
-                "2", "2.20250312.01.00", MOB_UA, null
+                "2", "2.20250312.01.00", MOB_UA
             ),
-            arrayOf(
+            TubeClientSpec(
                 """{"clientName":"WEB_EMBEDDED_PLAYER","clientVersion":"1.20250310.01.00","clientScreen":"EMBED","hl":"en","gl":"US"}""",
                 "56", "1.20250310.01.00", WEB_UA, """"thirdParty":{"embedUrl":"https://www.youtube.com/"}"""
             ),
-            arrayOf(
+            TubeClientSpec(
                 """{"clientName":"TVHTML5_SIMPLY_EMBEDDED_PLAYER","clientVersion":"2.0","clientScreen":"EMBED","hl":"en","gl":"US"}""",
                 "85", "2.0", COBALT_UA, """"thirdParty":{"embedUrl":"https://www.youtube.com/"}"""
             ),
-            arrayOf(
+            TubeClientSpec(
                 """{"clientName":"TVHTML5","clientVersion":"7.20250312.16.00","hl":"en","gl":"US"}""",
-                "7", "7.20250312.16.00", COBALT_UA, null
+                "7", "7.20250312.16.00", COBALT_UA
             )
         )
         val best = HashMap<Int, Pair<String, String>>()
         for (c in clients) {
             val got = try {
-                player(id, c[0]!!, c[1]!!, c[2]!!, c[3]!!, c[4])
+                player(id, c.ctxJson, c.clientId, c.clientVersion, c.ua, c.extra)
             } catch (_: Exception) {
                 continue
             }
             if (got.isEmpty()) continue
             val top = got[0]
             val size = Muxer.sizeOf(top.sizeText)
-            val code = deepProbe(top.url, c[3]!!, size)
+            val code = deepProbe(top.url, c.ua, size)
             if (code == 206) {
                 for (r in got) {
                     val v = itagOf(r.url)
                     val a = itagOf(r.audioUrl)
-                    if (v > 0) best[v] = r.url to c[3]!!
-                    if (a > 0) best[a] = r.audioUrl to c[3]!!
+                    if (v > 0) best[v] = r.url to c.ua
+                    if (a > 0) best[a] = r.audioUrl to c.ua
                 }
             }
         }

@@ -63,12 +63,28 @@ data class SuggestItem(
     val target: String
 )
 
+data class AutofillCredential(
+    val id: String,
+    val host: String,
+    val user: String,
+    val pass: String,
+    val origin: String,
+    val updated: Long = 0L
+)
+
 data class AutofillPrompt(
     val host: String,
     val user: String,
     val pass: String,
-    val origin: String = ""
-)
+    val origin: String = "",
+    val entries: List<AutofillCredential> = emptyList(),
+    val isUpdate: Boolean = false,
+    val forceOpenSheet: Boolean = false
+) {
+    fun resolvedEntries(): List<AutofillCredential> =
+        if (entries.isNotEmpty()) entries
+        else listOf(AutofillCredential(id = "$origin|$user", host = host, user = user, pass = pass, origin = origin))
+}
 
 data class LinkSheetData(
     val link: String,

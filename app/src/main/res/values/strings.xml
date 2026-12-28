@@ -35,4 +35,5 @@
     <string name="cd_delete_watch">Delete monitor</string>
     <string name="cd_check_watch">Check monitor now</string>
     <string name="cd_view_diff">View before and after differences</string>
+    <string name="startup_crash_fallback">ক্রিন্ডাল ব্রাউজার চালু করা যায়নি।\nবিস্তারিত: Download/CryndalBrowser/Cryndal-Browser-crash.txt</string>
 </resources>

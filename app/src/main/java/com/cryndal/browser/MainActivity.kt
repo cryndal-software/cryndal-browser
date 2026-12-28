@@ -79,13 +79,12 @@ class MainActivity : ComponentActivity() {
     @OptIn(UnstableApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
-        try {
-            super.onCreate(savedInstanceState)
+        val safeState = try {
+            savedInstanceState?.apply { keySet() }
         } catch (_: Throwable) {
-            try {
-                super.onCreate(null)
-            } catch (_: Throwable) {}
+            null
         }
+        super.onCreate(safeState)
         runSafe("RefreshRate.apply") { RefreshRate.apply(this) }
         runSafe("Pot.setHostActivity") { Pot.setHostActivity(this) }
         runSafe("handleIncomingIntent") { handleIncomingIntent(intent, isLaunch = true) }
@@ -98,8 +97,7 @@ class MainActivity : ComponentActivity() {
             CrashReporter.record(this, "MainActivity.setContent", t)
             try {
                 setContentView(android.widget.TextView(this).apply {
-                    text = "ক্রিন্ডাল ব্রাউজার চালু করা যায়নি।\n" +
-                        "বিস্তারিত: Download/CryndalBrowser/Cryndal-Browser-crash.txt"
+                    text = getString(R.string.startup_crash_fallback)
                     textSize = 16f
                     setPadding(48, 96, 48, 48)
                 })
@@ -278,6 +276,26 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    val pendingBannerRoute by viewModel.pendingBannerRoute.collectAsState()
+                    LaunchedEffect(pendingBannerRoute) {
+                        val target = pendingBannerRoute
+                        if (!target.isNullOrBlank()) {
+                            viewModel.consumePendingBannerRoute()
+                            val dest: Any? = when (target) {
+                                "settings", "theme" -> SettingsRoute
+                                "extensions" -> ExtensionsRoute
+                                "notifications" -> SiteNotificationsRoute
+                                "watch" -> WatchRoute()
+                                "adblock" -> AdBlockRoute
+                                "profile" -> ProfileRoute
+                                "passwords" -> PasswordsRoute
+                                else -> null
+                            }
+                            if (dest != null) {
+                                navController.navigate(dest) { launchSingleTop = true }
+                            }
+                        }
+                    }
                     NavHost(
                         navController = navController,
                         startDestination = BrowserRoute,
@@ -434,9 +452,9 @@ class MainActivity : ComponentActivity() {
         }
         if (intent.action == Notify.ACTION_OPEN_WEB_NOTIFICATION) {
             if (!Notify.isValidWebNotificationIntent(this, intent)) return
-            val notifUrl = intent.getStringExtra(Notify.EXTRA_WEB_NOTIF_URL)
+            val notifUrl = intent.getStringExtra(Notify.EXTRA_WEB_NOTIF_URL)?.trim().orEmpty()
             if (isSafeHttpUrl(notifUrl)) {
-                viewModel.openFromNotification(notifUrl!!.trim())
+                viewModel.openFromNotification(notifUrl)
             }
             return
         }

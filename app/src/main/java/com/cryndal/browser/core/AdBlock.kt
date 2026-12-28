@@ -1007,14 +1007,14 @@ object AdBlock {
                             if (d.startsWith("~")) {
                                 val clean = cleanHost(d.substring(1))
                                 if (clean.isNotEmpty()) {
-                                    if (excludeDomains == null) excludeDomains = ArrayList()
-                                    excludeDomains!!.add(clean)
+                                    val list = excludeDomains ?: ArrayList<String>().also { excludeDomains = it }
+                                    list.add(clean)
                                 }
                             } else {
                                 val clean = cleanHost(d)
                                 if (clean.isNotEmpty()) {
-                                    if (includeDomains == null) includeDomains = ArrayList()
-                                    includeDomains!!.add(clean)
+                                    val list = includeDomains ?: ArrayList<String>().also { includeDomains = it }
+                                    list.add(clean)
                                 }
                             }
                         }

@@ -155,9 +155,13 @@ private fun openSystemNotificationSettings(context: Context, openWebChannel: Boo
         context.startActivity(intent)
     } catch (_: Exception) {
         try {
-            val fallback = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                if (Build.VERSION.SDK_INT >= 26) {
+            val fallback = if (Build.VERSION.SDK_INT >= 26) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                     putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
                 }
             }
             context.startActivity(fallback)

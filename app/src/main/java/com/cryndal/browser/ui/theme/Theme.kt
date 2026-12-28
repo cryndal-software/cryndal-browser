@@ -36,8 +36,6 @@ object ThemeMode {
     const val LIGHT = "light"
     const val DARK = "dark"
     const val FORCE = "force"
-    const val CHROME = "chrome"
-    const val EDGE = "edge"
     const val SATA = "sata"
     const val AMOLED = "amoled"
     const val BLUE = "blue"
@@ -45,6 +43,12 @@ object ThemeMode {
     const val ORANGE = "orange"
     const val GREEN = "green"
     const val PURPLE = "purple"
+
+    fun normalize(mode: String?): String = when (mode) {
+        "chrome", "edge" -> SATA
+        null, "" -> SYSTEM
+        else -> mode
+    }
 }
 
 data class ThemePresetItem(
@@ -57,8 +61,6 @@ data class ThemePresetItem(
 )
 
 val AvailableThemePresets = listOf(
-    ThemePresetItem(ThemeMode.CHROME, "ক্রোম — সাদা", "Chrome (White)", Color(0xFF1A73E8), Color(0xFFFFFFFF), false),
-    ThemePresetItem(ThemeMode.EDGE, "এজ — সাদা", "Edge (White)", Color(0xFF0078D4), Color(0xFFFBFBFD), false),
     ThemePresetItem(ThemeMode.SATA, "সাদা — খাঁটি সাদা", "Pure White", Color(0xFF18181B), Color(0xFFFFFFFF), false),
     ThemePresetItem(ThemeMode.AMOLED, "অ্যামোলেড ব্ল্যাক", "AMOLED Black", Color(0xFF38BDF8), Color(0xFF000000), true),
     ThemePresetItem(ThemeMode.DARK, "ক্লাসিক ডার্ক", "Classic Dark", Color(0xFF6BA6FF), Color(0xFF0B0F17), true),
@@ -135,108 +137,6 @@ val CryndalDarkColors = darkColorScheme(
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6)
-)
-
-val ChromeLightColors = lightColorScheme(
-    primary = Color(0xFF1A73E8),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFD2E3FC),
-    onPrimaryContainer = Color(0xFF0D47A1),
-    secondary = Color(0xFF188038),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFCEEAD6),
-    onSecondaryContainer = Color(0xFF0D652D),
-    tertiary = Color(0xFFD93025),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFCE8E6),
-    onTertiaryContainer = Color(0xFFC5221F),
-    background = Color(0xFFFFFFFF),
-    onBackground = Color(0xFF202124),
-    surface = Color(0xFFF1F3F4),
-    onSurface = Color(0xFF202124),
-    surfaceVariant = Color(0xFFE8EAED),
-    onSurfaceVariant = Color(0xFF5F6368),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF8F9FA),
-    surfaceContainer = Color(0xFFF1F3F4),
-    surfaceContainerHigh = Color(0xFFE8EAED),
-    surfaceContainerHighest = Color(0xFFDADCE0),
-    outline = Color(0xFF64748B),
-    outlineVariant = Color(0xFF94A3B8)
-)
-
-val ChromeDarkColors = darkColorScheme(
-    primary = Color(0xFF8AB4F8),
-    onPrimary = Color(0xFF002B6B),
-    primaryContainer = Color(0xFF174EA6),
-    onPrimaryContainer = Color(0xFFD2E3FC),
-    secondary = Color(0xFF81C995),
-    onSecondary = Color(0xFF003919),
-    secondaryContainer = Color(0xFF0D652D),
-    onSecondaryContainer = Color(0xFFCEEAD6),
-    tertiary = Color(0xFFF28B82),
-    onTertiary = Color(0xFF601410),
-    background = Color(0xFF202124),
-    onBackground = Color(0xFFE8EAED),
-    surface = Color(0xFF292A2D),
-    onSurface = Color(0xFFE8EAED),
-    surfaceVariant = Color(0xFF35363A),
-    onSurfaceVariant = Color(0xFF9AA0A6),
-    surfaceContainerLowest = Color(0xFF181A1B),
-    surfaceContainerLow = Color(0xFF242629),
-    surfaceContainer = Color(0xFF292A2D),
-    surfaceContainerHigh = Color(0xFF35363A),
-    surfaceContainerHighest = Color(0xFF3C4043),
-    outline = Color(0xFF5F6368),
-    outlineVariant = Color(0xFF3C4043)
-)
-
-val EdgeLightColors = lightColorScheme(
-    primary = Color(0xFF0078D4),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFCCE4F7),
-    onPrimaryContainer = Color(0xFF002B52),
-    secondary = Color(0xFF008272),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD0F0EC),
-    onSecondaryContainer = Color(0xFF003831),
-    tertiary = Color(0xFF4F52B2),
-    onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFFBFBFD),
-    onBackground = Color(0xFF18181B),
-    surface = Color(0xFFF3F3F7),
-    onSurface = Color(0xFF18181B),
-    surfaceVariant = Color(0xFFE7E7ED),
-    onSurfaceVariant = Color(0xFF5C5C66),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF8F8FA),
-    surfaceContainer = Color(0xFFF0F0F5),
-    surfaceContainerHigh = Color(0xFFE5E5EB),
-    surfaceContainerHighest = Color(0xFFDCDCE3),
-    outline = Color(0xFF8A8A99),
-    outlineVariant = Color(0xFFD1D1DB)
-)
-
-val EdgeDarkColors = darkColorScheme(
-    primary = Color(0xFF4DA2FF),
-    onPrimary = Color(0xFF002952),
-    primaryContainer = Color(0xFF004578),
-    onPrimaryContainer = Color(0xFFCCE4F7),
-    secondary = Color(0xFF40E0D0),
-    onSecondary = Color(0xFF003831),
-    background = Color(0xFF1F1F24),
-    onBackground = Color(0xFFF1F1F5),
-    surface = Color(0xFF282830),
-    onSurface = Color(0xFFF1F1F5),
-    surfaceVariant = Color(0xFF33333D),
-    onSurfaceVariant = Color(0xFFA1A1AD),
-    surfaceContainerLowest = Color(0xFF151518),
-    surfaceContainerLow = Color(0xFF23232A),
-    surfaceContainer = Color(0xFF282830),
-    surfaceContainerHigh = Color(0xFF32323D),
-    surfaceContainerHighest = Color(0xFF3D3D4A),
-    outline = Color(0xFF6B6B78),
-    outlineVariant = Color(0xFF383845)
 )
 
 val SataLightColors = lightColorScheme(
@@ -640,8 +540,9 @@ fun resolveCryndalColors(
     materialYou: Boolean
 ): Pair<ColorScheme, Boolean> {
     val systemDark = isSystemInDarkTheme()
-    val isDark = when (themeMode) {
-        ThemeMode.CHROME, ThemeMode.EDGE, ThemeMode.SATA, ThemeMode.LIGHT -> false
+    val effectiveMode = ThemeMode.normalize(themeMode)
+    val isDark = when (effectiveMode) {
+        ThemeMode.SATA, ThemeMode.LIGHT -> false
         ThemeMode.AMOLED, ThemeMode.DARK, ThemeMode.FORCE -> true
         ThemeMode.BLUE, ThemeMode.RED, ThemeMode.ORANGE, ThemeMode.GREEN, ThemeMode.PURPLE -> systemDark
         else -> systemDark
@@ -651,9 +552,7 @@ fun resolveCryndalColors(
         val raw = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         polishDynamicScheme(raw, isDark)
     } else {
-        when (themeMode) {
-            ThemeMode.CHROME -> if (isDark) ChromeDarkColors else ChromeLightColors
-            ThemeMode.EDGE -> if (isDark) EdgeDarkColors else EdgeLightColors
+        when (effectiveMode) {
             ThemeMode.SATA -> if (isDark) SataDarkColors else SataLightColors
             ThemeMode.AMOLED -> AmoledDarkColors
             ThemeMode.DARK -> CryndalDarkColors

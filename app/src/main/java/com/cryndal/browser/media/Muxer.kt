@@ -15,6 +15,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -579,7 +580,17 @@ object Muxer {
             info.offset = 0
             info.size = size
             info.presentationTimeUs = ex.sampleTime
-            info.flags = ex.sampleFlags
+            val sampleFlags = ex.sampleFlags
+            var codecFlags = 0
+            if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                (sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0
+            ) {
+                codecFlags = codecFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
+            }
+            info.flags = codecFlags
             mux.writeSampleData(outTrack, buf, info)
             ex.advance()
         }

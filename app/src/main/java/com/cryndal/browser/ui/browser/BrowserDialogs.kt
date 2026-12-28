@@ -46,7 +46,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.itemsIndexed as gridItemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -113,8 +113,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -236,10 +239,6 @@ private fun SheetAction(label: String, onClick: () -> Unit) {
 
 private enum class MediaPickerSection { VIDEO, PHOTO, AUDIO, FILE }
 
-private object MediaThumbCache {
-    val cache = LruCache<String, Bitmap>(28)
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaPickerSheet(
@@ -273,7 +272,7 @@ fun MediaPickerSheet(
         items.filter { MediaFinder.normalizeKind(it.kind, it.url) == "file" }
     }
 
-    var selectedSection by remember(items) {
+    var selectedSection by remember(pageUrl) {
         mutableStateOf(
             when {
                 videos.isNotEmpty() -> MediaPickerSection.VIDEO
@@ -284,7 +283,65 @@ fun MediaPickerSheet(
             }
         )
     }
+    var userPickedSection by remember(pageUrl) { mutableStateOf(false) }
     var queuedUrls by remember(pageUrl) { mutableStateOf(setOf<String>()) }
+    var viewerIndex by remember(pageUrl) { mutableStateOf<Int?>(null) }
+    var activeAudioUrl by remember(pageUrl) { mutableStateOf<String?>(null) }
+    var activeAudioIndex by remember(pageUrl) { mutableStateOf<Int?>(null) }
+    var isAudioPlaying by remember(pageUrl) { mutableStateOf(false) }
+    var audioToggleSignal by remember(pageUrl) { mutableIntStateOf(0) }
+
+    LaunchedEffect(items) {
+        if (!userPickedSection) {
+            val currentEmpty = when (selectedSection) {
+                MediaPickerSection.VIDEO -> videos.isEmpty()
+                MediaPickerSection.PHOTO -> photos.isEmpty()
+                MediaPickerSection.AUDIO -> audios.isEmpty()
+                MediaPickerSection.FILE -> files.isEmpty()
+            }
+            if (currentEmpty) {
+                selectedSection = when {
+                    videos.isNotEmpty() -> MediaPickerSection.VIDEO
+                    photos.isNotEmpty() -> MediaPickerSection.PHOTO
+                    audios.isNotEmpty() -> MediaPickerSection.AUDIO
+                    files.isNotEmpty() -> MediaPickerSection.FILE
+                    else -> selectedSection
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(photos) {
+        viewerIndex?.let { idx ->
+            viewerIndex = if (photos.isEmpty()) null else idx.coerceIn(0, photos.lastIndex)
+        }
+    }
+
+    LaunchedEffect(audios) {
+        val prevIdx = activeAudioIndex
+        if (prevIdx != null) {
+            val matchedByUrl = activeAudioUrl?.let { targetUrl ->
+                audios.indexOfFirst { it.url == targetUrl }.takeIf { it >= 0 }
+            }
+            if (matchedByUrl != null) {
+                activeAudioIndex = matchedByUrl
+            } else if (audios.isEmpty()) {
+                activeAudioIndex = null
+                activeAudioUrl = null
+                isAudioPlaying = false
+            } else {
+                val clamped = prevIdx.coerceIn(0, audios.lastIndex)
+                activeAudioIndex = clamped
+                activeAudioUrl = audios[clamped].url
+            }
+        }
+    }
+
+    fun selectAudioIndex(idx: Int) {
+        val safe = idx.coerceIn(0, audios.lastIndex.coerceAtLeast(0))
+        activeAudioIndex = safe
+        activeAudioUrl = audios.getOrNull(safe)?.url
+    }
 
     fun triggerDownload(item: MediaCandidate) {
         queuedUrls = queuedUrls + item.url
@@ -374,7 +431,10 @@ fun MediaPickerSheet(
                     label = Lang.t("ভিডিও"),
                     count = videos.size,
                     tag = "media_tab_video",
-                    onClick = { selectedSection = MediaPickerSection.VIDEO }
+                    onClick = {
+                        userPickedSection = true
+                        selectedSection = MediaPickerSection.VIDEO
+                    }
                 )
                 MediaSectionTabPill(
                     selected = selectedSection == MediaPickerSection.PHOTO,
@@ -382,7 +442,10 @@ fun MediaPickerSheet(
                     label = Lang.t("ছবি"),
                     count = photos.size,
                     tag = "media_tab_photo",
-                    onClick = { selectedSection = MediaPickerSection.PHOTO }
+                    onClick = {
+                        userPickedSection = true
+                        selectedSection = MediaPickerSection.PHOTO
+                    }
                 )
                 MediaSectionTabPill(
                     selected = selectedSection == MediaPickerSection.AUDIO,
@@ -390,7 +453,10 @@ fun MediaPickerSheet(
                     label = Lang.t("অডিও"),
                     count = audios.size,
                     tag = "media_tab_audio",
-                    onClick = { selectedSection = MediaPickerSection.AUDIO }
+                    onClick = {
+                        userPickedSection = true
+                        selectedSection = MediaPickerSection.AUDIO
+                    }
                 )
                 if (files.isNotEmpty()) {
                     MediaSectionTabPill(
@@ -399,7 +465,10 @@ fun MediaPickerSheet(
                         label = Lang.t("ফাইল"),
                         count = files.size,
                         tag = "media_tab_file",
-                        onClick = { selectedSection = MediaPickerSection.FILE }
+                        onClick = {
+                            userPickedSection = true
+                            selectedSection = MediaPickerSection.FILE
+                        }
                     )
                 }
             }
@@ -453,12 +522,13 @@ fun MediaPickerSheet(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            gridItems(photos, key = { it.url }) { m ->
+                            gridItemsIndexed(photos, key = { idx, item -> "${item.url}_$idx" }) { idx, m ->
                                 MediaPhotoCard(
                                     item = m,
                                     referer = pageUrl,
                                     isQueued = m.url in queuedUrls,
                                     isIncognito = isIncognito,
+                                    onView = { viewerIndex = idx },
                                     onDownload = { triggerDownload(m) }
                                 )
                             }
@@ -478,16 +548,32 @@ fun MediaPickerSheet(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 180.dp, max = 380.dp),
+                                .heightIn(min = 180.dp, max = 320.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            items(audios, key = { it.url }) { m ->
+                            itemsIndexed(audios, key = { idx, item -> "${item.url}_$idx" }) { idx, m ->
+                                val isSelected = activeAudioIndex == idx
                                 MediaAudioVideoCard(
                                     item = m,
                                     kind = "audio",
                                     isQueued = m.url in queuedUrls,
                                     canPlay = true,
-                                    onPlay = { onPlay(m) },
+                                    isActiveTrack = isSelected,
+                                    isPlayingNow = isSelected && isAudioPlaying,
+                                    onRowClick = {
+                                        if (isSelected) {
+                                            audioToggleSignal++
+                                        } else {
+                                            selectAudioIndex(idx)
+                                        }
+                                    },
+                                    onPlay = {
+                                        if (isSelected) {
+                                            audioToggleSignal++
+                                        } else {
+                                            selectAudioIndex(idx)
+                                        }
+                                    },
                                     onDownload = { triggerDownload(m) }
                                 )
                             }
@@ -515,6 +601,48 @@ fun MediaPickerSheet(
                     }
                 }
             }
+
+            val currentAudioIdx = activeAudioIndex
+            if (currentAudioIdx != null && audios.isNotEmpty()) {
+                val safeIdx = currentAudioIdx.coerceIn(0, audios.lastIndex)
+                val currentAudio = audios[safeIdx]
+                Spacer(Modifier.height(10.dp))
+                MediaInlineAudioPlayer(
+                    audios = audios,
+                    activeIndex = safeIdx,
+                    togglePlayPauseSignal = audioToggleSignal,
+                    pageUrl = pageUrl,
+                    isIncognito = isIncognito,
+                    isQueued = currentAudio.url in queuedUrls,
+                    onSelectIndex = { nextIdx -> selectAudioIndex(nextIdx) },
+                    onPlayingStateChange = { playing -> isAudioPlaying = playing },
+                    onOpenFullPlayer = { audio ->
+                        activeAudioIndex = null
+                        activeAudioUrl = null
+                        onPlay(audio)
+                    },
+                    onDownload = { audio -> triggerDownload(audio) },
+                    onClose = {
+                        activeAudioIndex = null
+                        activeAudioUrl = null
+                        isAudioPlaying = false
+                    }
+                )
+            }
+        }
+    }
+
+    viewerIndex?.let { startIdx ->
+        if (photos.isNotEmpty()) {
+            MediaImageViewerDialog(
+                photos = photos,
+                initialIndex = startIdx,
+                pageUrl = pageUrl,
+                queuedUrls = queuedUrls,
+                isIncognito = isIncognito,
+                onDownload = { photo -> triggerDownload(photo) },
+                onDismiss = { viewerIndex = null }
+            )
         }
     }
 }
@@ -537,13 +665,13 @@ private fun MediaSectionTabPill(
             color = if (selected) cs.primary.copy(alpha = 0.55f) else cs.outlineVariant.copy(alpha = 0.55f)
         ),
         modifier = Modifier
-            .height(42.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .testTag(tag)
             .clickable(onClick = onClick)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -581,6 +709,9 @@ private fun MediaAudioVideoCard(
     kind: String,
     isQueued: Boolean,
     canPlay: Boolean,
+    isActiveTrack: Boolean = false,
+    isPlayingNow: Boolean = false,
+    onRowClick: (() -> Unit)? = null,
     onPlay: () -> Unit,
     onDownload: () -> Unit
 ) {
@@ -602,21 +733,24 @@ private fun MediaAudioVideoCard(
 
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = cs.surfaceContainer,
-        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+        color = if (isActiveTrack) cs.primaryContainer.copy(alpha = 0.42f) else cs.surfaceContainer,
+        border = BorderStroke(
+            width = if (isActiveTrack) 1.5.dp else 1.dp,
+            color = if (isActiveTrack) cs.primary.copy(alpha = 0.7f) else cs.outlineVariant.copy(alpha = 0.45f)
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onDownload)
+                .clickable(onClick = onRowClick ?: onDownload)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = when (kind) {
-                    "audio" -> cs.tertiaryContainer
+                    "audio" -> if (isActiveTrack) cs.primary else cs.tertiaryContainer
                     "file" -> cs.secondaryContainer
                     else -> cs.primaryContainer
                 },
@@ -628,7 +762,7 @@ private fun MediaAudioVideoCard(
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.ExtraBold,
                         color = when (kind) {
-                            "audio" -> cs.onTertiaryContainer
+                            "audio" -> if (isActiveTrack) cs.onPrimary else cs.onTertiaryContainer
                             "file" -> cs.onSecondaryContainer
                             else -> cs.onPrimaryContainer
                         },
@@ -658,27 +792,29 @@ private fun MediaAudioVideoCard(
             if (canPlay) {
                 IconButton(onClick = onPlay) {
                     Icon(
-                        painter = painterResource(R.drawable.ic_play_arrow),
-                        contentDescription = Lang.t("প্লে"),
+                        painter = painterResource(if (isPlayingNow) R.drawable.ic_pause else R.drawable.ic_play_arrow),
+                        contentDescription = Lang.t(if (isPlayingNow) "বিরতি" else "প্লে"),
                         tint = cs.primary
                     )
                 }
             }
-            Surface(
-                shape = CircleShape,
-                color = if (isQueued) cs.secondaryContainer else cs.primaryContainer,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onDownload)
+            IconButton(
+                onClick = onDownload,
+                modifier = Modifier.testTag("media_item_download")
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(if (isQueued) R.drawable.ic_check else R.drawable.ic_download),
-                        contentDescription = Lang.t("ডাউনলোড"),
-                        tint = if (isQueued) cs.onSecondaryContainer else cs.onPrimaryContainer,
-                        modifier = Modifier.size(19.dp)
-                    )
+                Surface(
+                    shape = CircleShape,
+                    color = if (isQueued) cs.secondaryContainer else cs.primaryContainer,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(if (isQueued) R.drawable.ic_check else R.drawable.ic_download),
+                            contentDescription = Lang.t("ডাউনলোড"),
+                            tint = if (isQueued) cs.onSecondaryContainer else cs.onPrimaryContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -691,20 +827,21 @@ private fun MediaPhotoCard(
     referer: String,
     isQueued: Boolean,
     isIncognito: Boolean = false,
+    onView: () -> Unit,
     onDownload: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
     val label = MediaFinder.titleFor("photo", item.label)
     val badge = remember(item.url) { MediaFinder.badgeFor(item.url, "photo") }
     val thumb by produceState<Bitmap?>(
-        initialValue = if (isIncognito) null else MediaThumbCache.cache.get(item.url),
+        initialValue = if (isIncognito) null else MediaImageCache.thumbCache.get(item.url),
         key1 = item.url,
         key2 = isIncognito
     ) {
         if (value == null) {
             value = withContext(Dispatchers.IO) {
-                loadThumbnailBitmap(item.url, referer, isIncognito)?.also { bmp ->
-                    if (!isIncognito) MediaThumbCache.cache.put(item.url, bmp)
+                loadMediaImageBitmap(item.url, referer, isIncognito, maxDim = 360)?.also { bmp ->
+                    if (!isIncognito) MediaImageCache.thumbCache.put(item.url, bmp)
                 }
             }
         }
@@ -717,13 +854,14 @@ private fun MediaPhotoCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onDownload)
+            .clickable(onClick = onView)
+            .testTag("media_photo_card")
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(122.dp)
+                    .height(126.dp)
                     .background(cs.surfaceContainerHigh),
                 contentAlignment = Alignment.Center
             ) {
@@ -758,11 +896,28 @@ private fun MediaPhotoCard(
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(26.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_fullscreen),
+                            contentDescription = Lang.t("ছবি দেখুন"),
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                }
             }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 10.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
@@ -775,7 +930,7 @@ private fun MediaPhotoCard(
                 )
                 IconButton(
                     onClick = onDownload,
-                    modifier = Modifier.size(38.dp)
+                    modifier = Modifier.testTag("media_photo_download")
                 ) {
                     Icon(
                         painter = painterResource(if (isQueued) R.drawable.ic_check else R.drawable.ic_download),
@@ -789,7 +944,12 @@ private fun MediaPhotoCard(
     }
 }
 
-private fun loadThumbnailBitmap(url: String, referer: String, isIncognito: Boolean = false): Bitmap? {
+internal fun loadMediaImageBitmap(
+    url: String,
+    referer: String,
+    isIncognito: Boolean = false,
+    maxDim: Int = 360
+): Bitmap? {
     var cn: HttpURLConnection? = null
     return try {
         var currentUrl = url
@@ -802,8 +962,8 @@ private fun loadThumbnailBitmap(url: String, referer: String, isIncognito: Boole
             val sameOrigin = initialOrigin != null && Creds.originOf(currentUrl) == initialOrigin
             val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
-                connectTimeout = 6000
-                readTimeout = 8000
+                connectTimeout = 7000
+                readTimeout = 10000
                 setRequestProperty(
                     "User-Agent",
                     "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/124 Mobile Safari/537.36"
@@ -832,7 +992,7 @@ private fun loadThumbnailBitmap(url: String, referer: String, isIncognito: Boole
             if (code !in 200..299) return null
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(8192)
-            val maxBytes = 6 * 1024 * 1024
+            val maxBytes = 12 * 1024 * 1024
             var total = 0
             conn.inputStream.use { stream ->
                 while (total <= maxBytes) {
@@ -851,8 +1011,8 @@ private fun loadThumbnailBitmap(url: String, referer: String, isIncognito: Boole
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
         var sample = 1
-        val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
-        while (maxDim / sample > 360) sample *= 2
+        val largest = maxOf(bounds.outWidth, bounds.outHeight)
+        while (largest / sample > maxDim) sample *= 2
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         BitmapFactory.decodeByteArray(data, 0, data.size, opts)
     } catch (_: Exception) {
@@ -1308,13 +1468,14 @@ fun DownloadConfirmDialog(
                                         tint = cs.onPrimaryContainer,
                                         modifier = Modifier
                                             .size(23.dp)
-                                            .offset(
-                                                y = if (isStarting) {
-                                                    (launchProgress.value * 8f).dp
+                                            .offset {
+                                                val yDp = if (isStarting) {
+                                                    launchProgress.value * 8f
                                                 } else {
-                                                    arrowFloat.dp
+                                                    arrowFloat
                                                 }
-                                            )
+                                                IntOffset(0, yDp.dp.roundToPx())
+                                            }
                                     )
                                 }
                             }
@@ -1588,7 +1749,7 @@ fun DownloadStartedAnimBanner(
                         tint = cs.onPrimary,
                         modifier = Modifier
                             .size(19.dp)
-                            .offset(y = bounceY.dp)
+                            .offset { IntOffset(0, bounceY.dp.roundToPx()) }
                     )
                 }
             }
@@ -1684,23 +1845,138 @@ fun DownloadManagerPickerDialog(
 @Composable
 fun SavePasswordDialog(
     prompt: AutofillPrompt,
-    onSave: () -> Unit,
+    onSave: (editedUser: String) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
+    var userText by remember(prompt) { mutableStateOf(prompt.user) }
+    var showPassword by remember(prompt) { mutableStateOf(false) }
+    val originLabel = prompt.origin.ifEmpty { prompt.host }
+        .removePrefix("https://")
+        .removePrefix("http://")
+        .trimEnd('/')
+    val isHttps = prompt.origin.startsWith("https://", ignoreCase = true)
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(Lang.t("পাসওয়ার্ড সেভ করবেন?")) },
-        text = {
-            Text(
-                buildString {
-                    append(prompt.origin.ifEmpty { prompt.host })
-                    if (prompt.user.isNotEmpty()) append("\n${prompt.user}")
+        icon = {
+            Surface(
+                shape = CircleShape,
+                color = if (prompt.isUpdate) cs.tertiaryContainer else cs.primaryContainer,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_key),
+                        contentDescription = null,
+                        tint = if (prompt.isUpdate) cs.onTertiaryContainer else cs.onPrimaryContainer,
+                        modifier = Modifier.size(22.dp)
+                    )
                 }
+            }
+        },
+        title = {
+            Text(
+                text = if (prompt.isUpdate) Lang.t("পাসওয়ার্ড আপডেট করবেন?") else Lang.t("পাসওয়ার্ড সেভ করবেন?"),
+                textAlign = TextAlign.Center
             )
         },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = cs.surfaceContainerHigh,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (isHttps) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_lock),
+                                contentDescription = null,
+                                tint = cs.primary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = originLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                OutlinedTextField(
+                    value = userText,
+                    onValueChange = { userText = it },
+                    label = { Text(Lang.t("ইউজারনেম")) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_person),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_cred_user_input")
+                )
+
+                OutlinedTextField(
+                    value = prompt.pass,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text(Lang.t("লগইন পাসওয়ার্ড")) },
+                    leadingIcon = {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_key),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showPassword = !showPassword },
+                            modifier = Modifier.testTag("save_cred_toggle_pass")
+                        ) {
+                            Icon(
+                                painter = painterResource(
+                                    if (showPassword) R.drawable.ic_visibility_off else R.drawable.ic_visibility
+                                ),
+                                contentDescription = Lang.t(
+                                    if (showPassword) "পাসওয়ার্ড লুকান" else "পাসওয়ার্ড দেখান"
+                                ),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    },
+                    visualTransformation = if (showPassword) {
+                        VisualTransformation.None
+                    } else {
+                        PasswordVisualTransformation()
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("save_cred_pass_field")
+                )
+            }
+        },
         confirmButton = {
-            TextButton(onClick = onSave, modifier = Modifier.testTag("save_cred_confirm")) {
-                Text(Lang.t("সেভ করুন"))
+            Button(
+                onClick = { onSave(userText.trim()) },
+                modifier = Modifier.testTag("save_cred_confirm")
+            ) {
+                Text(if (prompt.isUpdate) Lang.t("আপডেট করুন") else Lang.t("সেভ করুন"))
             }
         },
         dismissButton = {

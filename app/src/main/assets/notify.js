@@ -14,24 +14,39 @@
 /* Cryndal Browser — Website Notifications API bridge (Notification + Permissions + ServiceWorker) */
 (function () {
   if (window.__bbNotifyReady) return;
-  window.__bbNotifyReady = true;
 
-  var bridge = window.BBNotify;
-  if (!bridge) return;
   if (window !== window.top) {
     try {
-      if (window.top && window.top.Notification) {
+      if (window.top && window.top.__bbNotifyReady && window.top.Notification) {
         window.Notification = window.top.Notification;
+        if (typeof ServiceWorkerRegistration !== 'undefined' &&
+            window.top.ServiceWorkerRegistration &&
+            window.top.ServiceWorkerRegistration.prototype) {
+          ServiceWorkerRegistration.prototype.showNotification =
+            window.top.ServiceWorkerRegistration.prototype.showNotification;
+          ServiceWorkerRegistration.prototype.getNotifications =
+            window.top.ServiceWorkerRegistration.prototype.getNotifications;
+        }
+        if (navigator.permissions && window.top.navigator && window.top.navigator.permissions) {
+          navigator.permissions.query = window.top.navigator.permissions.query;
+        }
+        window.__bbNotifyReady = true;
       }
     } catch (e) {}
     return;
   }
+
+  var bridge = window.BBNotify;
+  if (!bridge) return;
   var __tok = (typeof __bbTok === 'string') ? __bbTok : '';
   if (!__tok) return;
+
+  window.__bbNotifyReady = true;
 
   var seq = 0;
   var pendingReqs = Object.create(null);
   var activeNotifs = Object.create(null);
+  var permStatusObj = null;
 
   function currentPermission() {
     try {
@@ -84,6 +99,22 @@
     };
   }
 
+  function syncPermStatusObj(status) {
+    if (!permStatusObj) return;
+    var nextState = permToQueryState(status);
+    if (permStatusObj.state !== nextState) {
+      permStatusObj.state = nextState;
+      emitEvent(permStatusObj, 'change');
+    }
+  }
+
+  function callBridgeShow(id, title, body, tag, icon, silent) {
+    if (typeof bridge.showEx === 'function') {
+      return bridge.showEx(__tok, id, title, body, tag, icon, !!silent);
+    }
+    return bridge.show(__tok, id, title, body, tag, icon);
+  }
+
   function BBNotification(title, options) {
     if (!(this instanceof BBNotification)) {
       throw new TypeError("Failed to construct 'Notification': Please use the 'new' operator.");
@@ -96,7 +127,7 @@
     var self = this;
     attachEventTarget(self);
 
-    self.title = String(title);
+    self.title = title != null ? String(title) : '';
     self.body = opts.body != null ? String(opts.body) : '';
     self.tag = opts.tag != null ? String(opts.tag) : '';
     self.icon = opts.icon != null ? String(opts.icon) : '';
@@ -104,6 +135,7 @@
     self.lang = opts.lang != null ? String(opts.lang) : '';
     self.data = opts.data !== undefined ? opts.data : null;
     self.silent = !!opts.silent;
+    self.renotify = !!opts.renotify;
     self.requireInteraction = !!opts.requireInteraction;
     self.timestamp = Date.now();
     self.onclick = null;
@@ -130,7 +162,7 @@
 
     activeNotifs[id] = self;
     try {
-      var ok = bridge.show(__tok, id, self.title, self.body, self.tag, self.icon);
+      var ok = callBridgeShow(id, self.title, self.body, self.tag, self.icon, self.silent);
       setTimeout(function () {
         emitEvent(self, ok ? 'show' : 'error');
       }, 0);
@@ -159,6 +191,7 @@
   BBNotification.requestPermission = function (deprecatedCallback) {
     var cur = currentPermission();
     if (cur === 'granted' || cur === 'denied') {
+      syncPermStatusObj(cur);
       if (typeof deprecatedCallback === 'function') {
         setTimeout(function () {
           try { deprecatedCallback(cur); } catch (e) {}
@@ -182,7 +215,7 @@
   };
 
   window.__bbNotifyResolve = function (reqId, status) {
-    var finalStatus = status === 'granted' ? 'granted' : 'denied';
+    var finalStatus = status === 'granted' ? 'granted' : (status === 'default' ? 'default' : 'denied');
     var entry = pendingReqs[reqId];
     if (entry) {
       delete pendingReqs[reqId];
@@ -191,13 +224,14 @@
       }
       try { entry.resolve(finalStatus); } catch (e) {}
     }
-    if (permStatusObj) {
-      var nextState = permToQueryState(finalStatus);
-      if (permStatusObj.state !== nextState) {
-        permStatusObj.state = nextState;
-        emitEvent(permStatusObj, 'change');
-      }
-    }
+    syncPermStatusObj(finalStatus);
+  };
+
+  window.__bbNotifyStateChanged = function (status) {
+    var finalStatus = (status === 'granted' || status === 'denied' || status === 'default')
+      ? status
+      : currentPermission();
+    syncPermStatusObj(finalStatus);
   };
 
   window.__bbNotifyClick = function (id) {
@@ -236,7 +270,6 @@
     }
   } catch (e) {}
 
-  var permStatusObj = null;
   try {
     if (navigator.permissions && typeof navigator.permissions.query === 'function') {
       var origQuery = navigator.permissions.query.bind(navigator.permissions);

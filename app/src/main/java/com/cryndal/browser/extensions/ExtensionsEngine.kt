@@ -1068,8 +1068,8 @@ object ExtensionsEngine {
         @JavascriptInterface
         fun openTab(token: String?, url: String?) {
             if (!WebSecurity.tokenEquals(expectedToken, token)) return
-            if (WebSecurity.isSafeHttpUrl(url)) {
-                val safeUrl = url!!.trim()
+            val safeUrl = url?.trim().orEmpty()
+            if (WebSecurity.isSafeHttpUrl(safeUrl)) {
                 mainHandler.post { onOpenNewTab(safeUrl) }
             }
         }
@@ -1095,11 +1095,11 @@ object ExtensionsEngine {
             if (!WebSecurity.tokenEquals(expectedToken, token)) return
             val cbId = callbackId?.takeIf { it.isNotBlank() && it.length <= 64 } ?: return
             val safeMethod = WebSecurity.sanitizeHttpMethod(method) ?: return
-            if (!WebSecurity.isAllowedExtensionRequestUrl(urlStr)) {
+            val targetUrl = urlStr?.trim().orEmpty()
+            if (!WebSecurity.isAllowedExtensionRequestUrl(targetUrl)) {
                 dispatchError(cbId, "Blocked URL")
                 return
             }
-            val targetUrl = urlStr!!.trim()
             val reqBody = body.orEmpty()
             val reqHeaders = headersJson.orEmpty()
             Thread {

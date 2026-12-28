@@ -13,6 +13,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Application
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
@@ -30,6 +31,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.PersistableBundle
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -99,6 +101,7 @@ import com.cryndal.browser.core.ApkProvider
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.DownloadRecord
 import com.cryndal.browser.core.Favicon
+import com.cryndal.browser.core.BannerBundle
 import com.cryndal.browser.core.HomeBannerManager
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
@@ -350,8 +353,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private val appCtx: Context = application.applicationContext
-    private val prefs = PrefsStore.prefs(appCtx)
+    private val appCtx: Application
+        get() = getApplication()
+    private val prefs = PrefsStore.prefs(application.applicationContext)
 
     private val holders = mutableListOf<TabHolder>()
     private val sniffed = Collections.synchronizedMap(WeakHashMap<WebView, LinkedHashMap<String, Long>>())
@@ -445,7 +449,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val incognitoNotifPerms = ConcurrentHashMap<String, String>()
     private var pendingWebNotifPromptAfterOsPerm: WebNotificationPermissionPrompt? = null
+    private val pendingCoalescedNotifReqIds = mutableListOf<String>()
     private var pendingSiteNotifToggle: Triple<String, String, Boolean>? = null
+    @Volatile private var cachedNotifyJs: String? = null
 
     private val _siteNotifVersion = MutableStateFlow(0)
     val siteNotifVersion: StateFlow<Int> = _siteNotifVersion.asStateFlow()
@@ -570,7 +576,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private var ttsIndex = 0
     private var pendingTtsSpeak = false
 
-    private val _themeMode = MutableStateFlow(prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM)
+    private val _themeMode = MutableStateFlow(ThemeMode.normalize(prefs.getString("theme", ThemeMode.SYSTEM)))
     val themeMode: StateFlow<String> = _themeMode.asStateFlow()
 
     private val _materialYou = MutableStateFlow(prefs.getBoolean("materialyou", true))
@@ -596,7 +602,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _bottomBarVisible = MutableStateFlow(true)
     val bottomBarVisible: StateFlow<Boolean> = _bottomBarVisible.asStateFlow()
 
-    private val _showBottomAiButton = MutableStateFlow(prefs.getBoolean("bottom_bar_ai", true))
+    private val _hideBottomBarPermanently = MutableStateFlow(
+        prefs.getBoolean(BottomBarConfig.PREF_HIDE_PERMANENTLY, false)
+    )
+    val hideBottomBarPermanently: StateFlow<Boolean> = _hideBottomBarPermanently.asStateFlow()
+
+    private val _bottomBarItems = MutableStateFlow(BottomBarConfig.load(prefs))
+    val bottomBarItems: StateFlow<List<BottomBarAction>> = _bottomBarItems.asStateFlow()
+
+    private val _showBottomAiButton = MutableStateFlow(
+        _bottomBarItems.value.any { it == BottomBarAction.MenuItem(MenuActionId.AI_ASSISTANT) }
+    )
     val showBottomAiButton: StateFlow<Boolean> = _showBottomAiButton.asStateFlow()
 
     private val _userAgentPreset = MutableStateFlow(
@@ -643,6 +659,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _pendingWatchMonitorFocus = MutableStateFlow<String?>(null)
     val pendingWatchMonitorFocus: StateFlow<String?> = _pendingWatchMonitorFocus.asStateFlow()
+
+    private val _pendingBannerRoute = MutableStateFlow<String?>(null)
+    val pendingBannerRoute: StateFlow<String?> = _pendingBannerRoute.asStateFlow()
 
     private val _blockedNavBanner = MutableStateFlow<BlockedNavBanner?>(null)
     val blockedNavBanner: StateFlow<BlockedNavBanner?> = _blockedNavBanner.asStateFlow()
@@ -806,11 +825,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun newBlankResponse(): WebResourceResponse {
         val empty = ByteArrayInputStream(ByteArray(0))
-        return if (Build.VERSION.SDK_INT >= 21) {
-            WebResourceResponse("text/plain", "UTF-8", 200, "OK", emptyMap(), empty)
-        } else {
-            WebResourceResponse("text/plain", "UTF-8", empty)
-        }
+        return WebResourceResponse("text/plain", "UTF-8", 200, "OK", emptyMap(), empty)
     }
 
     private fun configureServiceWorkers() {
@@ -931,14 +946,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun onSettingsUpdated() {
         Lang.init(appCtx, prefs)
-        _themeMode.value = prefs.getString("theme", ThemeMode.SYSTEM) ?: ThemeMode.SYSTEM
+        _themeMode.value = ThemeMode.normalize(prefs.getString("theme", ThemeMode.SYSTEM))
         _forceDark.value = _themeMode.value == ThemeMode.FORCE
         _materialYou.value = prefs.getBoolean("materialyou", true)
         _adBlockEnabled.value = prefs.getBoolean("adblock", true)
         _jsEnabled.value = prefs.getBoolean("js", true)
         _imagesEnabled.value = prefs.getBoolean("images", true)
         _textZoom.value = prefs.getInt("zoom", 100)
-        _showBottomAiButton.value = prefs.getBoolean("bottom_bar_ai", true)
+        _hideBottomBarPermanently.value = prefs.getBoolean(BottomBarConfig.PREF_HIDE_PERMANENTLY, false)
+        _bottomBarItems.value = BottomBarConfig.load(prefs)
+        _showBottomAiButton.value = _bottomBarItems.value.any {
+            it == BottomBarAction.MenuItem(MenuActionId.AI_ASSISTANT)
+        }
         _pullToRefreshEnabled.value = prefs.getBoolean("pull_refresh", true)
         _hideBarsMode.value = HideBarsMode.fromId(prefs.getString("hide_bars_mode", HideBarsMode.NONE.id))
         if (_hideBarsMode.value == HideBarsMode.NONE) {
@@ -969,6 +988,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     injectRecent(wv)
                 } else if (isRealPage(h.url)) {
                     injectNotify(wv)
+                    pushWebNotifStateToTab(h)
                     if (prefs.getBoolean("video_player", true)) {
                         injectPlayer(wv)
                     } else {
@@ -1073,10 +1093,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             setLayerType(View.LAYER_TYPE_NONE, null)
             isVerticalScrollBarEnabled = true
             isHorizontalScrollBarEnabled = false
-            if (h.isIncognito && isMultiProfileSupported()) {
+            if (h.isIncognito) {
                 try {
-                    ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE_NAME)
-                    WebViewCompat.setProfile(this, INCOGNITO_PROFILE_NAME)
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                        ProfileStore.getInstance().getOrCreateProfile(INCOGNITO_PROFILE_NAME)
+                        WebViewCompat.setProfile(this, INCOGNITO_PROFILE_NAME)
+                    }
                 } catch (_: Exception) {
                 }
             }
@@ -1145,34 +1167,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     onWebScroll(this, scrollY - oldScrollY, scrollY)
                 }
             } else {
-                val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-                var downY = 0f
-                var lastY = 0f
-                var dragging = false
-                setOnTouchListener { v, event ->
-                    when (event.actionMasked) {
-                        MotionEvent.ACTION_DOWN -> {
-                            downY = event.y
-                            lastY = event.y
-                            dragging = false
-                        }
-                        MotionEvent.ACTION_MOVE -> {
-                            val dyFromDown = event.y - downY
-                            if (!dragging && kotlin.math.abs(dyFromDown) > touchSlop) {
-                                dragging = true
-                            }
-                            if (dragging) {
-                                val step = (lastY - event.y).toInt()
-                                lastY = event.y
-                                onWebScroll(this, step, v.scrollY)
-                            }
-                        }
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                            dragging = false
-                        }
-                    }
-                    false
-                }
+                attachLegacyScrollTouchListener(this, context)
             }
         }
         h.webView = web
@@ -1185,6 +1180,38 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         publishTabs()
         return web
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachLegacyScrollTouchListener(web: WebView, context: Context) {
+        val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+        var downY = 0f
+        var lastY = 0f
+        var dragging = false
+        web.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downY = event.y
+                    lastY = event.y
+                    dragging = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dyFromDown = event.y - downY
+                    if (!dragging && kotlin.math.abs(dyFromDown) > touchSlop) {
+                        dragging = true
+                    }
+                    if (dragging) {
+                        val step = (lastY - event.y).toInt()
+                        lastY = event.y
+                        onWebScroll(web, step, v.scrollY)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    dragging = false
+                }
+            }
+            false
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -1234,9 +1261,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             s.isAlgorithmicDarkeningAllowed =
                 !onHome && themeHex.isDark && prefs.getBoolean("darkpages", true)
         }
-        val cm = if (isIncognito && isMultiProfileSupported()) {
+        val cm = if (isIncognito) {
             try {
-                WebViewCompat.getProfile(web).cookieManager
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    WebViewCompat.getProfile(web).cookieManager
+                } else {
+                    CookieManager.getInstance()
+                }
             } catch (_: Exception) {
                 CookieManager.getInstance()
             }
@@ -1452,6 +1483,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         override fun onPageCommitVisible(view: WebView?, url: String?) {
             super.onPageCommitVisible(view, url)
             if (view != null && url != null && !isHomeUrl(url)) {
+                if (url != "about:blank" && isRealPage(url)) {
+                    tab.url = url
+                }
                 injectDesktopViewport(view)
                 injectCosmeticAndShield(view, url)
                 injectPlayer(view)
@@ -1490,8 +1524,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (!tab.isIncognito && prefs.getBoolean("js", true) && isRealPage(u)) {
                     val pageOrigin = Creds.originOf(u)
                     if (pageOrigin != null && pageOrigin != tab.sslErrorOrigin) {
-                        val token = if (tab.autofillOrigin == pageOrigin && !tab.autofillToken.isNullOrEmpty()) {
-                            tab.autofillToken!!
+                        val existingToken = tab.autofillToken
+                        val token = if (tab.autofillOrigin == pageOrigin && !existingToken.isNullOrEmpty()) {
+                            existingToken
                         } else {
                             newAutofillToken().also {
                                 tab.autofillToken = it
@@ -1517,7 +1552,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
             publishTabs()
             if (tab.id == _activeTabId.value) {
-                scheduleThumbCapture(tab.id, if (isHomeUrl(u)) 280L else 420L)
+                scheduleThumbCapture(tab.id, if (isHomeUrl(u)) 80L else 150L)
             }
         }
 
@@ -1555,7 +1590,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
             publishTabs()
             if (changed && tab.id == _activeTabId.value && !isHomeUrl(u)) {
-                scheduleThumbCapture(tab.id, 550L)
+                scheduleThumbCapture(tab.id, 180L)
             }
         }
 
@@ -1579,7 +1614,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             request: WebResourceRequest?,
             error: WebResourceError?
         ) {
-            if (request == null) return
+            if (request == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
             val failing = request.url?.toString().orEmpty()
             val code = error?.errorCode ?: -1
             val desc = error?.description?.toString().orEmpty()
@@ -1984,8 +2019,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 } catch (_: Exception) {
                 }
             }
-            if (WebSecurity.isSafeHttpUrl(fallback)) {
-                activeWebView()?.loadUrl(fallback!!.trim())
+            val safeFallback = fallback?.trim().orEmpty()
+            if (WebSecurity.isSafeHttpUrl(safeFallback)) {
+                activeWebView()?.loadUrl(safeFallback)
             }
             true
         } catch (_: Exception) {
@@ -2071,25 +2107,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun injectLiveBanner(
         view: WebView,
-        banner: LiveHomeBanner? = HomeBannerManager.getActiveBanner(appCtx)
+        bundle: BannerBundle = HomeBannerManager.getActiveBundle(appCtx)
     ) {
-        val payload = banner?.toJsonObject()?.toString() ?: "null"
+        val payload = bundle.toJsonObject().toString()
         view.evaluateJavascript(
-            "window.setLiveBanner && window.setLiveBanner($payload);",
+            "window.setLiveBannerBundle && window.setLiveBannerBundle($payload);",
             null
         )
     }
 
-    private fun pushLiveBannerToOpenHomeTabs(banner: LiveHomeBanner?) {
+    private fun pushLiveBannerToOpenHomeTabs(
+        bundle: BannerBundle = HomeBannerManager.getActiveBundle(appCtx)
+    ) {
         holders.forEach { h ->
             if (isHomeUrl(h.url)) {
-                h.webView?.let { wv -> injectLiveBanner(wv, banner) }
+                h.webView?.let { wv -> injectLiveBanner(wv, bundle) }
             }
         }
     }
 
     private fun refreshHomeBannerIfDue(force: Boolean = false) {
-        HomeBannerManager.refreshIfDue(appCtx, force) { updated ->
+        HomeBannerManager.refreshBundleIfDue(appCtx, force) { res ->
+            val updated = res.bundle ?: return@refreshBundleIfDue
             viewModelScope.launch(Dispatchers.Main) {
                 pushLiveBannerToOpenHomeTabs(updated)
             }
@@ -2191,11 +2230,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         view.evaluateJavascript(js, null)
     }
 
+    private fun loadNotifyJsAsset(): String? {
+        cachedNotifyJs?.let { return it }
+        return readAsset("notify.js")?.also { cachedNotifyJs = it }
+    }
+
     private fun registerDocumentStartNotify(view: WebView, tab: TabHolder) {
         try {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
             val token = tab.notifyToken ?: WebSecurity.newBridgeToken().also { tab.notifyToken = it }
-            val js = readAsset("notify.js") ?: return
+            val js = loadNotifyJsAsset() ?: return
             val script = "(function(__bbTok){$js})(${JSONObject.quote(token)});"
             WebViewCompat.addDocumentStartJavaScript(
                 view,
@@ -2210,7 +2254,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (!prefs.getBoolean("js", true)) return
         val tab = holders.firstOrNull { it.webView === view } ?: return
         val token = tab.notifyToken ?: WebSecurity.newBridgeToken().also { tab.notifyToken = it }
-        val js = readAsset("notify.js") ?: return
+        val js = loadNotifyJsAsset() ?: return
         view.evaluateJavascript("(function(__bbTok){$js})(${JSONObject.quote(token)});", null)
     }
 
@@ -2276,8 +2320,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         _webNotificationPrompt.value?.let { pending ->
             _webNotificationPrompt.value = null
-            pendingWebNotifPromptAfterOsPerm = null
-            deliverWebNotifPermissionJs(pending.tabId, pending.requestId, "denied")
+            deliverAllWebNotifPermissionJs(pending.tabId, pending.requestId, "denied")
         }
     }
 
@@ -2289,9 +2332,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         dismissPendingWebPrompts()
         activeHolder()?.let { cur ->
             cur.webView?.let { w ->
-                if (_overlay.value == BrowserOverlay.NONE && cur.thumb == null && w.width > 0 && w.height > 0) {
-                    val scale = 320f / w.width.toFloat()
-                    drawFallbackThumb(w, cur, 320, (w.height * scale).toInt().coerceIn(120, 640), scale)
+                if (_overlay.value == BrowserOverlay.NONE && w.width > 0 && w.height > 0) {
+                    val targetW = 480f
+                    val scale = targetW / w.width.toFloat()
+                    drawFallbackThumb(w, cur, 480, (w.height * scale).toInt().coerceIn(180, 960), scale, force = true)
                 }
                 if (!shouldKeepTabAliveInApp(cur)) {
                     w.onPause()
@@ -2345,9 +2389,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         dismissPendingWebPrompts()
         activeHolder()?.let { cur ->
             cur.webView?.let { w ->
-                if (_overlay.value == BrowserOverlay.NONE && cur.thumb == null && w.width > 0 && w.height > 0) {
-                    val scale = 320f / w.width.toFloat()
-                    drawFallbackThumb(w, cur, 320, (w.height * scale).toInt().coerceIn(120, 640), scale)
+                if (_overlay.value == BrowserOverlay.NONE && w.width > 0 && w.height > 0) {
+                    val targetW = 480f
+                    val scale = targetW / w.width.toFloat()
+                    drawFallbackThumb(w, cur, 480, (w.height * scale).toInt().coerceIn(180, 960), scale, force = true)
                 }
                 if (!shouldKeepTabAliveInApp(cur)) {
                     w.onPause()
@@ -2393,7 +2438,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         destroyWebView(removed.webView, wasIncognito)
         if (wasIncognito) {
-            incognitoNotifPerms.keys.removeIf { it.startsWith("$id|") }
+            val iter = incognitoNotifPerms.keys.iterator()
+            while (iter.hasNext()) {
+                if (iter.next().startsWith("$id|")) iter.remove()
+            }
             if (_webNotificationPrompt.value?.tabId == id) {
                 _webNotificationPrompt.value = null
             }
@@ -2510,16 +2558,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    private fun isMultiProfileSupported(): Boolean = try {
-        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
-    } catch (_: Exception) {
-        false
-    }
-
     private fun clearIncognitoFootprint() {
         incognitoNotifPerms.clear()
-        if (isMultiProfileSupported()) {
-            try {
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
                 val store = ProfileStore.getInstance()
                 val profile = store.getProfile(INCOGNITO_PROFILE_NAME)
                 if (profile != null) {
@@ -2528,8 +2570,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     profile.webStorage.deleteAllData()
                 }
                 store.deleteProfile(INCOGNITO_PROFILE_NAME)
-            } catch (_: Exception) {
             }
+        } catch (_: Exception) {
         }
         // Intentionally do NOT call global CookieManager.removeAllCookies()/removeSessionCookies()
         // or WebStorage.deleteAllData() so normal browsing sessions are never wiped.
@@ -2541,7 +2583,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         else -> null
     }
 
-    private fun scheduleThumbCapture(tabId: String, delayMs: Long = 380L) {
+    private fun scheduleThumbCapture(tabId: String, delayMs: Long = 150L) {
         thumbJob?.cancel()
         thumbJob = viewModelScope.launch {
             delay(delayMs)
@@ -2564,10 +2606,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             onComplete?.invoke()
             return
         }
-        val targetW = 320
+        val targetW = 480
         val scale = targetW.toFloat() / w.width.toFloat()
-        val bw = targetW.coerceIn(120, 360)
-        val bh = (w.height * scale).toInt().coerceIn(120, 640)
+        val bw = targetW.coerceIn(240, 540)
+        val bh = (w.height * scale).toInt().coerceIn(240, 960)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val window = findActivity(w.context)?.window
             val loc = IntArray(2)
@@ -2575,10 +2617,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val rect = Rect(loc[0], loc[1], loc[0] + w.width, loc[1] + w.height)
             val decor = window?.decorView
             if (decor != null && decor.width > 0 && decor.height > 0) {
-                rect.intersect(0, 0, decor.width, decor.height)
+                if (!rect.intersect(0, 0, decor.width, decor.height)) {
+                    rect.setEmpty()
+                }
             }
             if (window == null || rect.width() <= 0 || rect.height() <= 0) {
-                drawFallbackThumb(w, h, bw, bh, scale)
+                drawFallbackThumb(w, h, bw, bh, scale, force = true)
                 onComplete?.invoke()
                 return
             }
@@ -2586,11 +2630,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val completed = java.util.concurrent.atomic.AtomicBoolean(false)
             val timeoutGuard = Runnable {
                 if (completed.compareAndSet(false, true)) {
-                    drawFallbackThumb(w, h, bw, bh, scale)
+                    drawFallbackThumb(w, h, bw, bh, scale, force = true)
                     onComplete?.invoke()
                 }
             }
-            mainHandler.postDelayed(timeoutGuard, 160L)
+            mainHandler.postDelayed(timeoutGuard, 100L)
             try {
                 val bm = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
                 PixelCopy.request(
@@ -2609,7 +2653,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                         } else {
                             bm.recycle()
                             if (_overlay.value == BrowserOverlay.NONE) {
-                                drawFallbackThumb(w, h, bw, bh, scale)
+                                drawFallbackThumb(w, h, bw, bh, scale, force = true)
                             }
                         }
                         if (completed.compareAndSet(false, true)) {
@@ -2795,12 +2839,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun reloadOrStop() {
         val h = activeHolder() ?: return
         val wv = h.webView ?: return
+        val errUrl = h.lastErrorUrl
         if (h.isLoading) {
             wv.stopLoading()
-        } else if (!h.lastErrorUrl.isNullOrEmpty()) {
-            val target = h.lastErrorUrl!!
+        } else if (!errUrl.isNullOrEmpty()) {
             h.lastErrorUrl = null
-            wv.loadUrl(target)
+            wv.loadUrl(errUrl)
         } else {
             wv.reload()
         }
@@ -2809,10 +2853,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun refreshActivePage() {
         val h = activeHolder() ?: return
         val wv = h.webView ?: return
-        if (!h.lastErrorUrl.isNullOrEmpty()) {
-            val target = h.lastErrorUrl!!
+        val errUrl = h.lastErrorUrl
+        if (!errUrl.isNullOrEmpty()) {
             h.lastErrorUrl = null
-            wv.loadUrl(target)
+            wv.loadUrl(errUrl)
         } else {
             wv.reload()
         }
@@ -3274,14 +3318,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 activeWv.width > 0 && activeWv.height > 0 &&
                 (active.thumb == null || (active.lastThumbUrl != active.url && !active.isLoading))
             ) {
-                val scale = 320f / activeWv.width.toFloat()
+                val scale = 480f / activeWv.width.toFloat()
                 drawFallbackThumb(
                     activeWv,
                     active,
-                    320,
-                    (activeWv.height * scale).toInt().coerceIn(120, 640),
+                    480,
+                    (activeWv.height * scale).toInt().coerceIn(180, 960),
                     scale,
-                    force = active.thumb == null
+                    force = true
                 )
             }
             val arr = JSONArray()
@@ -3294,10 +3338,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             var curIdx = 0
             for (h in holders) {
                 if (h.isIncognito) continue
+                val lastGoodUrl = h.lastGood
                 val cleanUrl = when {
                     isRealPage(h.url) -> h.url
                     isHomeUrl(h.url) -> "home"
-                    isRealPage(h.lastGood) -> h.lastGood!!
+                    lastGoodUrl != null && isRealPage(lastGoodUrl) -> lastGoodUrl
                     else -> "home"
                 }
                 val cleanTitle = if (cleanUrl == "home") Lang.t("হোম") else h.title
@@ -3406,18 +3451,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (target == BrowserOverlay.TABS && _overlay.value == BrowserOverlay.NONE) {
             val h = activeHolder()
             val w = h?.webView
-            if (h != null && w != null && w.width > 0 && w.height > 0 &&
-                (h.thumb == null || (h.lastThumbUrl != h.url && !h.isLoading))
+            if (h != null && w != null && w.isAttachedToWindow &&
+                w.windowVisibility == View.VISIBLE && w.width > 0 && w.height > 0
             ) {
-                val scale = 320f / w.width.toFloat()
-                drawFallbackThumb(
-                    w,
-                    h,
-                    320,
-                    (w.height * scale).toInt().coerceIn(120, 640),
-                    scale,
-                    force = h.thumb == null
-                )
+                captureThumb {
+                    _overlay.value = BrowserOverlay.TABS
+                }
+                return
             }
             _overlay.value = BrowserOverlay.TABS
             return
@@ -3612,10 +3652,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun cookieManagerForTab(tab: TabHolder?): CookieManager? {
         if (tab?.isIncognito == true) {
-            if (!isMultiProfileSupported()) return null
             val wv = tab.webView ?: return null
             return try {
-                WebViewCompat.getProfile(wv).cookieManager
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                    WebViewCompat.getProfile(wv).cookieManager
+                } else {
+                    null
+                }
             } catch (_: Exception) {
                 null
             }
@@ -3906,7 +3949,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 val rect = Rect(loc[0], loc[1], loc[0] + wv.width, loc[1] + wv.height)
                 val decor = window?.decorView
                 if (decor != null && decor.width > 0 && decor.height > 0) {
-                    rect.intersect(0, 0, decor.width, decor.height)
+                    if (!rect.intersect(0, 0, decor.width, decor.height)) {
+                        rect.setEmpty()
+                    }
                 }
                 if (window != null && rect.width() > 0 && rect.height() > 0) {
                     try {
@@ -4116,12 +4161,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _toastEvents.tryEmit(Lang.t("এই পেজে লগইন ফর্ম পাওয়া যায়নি"))
             return
         }
-        val entry = Creds.findForOrigin(appCtx, liveUrl)
-        if (entry == null) {
+        val entries = Creds.findAllForOrigin(appCtx, liveUrl)
+        if (entries.isEmpty()) {
             _toastEvents.tryEmit(Lang.t("এই সাইটের সেভ করা পাসওয়ার্ড নেই"))
             return
         }
-        wv.evaluateJavascript(Autofill.fillScript(origin, entry.user, entry.pass)) { res ->
+        if (entries.size > 1) {
+            _autofillPrompt.value = buildAutofillPrompt(entries, origin, forceOpenSheet = true)
+            return
+        }
+        val entry = entries.first()
+        wv.evaluateJavascript(Autofill.fillScript(origin, entry.user, entry.pass, "both")) { res ->
             when {
                 res?.contains("ok") == true -> _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড বসানো হয়েছে"))
                 res?.contains("user") == true -> _toastEvents.tryEmit(Lang.t("ইউজারনেম বসানো হয়েছে"))
@@ -5223,6 +5273,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _pendingWatchMonitorFocus.value = null
     }
 
+    fun consumePendingBannerRoute() {
+        _pendingBannerRoute.value = null
+    }
+
     fun startWatchSectionPicker() {
         val tab = activeHolder()
         val wv = activeWebView()
@@ -5559,7 +5613,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun issueBlobToken(suggestedName: String, isIncognito: Boolean): String {
         val now = System.currentTimeMillis()
-        pendingBlobTokens.entries.removeIf { now - it.value.createdAt > 120_000L }
+        val iter = pendingBlobTokens.entries.iterator()
+        while (iter.hasNext()) {
+            if (now - iter.next().value.createdAt > 120_000L) iter.remove()
+        }
         val token = WebSecurity.newBridgeToken()
         pendingBlobTokens[token] = PendingBlobDownload(now, Downloader.sanitizeFileName(suggestedName), isIncognito)
         return token
@@ -5704,6 +5761,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _menuItems.value = MenuActionId.entries.map { MenuConfigItem(it, true) }
     }
 
+    fun saveBottomBarConfig(items: List<BottomBarAction>) {
+        val saved = BottomBarConfig.save(prefs, items)
+        _bottomBarItems.value = saved
+        _showBottomAiButton.value = saved.any { it == BottomBarAction.MenuItem(MenuActionId.AI_ASSISTANT) }
+    }
+
+    fun resetBottomBarConfig() {
+        prefs.edit().remove(BottomBarConfig.PREF_ITEMS).apply()
+        val defaults = BottomBarConfig.defaultItems(includeAi = true)
+        prefs.edit().putBoolean(BottomBarConfig.PREF_LEGACY_AI, true).apply()
+        _bottomBarItems.value = defaults
+        _showBottomAiButton.value = true
+    }
+
     // ---- Extensions & Userscripts ----
 
     fun refreshExtensionsState() {
@@ -5782,45 +5853,109 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         )
     }
 
+    private fun buildAutofillPrompt(
+        entries: List<Creds.Entry>,
+        origin: String,
+        forceOpenSheet: Boolean = false
+    ): AutofillPrompt {
+        val first = entries.first()
+        val creds = entries.map { e ->
+            AutofillCredential(
+                id = e.id,
+                host = e.host,
+                user = e.user,
+                pass = e.pass,
+                origin = e.origin.ifEmpty { origin },
+                updated = e.updated
+            )
+        }
+        return AutofillPrompt(
+            host = first.host,
+            user = first.user,
+            pass = first.pass,
+            origin = origin,
+            entries = creds,
+            forceOpenSheet = forceOpenSheet
+        )
+    }
+
     private fun checkAutofillOnPage(tab: TabHolder, web: WebView, url: String) {
         val origin = Creds.originOf(url) ?: return
         if (tab.sslErrorOrigin == origin || origin == tab.lastAutoOrigin) return
-        val entry = Creds.findForOrigin(appCtx, url) ?: return
+        val entries = Creds.findAllForOrigin(appCtx, url)
+        if (entries.isEmpty()) return
         web.evaluateJavascript(Autofill.loginQuery(origin)) { res ->
             if (res?.contains("1") != true) return@evaluateJavascript
             if (activeWebView() !== web) return@evaluateJavascript
             val liveOrigin = Creds.originOf(web.url) ?: return@evaluateJavascript
             if (liveOrigin != origin || tab.sslErrorOrigin == liveOrigin) return@evaluateJavascript
             tab.lastAutoOrigin = origin
-            _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass, origin)
+            _autofillPrompt.value = buildAutofillPrompt(entries, origin)
         }
     }
 
     fun applyAutofill(prompt: AutofillPrompt) {
-        _autofillPrompt.value = null
+        applyAutofillEntry(prompt.origin, prompt.user, prompt.pass, "both")
+    }
+
+    fun applyAutofillEntry(origin: String, user: String, pass: String, mode: String = "both") {
+        val safeMode = when (mode) {
+            "user", "pass" -> mode
+            else -> "both"
+        }
+        if (safeMode == "both") {
+            _autofillPrompt.value = null
+        }
         val tab = activeHolder() ?: return
         val wv = tab.webView ?: return
         val currentOrigin = Creds.originOf(wv.url) ?: return
-        if (prompt.origin.isEmpty() || currentOrigin != prompt.origin) return
+        if (origin.isEmpty() || currentOrigin != origin) return
         if (tab.sslErrorOrigin == currentOrigin) return
         // Re-check vault match against the live origin right before injecting credentials.
-        Creds.findForOrigin(appCtx, currentOrigin) ?: return
-        wv.evaluateJavascript(Autofill.fillScript(currentOrigin, prompt.user, prompt.pass)) { res ->
-            if (res?.contains("ok") == true) {
-                _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড বসানো হয়েছে"))
-            } else if (res?.contains("user") == true) {
-                _toastEvents.tryEmit(Lang.t("ইউজারনেম বসানো হয়েছে"))
-            } else if (res?.contains("blocked") == true) {
-                _toastEvents.tryEmit(Lang.t("এই পেজে লগইন ফর্ম পাওয়া যায়নি"))
+        if (Creds.findAllForOrigin(appCtx, currentOrigin).isEmpty()) return
+        wv.evaluateJavascript(Autofill.fillScript(currentOrigin, user, pass, safeMode)) { res ->
+            when {
+                res?.contains("ok") == true -> {
+                    _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড বসানো হয়েছে"))
+                }
+                res?.contains("user") == true -> {
+                    _toastEvents.tryEmit(Lang.t("ইউজারনেম বসানো হয়েছে"))
+                }
+                res?.contains("blocked") == true || res?.contains("none") == true -> {
+                    _toastEvents.tryEmit(Lang.t("এই পেজে লগইন ফর্ম পাওয়া যায়নি"))
+                }
             }
         }
+    }
+
+    fun consumeAutofillForceSheet() {
+        val current = _autofillPrompt.value ?: return
+        if (current.forceOpenSheet) {
+            _autofillPrompt.value = current.copy(forceOpenSheet = false)
+        }
+    }
+
+    fun copyCredentialToClipboard(value: String, isPassword: Boolean) {
+        if (value.isEmpty()) return
+        val cm = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = ClipData.newPlainText(if (isPassword) "Password" else "Username", value)
+        if (isPassword && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+            clip.description.extras = extras
+        }
+        cm.setPrimaryClip(clip)
+        _toastEvents.tryEmit(
+            if (isPassword) Lang.t("পাসওয়ার্ড কপি হয়েছে") else Lang.t("ইউজারনেম কপি হয়েছে")
+        )
     }
 
     fun dismissAutofill() {
         _autofillPrompt.value = null
     }
 
-    fun resolveSaveCredPrompt(save: Boolean) {
+    fun resolveSaveCredPrompt(save: Boolean, editedUser: String? = null) {
         val p = _saveCredPrompt.value ?: return
         _saveCredPrompt.value = null
         if (save) {
@@ -5829,9 +5964,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 _toastEvents.tryEmit(Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"))
                 return
             }
-            val ok = Creds.saveForOrigin(appCtx, targetOrigin, p.user, p.pass)
+            val finalUser = (editedUser ?: p.user).trim()
+            val ok = Creds.saveForOrigin(appCtx, targetOrigin, finalUser, p.pass)
             if (ok) {
-                _toastEvents.tryEmit(Lang.t("পাসওয়ার্ড সেভ হয়েছে"))
+                _toastEvents.tryEmit(
+                    if (p.isUpdate) Lang.t("পাসওয়ার্ড আপডেট হয়েছে") else Lang.t("পাসওয়ার্ড সেভ হয়েছে")
+                )
             } else {
                 _toastEvents.tryEmit(Lang.t("এনক্রিপশন ব্যর্থ হয়েছে, পাসওয়ার্ড সেভ করা হয়নি"))
             }
@@ -7155,10 +7293,34 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         @JavascriptInterface
         fun dismissBanner(id: String?) {
+            dismissBannerEx(id, "permanent", 24)
+        }
+
+        @JavascriptInterface
+        fun dismissBannerEx(id: String?, mode: String?, remindHours: Int) {
             viewModelScope.launch(Dispatchers.Main) {
                 if (!onHome() || id.isNullOrBlank()) return@launch
-                HomeBannerManager.dismiss(appCtx, id)
-                pushLiveBannerToOpenHomeTabs(null)
+                HomeBannerManager.dismiss(
+                    context = appCtx,
+                    id = id,
+                    mode = mode ?: "permanent",
+                    remindAfterHours = remindHours
+                )
+                pushLiveBannerToOpenHomeTabs(HomeBannerManager.getActiveBundle(appCtx))
+            }
+        }
+
+        @JavascriptInterface
+        fun openBannerRoute(route: String?) {
+            viewModelScope.launch(Dispatchers.Main) {
+                if (!onHome()) return@launch
+                val clean = route?.trim()?.lowercase(Locale.US).orEmpty()
+                if (clean !in HomeBannerManager.ALLOWED_ROUTES) return@launch
+                if (clean == "downloads") {
+                    setOverlay(BrowserOverlay.DOWNLOADS)
+                } else {
+                    _pendingBannerRoute.value = clean
+                }
             }
         }
     }
@@ -7181,9 +7343,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (liveOrigin != capturedOrigin) return@launch
                 val host = Creds.hostOf(capturedOrigin) ?: return@launch
                 val u = user?.trim().orEmpty()
-                val existing = Creds.findForOrigin(appCtx, capturedOrigin)
-                if (existing != null && existing.user == u && existing.pass == p) return@launch
-                _saveCredPrompt.value = AutofillPrompt(host, u, p, capturedOrigin)
+                val allExisting = Creds.findAllForOrigin(appCtx, capturedOrigin)
+                if (allExisting.any { it.user == u && it.pass == p }) return@launch
+                val isUpdate = allExisting.any { it.user == u }
+                _saveCredPrompt.value = AutofillPrompt(
+                    host = host,
+                    user = u,
+                    pass = p,
+                    origin = capturedOrigin,
+                    isUpdate = isUpdate
+                )
             }
         }
 
@@ -7198,9 +7367,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (tab.sslErrorOrigin == capturedOrigin) return@launch
                 val liveOrigin = Creds.originOf(page.url) ?: return@launch
                 if (liveOrigin != capturedOrigin) return@launch
-                val entry = Creds.findForOrigin(appCtx, capturedOrigin) ?: return@launch
+                val entries = Creds.findAllForOrigin(appCtx, capturedOrigin)
+                if (entries.isEmpty()) return@launch
                 tab.lastAutoOrigin = capturedOrigin
-                _autofillPrompt.value = AutofillPrompt(entry.host, entry.user, entry.pass, capturedOrigin)
+                _autofillPrompt.value = buildAutofillPrompt(entries, capturedOrigin)
             }
         }
     }
@@ -7346,6 +7516,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             prefs.edit().putString("web_notif_perm_$origin", status).apply()
         }
         _siteNotifVersion.update { it + 1 }
+        pushWebNotifStateForOrigin(origin, tabId, isIncognito)
         syncWebNotificationService()
     }
 
@@ -7364,6 +7535,37 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun shouldKeepTabAlive(tab: TabHolder): Boolean = shouldKeepTabAliveInBackground(tab)
+
+    fun getKeepAliveWebViews(activeTabId: String): List<WebView> {
+        return holders.asSequence()
+            .filter { it.id != activeTabId && shouldKeepTabAliveInApp(it) && it.webView != null }
+            .take(5)
+            .mapNotNull { it.webView }
+            .toList()
+    }
+
+    private fun pushWebNotifStateToTab(tab: TabHolder) {
+        val wv = tab.webView ?: return
+        val origin = originKeyOf(tab.url) ?: return
+        val status = webNotifPermissionFor(origin, tab.id, tab.isIncognito)
+        val qStat = JSONObject.quote(status)
+        wv.post {
+            wv.evaluateJavascript(
+                "window.__bbNotifyStateChanged&&window.__bbNotifyStateChanged($qStat);",
+                null
+            )
+        }
+    }
+
+    private fun pushWebNotifStateForOrigin(origin: String, tabId: String, isIncognito: Boolean) {
+        holders.forEach { h ->
+            if (isIncognito) {
+                if (h.id == tabId) pushWebNotifStateToTab(h)
+            } else if (!h.isIncognito && originKeyOf(h.url) == origin) {
+                pushWebNotifStateToTab(h)
+            }
+        }
+    }
 
     fun hasGrantedNotificationTabs(): Boolean {
         return holders.any { shouldKeepTabAliveInBackground(it) }
@@ -7427,7 +7629,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _webNotificationPrompt.value = null
         if (!allow) {
             saveWebNotifPermission(pending.origin, pending.tabId, pending.isIncognito, "denied")
-            deliverWebNotifPermissionJs(pending.tabId, pending.requestId, "denied")
+            deliverAllWebNotifPermissionJs(pending.tabId, pending.requestId, "denied")
             return
         }
         if (Build.VERSION.SDK_INT >= 33 && !Notify.allowed(appCtx)) {
@@ -7436,7 +7638,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         saveWebNotifPermission(pending.origin, pending.tabId, pending.isIncognito, "granted")
-        deliverWebNotifPermissionJs(pending.tabId, pending.requestId, "granted")
+        deliverAllWebNotifPermissionJs(pending.tabId, pending.requestId, "granted")
     }
 
     fun onSystemNotificationPermissionResult(granted: Boolean) {
@@ -7444,7 +7646,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             pendingWebNotifPromptAfterOsPerm = null
             val status = if (granted) "granted" else "denied"
             saveWebNotifPermission(pending.origin, pending.tabId, pending.isIncognito, status)
-            deliverWebNotifPermissionJs(pending.tabId, pending.requestId, status)
+            deliverAllWebNotifPermissionJs(pending.tabId, pending.requestId, status)
             if (!granted) {
                 _toastEvents.tryEmit(Lang.t("নোটিফিকেশনের অনুমতি দেওয়া হয়নি"))
             }
@@ -7456,6 +7658,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 _toastEvents.tryEmit(Lang.t("এই সাইটের নোটিফিকেশন চালু হয়েছে"))
             } else {
                 _toastEvents.tryEmit(Lang.t("নোটিফিকেশনের অনুমতি দেওয়া হয়নি"))
+            }
+        }
+    }
+
+    private fun deliverAllWebNotifPermissionJs(tabId: String, primaryReqId: String, status: String) {
+        val extras = synchronized(pendingCoalescedNotifReqIds) {
+            val copy = pendingCoalescedNotifReqIds.toList()
+            pendingCoalescedNotifReqIds.clear()
+            copy
+        }
+        deliverWebNotifPermissionJs(tabId, primaryReqId, status)
+        extras.forEach { extraId ->
+            if (extraId != primaryReqId) {
+                deliverWebNotifPermissionJs(tabId, extraId, status)
             }
         }
     }
@@ -7512,8 +7728,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     return@launch
                 }
                 val host = try { Uri.parse(pageUrl).host.orEmpty() } catch (_: Exception) { origin }
-                _webNotificationPrompt.value?.let { prev ->
-                    deliverWebNotifPermissionJs(prev.tabId, prev.requestId, "denied")
+                val existing = _webNotificationPrompt.value
+                if (existing != null && existing.tabId == tab.id && existing.origin == origin) {
+                    synchronized(pendingCoalescedNotifReqIds) {
+                        if (pendingCoalescedNotifReqIds.size < 16) {
+                            pendingCoalescedNotifReqIds.add(reqId)
+                        }
+                    }
+                    return@launch
+                }
+                existing?.let { prev ->
+                    deliverAllWebNotifPermissionJs(prev.tabId, prev.requestId, "denied")
                 }
                 _webNotificationPrompt.value = WebNotificationPermissionPrompt(
                     requestId = reqId,
@@ -7533,7 +7758,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             title: String?,
             body: String?,
             tag: String?,
-            @Suppress("UNUSED_PARAMETER") icon: String?
+            icon: String?
+        ): Boolean = showEx(token, jsId, title, body, tag, icon, false)
+
+        @JavascriptInterface
+        fun showEx(
+            token: String?,
+            jsId: String?,
+            title: String?,
+            body: String?,
+            tag: String?,
+            @Suppress("UNUSED_PARAMETER") icon: String?,
+            silent: Boolean
         ): Boolean {
             if (!WebSecurity.tokenEquals(tab.notifyToken, token)) return false
             val id = jsId.orEmpty()
@@ -7548,7 +7784,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 pageUrl = pageUrl,
                 title = title?.take(200).orEmpty(),
                 body = body?.take(1000).orEmpty(),
-                tag = tag?.take(128).orEmpty()
+                tag = tag?.take(128).orEmpty(),
+                silent = silent
             )
         }
 
@@ -7568,7 +7805,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         fun get(token: String?, url: String?): String {
             if (!WebSecurity.tokenEquals(tab.translateToken, token)) return ""
             if (!WebSecurity.isAllowedTranslateUrl(url)) return ""
-            val targetUrl = url!!.trim()
+            val targetUrl = url?.trim() ?: return ""
             var cn: HttpURLConnection? = null
             return try {
                 cn = (URL(targetUrl).openConnection() as HttpURLConnection).apply {

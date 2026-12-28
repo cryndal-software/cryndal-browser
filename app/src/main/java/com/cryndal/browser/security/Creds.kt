@@ -118,12 +118,12 @@ object Creds {
 
     private class AndroidKeystoreVaultCipher : VaultCipher {
         override fun isAvailable(): Boolean {
-            if (!isKeystoreAesGcmSupported()) return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isKeystoreAesGcmSupported()) return false
             return Api23Keystore.getOrCreateKey() != null
         }
 
         override fun seal(plain: String): String? {
-            if (!isKeystoreAesGcmSupported()) return null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isKeystoreAesGcmSupported()) return null
             return try {
                 val key = Api23Keystore.getOrCreateKey() ?: return null
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -143,7 +143,7 @@ object Creds {
         }
 
         override fun unseal(blob: String): String? {
-            if (!isKeystoreAesGcmSupported()) return null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isKeystoreAesGcmSupported()) return null
             val useAad: Boolean
             val payloadStart: Int
             when {
@@ -581,23 +581,37 @@ object Creds {
     }
 
     /**
+     * Finds all credentials matching the exact origin (scheme, host, port), ordered with
+     * origin-pinned entries first and legacy HTTPS-only entries after, each newest-updated first.
+     */
+    fun findAllForOrigin(c: Context, url: String?): List<Entry> {
+        val target = parseOrigin(url) ?: return emptyList()
+        val all = list(c)
+        val pinned = mutableListOf<Entry>()
+        val legacy = mutableListOf<Entry>()
+        val seenIds = LinkedHashSet<String>()
+        for (e in all) {
+            if (!entryMatchesOrigin(e, target)) continue
+            if (!seenIds.add(e.id)) continue
+            if (e.origin.isNotEmpty()) {
+                pinned.add(e)
+            } else {
+                legacy.add(e)
+            }
+        }
+        if (legacy.isEmpty()) return pinned
+        val combined = ArrayList<Entry>(pinned.size + legacy.size)
+        combined.addAll(pinned)
+        combined.addAll(legacy)
+        return combined
+    }
+
+    /**
      * Finds a credential matching the exact origin (scheme, host, port).
      * Legacy entries without a recorded origin only match HTTPS default port 443 with exact host equality.
      */
     fun findForOrigin(c: Context, url: String?): Entry? {
-        val target = parseOrigin(url) ?: return null
-        val all = list(c)
-        var legacyMatch: Entry? = null
-        for (e in all) {
-            if (!entryMatchesOrigin(e, target)) continue
-            if (e.origin.isNotEmpty()) {
-                return e
-            }
-            if (legacyMatch == null) {
-                legacyMatch = e
-            }
-        }
-        return legacyMatch
+        return findAllForOrigin(c, url).firstOrNull()
     }
 
     /**

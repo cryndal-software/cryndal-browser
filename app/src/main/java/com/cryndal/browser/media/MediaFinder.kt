@@ -310,6 +310,11 @@ object MediaFinder {
             path.endsWith(".3gp") -> "video/3gpp"
             path.endsWith(".mp3") -> "audio/mpeg"
             path.endsWith(".m4a") -> "audio/mp4"
+            path.endsWith(".aac") -> "audio/aac"
+            path.endsWith(".ogg") || path.endsWith(".opus") -> "audio/ogg"
+            path.endsWith(".wav") -> "audio/wav"
+            path.endsWith(".flac") -> "audio/flac"
+            path.endsWith(".weba") -> "audio/webm"
             else -> null
         }
     }

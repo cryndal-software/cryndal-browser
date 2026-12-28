@@ -18,6 +18,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowInsets as PlatformWindowInsets
@@ -237,6 +238,8 @@ fun BrowserScreen(
     val hideBarsMode by viewModel.hideBarsMode.collectAsState()
     val topBarVisible by viewModel.topBarVisible.collectAsState()
     val bottomBarVisible by viewModel.bottomBarVisible.collectAsState()
+    val hideBottomBarPermanently by viewModel.hideBottomBarPermanently.collectAsState()
+    val bottomBarItems by viewModel.bottomBarItems.collectAsState()
     val showBottomAiButton by viewModel.showBottomAiButton.collectAsState()
     val userAgentPreset by viewModel.userAgentPreset.collectAsState()
     val customUserAgent by viewModel.customUserAgent.collectAsState()
@@ -469,6 +472,50 @@ fun BrowserScreen(
     val isAiOpen = overlay == BrowserOverlay.AI_ASSISTANT
     val isAiReady = !aiConfig.customProvider.requiresApiKey || aiConfig.customApiKey.isNotBlank()
 
+    val isRealPageActive = activeTab?.url?.let { it.startsWith("http://") || it.startsWith("https://") } == true
+    val isActiveBookmarked = activeTab?.url?.let { u -> bookmarks.any { it.url == u } } == true
+
+    val handleMenuAction: (MenuActionId) -> Unit = { action ->
+        when (action) {
+            MenuActionId.NIGHT_MODE -> viewModel.toggleNightMode()
+            MenuActionId.BOOKMARKS -> viewModel.setOverlay(BrowserOverlay.BOOKMARKS)
+            MenuActionId.HISTORY -> viewModel.setOverlay(BrowserOverlay.HISTORY)
+            MenuActionId.DOWNLOADS -> viewModel.setOverlay(BrowserOverlay.DOWNLOADS)
+            MenuActionId.INCOGNITO -> viewModel.openTab(null, incognito = true)
+            MenuActionId.SHARE -> viewModel.shareCurrentPage(context)
+            MenuActionId.ADD_BOOKMARK -> viewModel.toggleBookmark()
+            MenuActionId.DESKTOP_SITE -> viewModel.toggleDesktopMode()
+            MenuActionId.EXTENSIONS -> onOpenExtensions()
+            MenuActionId.SETTINGS -> onOpenSettings()
+            MenuActionId.FIND_IN_PAGE -> viewModel.openFindInPage()
+            MenuActionId.SAVE_PAGE -> viewModel.savePageOffline(context)
+            MenuActionId.SAVED_PAGES -> viewModel.openSavedPagesOverlay()
+            MenuActionId.TRANSLATE -> viewModel.setTranslateSheet(true)
+            MenuActionId.VIEW_SOURCE -> viewModel.openPageSource()
+            MenuActionId.FULLSCREEN -> viewModel.toggleFullscreenBrowser()
+            MenuActionId.SHOW_IMAGES -> viewModel.toggleImagesPref()
+            MenuActionId.RESOURCE_SNIFFER -> viewModel.openResourceSniffer()
+            MenuActionId.USER_AGENT -> viewModel.setUserAgentDialog(true)
+            MenuActionId.NETWORK_LOG -> viewModel.setOverlay(BrowserOverlay.NETWORK_LOG)
+            MenuActionId.SCAN_QR -> viewModel.setQrScannerDialog(true)
+            MenuActionId.ADD_TO_HOME -> viewModel.setAddToHomeDialog(true)
+            MenuActionId.READ_ALOUD -> {
+                if (readAloud.isActive) viewModel.stopReadAloud() else viewModel.startReadAloud()
+            }
+            MenuActionId.AI_ASSISTANT -> viewModel.openAiAssistant()
+            MenuActionId.ORIENTATION -> viewModel.setOrientationDialog(true)
+            MenuActionId.AD_BLOCKING -> viewModel.toggleAdBlockPref()
+            MenuActionId.MARK_AS_AD -> {
+                if (markAdActive) viewModel.stopMarkAsAd() else viewModel.startMarkAsAd()
+            }
+            MenuActionId.CRYNDAL_WATCH -> onOpenWatch(null)
+            MenuActionId.TEXT_SIZE -> viewModel.setTextSizeDialog(true)
+            MenuActionId.CLEAR_DATA -> viewModel.setClearDataDialog(true)
+            MenuActionId.DEFAULT_BROWSER -> launchDefaultBrowserSetup()
+            MenuActionId.CUSTOMIZE_MENU -> viewModel.setCustomizeMenuDialog(true)
+        }
+    }
+
     val topBarBody: @Composable () -> Unit = {
         if (findVisible) {
             FindInPageBar(
@@ -487,6 +534,12 @@ fun BrowserScreen(
                 isFocused = isUrlFocused,
                 knownUpdateVersion = knownUpdate?.version,
                 isEn = isEn,
+                chromeTopStyle = hideBottomBarPermanently,
+                onHomePage = onHomePage,
+                activeDownloadCount = activeDownloads.size,
+                onHomeClick = { viewModel.goHome() },
+                onTabsClick = { viewModel.setOverlay(BrowserOverlay.TABS) },
+                onMenuClick = { viewModel.setOverlay(BrowserOverlay.MENU) },
                 onFocusChanged = viewModel::onAddressFocusChanged,
                 onAddressChange = viewModel::onAddressChanged,
                 onSubmit = {
@@ -504,6 +557,10 @@ fun BrowserScreen(
     }
 
     val bottomBarBody: @Composable () -> Unit = {
+        val visibleBottomItems = remember(bottomBarItems, showBottomAiButton) {
+            BottomBarConfig.normalize(bottomBarItems, includeAiDefault = showBottomAiButton)
+        }
+        val compactAi = visibleBottomItems.size >= 7
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(
                 thickness = 1.dp,
@@ -513,167 +570,292 @@ fun BrowserScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
-                    .padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(
-                    onClick = { viewModel.goBack() },
-                    enabled = activeTab?.canGoBack == true,
-                    modifier = Modifier.testTag("nav_back_button")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_back),
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = if (activeTab?.canGoBack == true) cs.onSurface else cs.onSurface.copy(alpha = 0.28f),
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
+                visibleBottomItems.forEach { action ->
+                    when (action) {
+                        BottomBarAction.Back -> {
+                            IconButton(
+                                onClick = { viewModel.goBack() },
+                                enabled = activeTab?.canGoBack == true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("nav_back_button")
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_arrow_back),
+                                    contentDescription = stringResource(R.string.cd_back),
+                                    tint = if (activeTab?.canGoBack == true) cs.onSurface else cs.onSurface.copy(alpha = 0.28f),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
 
-                IconButton(
-                    onClick = { viewModel.goForward() },
-                    enabled = activeTab?.canGoForward == true,
-                    modifier = Modifier.testTag("nav_forward_button")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_arrow_forward),
-                        contentDescription = stringResource(R.string.cd_forward),
-                        tint = if (activeTab?.canGoForward == true) cs.onSurface else cs.onSurface.copy(alpha = 0.28f),
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
+                        BottomBarAction.Forward -> {
+                            IconButton(
+                                onClick = { viewModel.goForward() },
+                                enabled = activeTab?.canGoForward == true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("nav_forward_button")
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_arrow_forward),
+                                    contentDescription = stringResource(R.string.cd_forward),
+                                    tint = if (activeTab?.canGoForward == true) cs.onSurface else cs.onSurface.copy(alpha = 0.28f),
+                                    modifier = Modifier.size(21.dp)
+                                )
+                            }
+                        }
 
-                if (showBottomAiButton) {
-                    Box(
-                        modifier = Modifier
-                            .size(width = 52.dp, height = 48.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .testTag("nav_ai_button")
-                            .clickable {
-                                if (isAiOpen) viewModel.setOverlay(BrowserOverlay.NONE)
-                                else viewModel.openAiAssistant()
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(15.dp),
-                            color = if (isAiOpen) cs.tertiaryContainer else cs.primaryContainer.copy(alpha = 0.55f),
-                            border = BorderStroke(
-                                width = 1.dp,
-                                color = if (isAiOpen) cs.tertiary.copy(alpha = 0.65f) else cs.primary.copy(alpha = 0.30f)
-                            ),
-                            modifier = Modifier.size(width = 50.dp, height = 38.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        BottomBarAction.NewTab -> {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .testTag("nav_new_tab_button")
+                                    .clickable { viewModel.openTab(null, incognito = false) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = cs.surfaceContainerHigh,
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_ai_assistant),
-                                        contentDescription = stringResource(R.string.cd_ai),
-                                        tint = if (isAiOpen) cs.onTertiaryContainer else cs.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "AI",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = 0.2.sp,
-                                        color = if (isAiOpen) cs.onTertiaryContainer else cs.primary,
-                                        maxLines = 1
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_add),
+                                            contentDescription = Lang.t("নতুন ট্যাব"),
+                                            tint = cs.onSurface,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
                                 }
-                                if (isAiReady && !isAiOpen) {
+                            }
+                        }
+
+                        BottomBarAction.Home -> {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .testTag("nav_home_button")
+                                    .clickable { viewModel.goHome() },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(15.dp),
+                                    color = if (onHomePage) cs.primaryContainer else cs.surfaceContainerHigh,
+                                    modifier = Modifier.size(width = if (compactAi) 36.dp else 44.dp, height = 36.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_home),
+                                            contentDescription = stringResource(R.string.cd_home),
+                                            tint = if (onHomePage) cs.onPrimaryContainer else cs.onSurface,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        BottomBarAction.Tabs -> {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .testTag("nav_tabs_button")
+                                    .clickable { viewModel.setOverlay(BrowserOverlay.TABS) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(7.dp),
+                                    border = BorderStroke(
+                                        2.dp,
+                                        if (activeTab?.isIncognito == true) cs.tertiary else cs.onSurface
+                                    ),
+                                    color = if (activeTab?.isIncognito == true) cs.tertiaryContainer.copy(alpha = 0.45f) else Color.Transparent,
+                                    modifier = Modifier.size(22.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = tabs.size.toString(),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (activeTab?.isIncognito == true) cs.tertiary else cs.onSurface
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        BottomBarAction.Menu -> {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .testTag("nav_menu_button")
+                                    .clickable { viewModel.setOverlay(BrowserOverlay.MENU) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_menu),
+                                    contentDescription = stringResource(R.string.cd_menu),
+                                    tint = cs.onSurface,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                if (activeDownloads.isNotEmpty()) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .padding(top = 4.dp, end = 4.dp)
-                                            .size(5.dp)
+                                            .padding(top = 10.dp, end = 8.dp)
+                                            .size(7.dp)
                                             .clip(CircleShape)
                                             .background(cs.primary)
                                     )
                                 }
                             }
                         }
-                    }
-                }
 
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .testTag("nav_home_button")
-                        .clickable { viewModel.goHome() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(15.dp),
-                        color = if (onHomePage) cs.primaryContainer else cs.surfaceContainerHigh,
-                        modifier = Modifier.size(width = 46.dp, height = 38.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_home),
-                                contentDescription = stringResource(R.string.cd_home),
-                                tint = if (onHomePage) cs.onPrimaryContainer else cs.onSurface,
-                                modifier = Modifier.size(21.dp)
-                            )
+                        is BottomBarAction.MenuItem -> {
+                            if (action.action == MenuActionId.AI_ASSISTANT) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .testTag("nav_ai_button")
+                                        .clickable {
+                                            if (isAiOpen) viewModel.setOverlay(BrowserOverlay.NONE)
+                                            else viewModel.openAiAssistant()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(14.dp),
+                                        color = if (isAiOpen) cs.tertiaryContainer else cs.primaryContainer.copy(alpha = 0.55f),
+                                        border = BorderStroke(
+                                            width = 1.dp,
+                                            color = if (isAiOpen) cs.tertiary.copy(alpha = 0.65f) else cs.primary.copy(alpha = 0.30f)
+                                        ),
+                                        modifier = Modifier.size(
+                                            width = if (compactAi) 36.dp else 48.dp,
+                                            height = 36.dp
+                                        )
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            if (compactAi) {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.ic_ai_assistant),
+                                                    contentDescription = stringResource(R.string.cd_ai),
+                                                    tint = if (isAiOpen) cs.onTertiaryContainer else cs.primary,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            } else {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Icon(
+                                                        painter = painterResource(R.drawable.ic_ai_assistant),
+                                                        contentDescription = stringResource(R.string.cd_ai),
+                                                        tint = if (isAiOpen) cs.onTertiaryContainer else cs.primary,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Text(
+                                                        text = "AI",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        letterSpacing = 0.2.sp,
+                                                        color = if (isAiOpen) cs.onTertiaryContainer else cs.primary,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                            if (isAiReady && !isAiOpen) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 4.dp, end = 4.dp)
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(cs.primary)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                val visual = menuVisualFor(
+                                    id = action.action,
+                                    isRealPage = isRealPageActive,
+                                    isDarkTheme = isDarkTheme,
+                                    isIncognito = activeTab?.isIncognito == true,
+                                    isBookmarked = isActiveBookmarked,
+                                    desktopMode = desktopMode,
+                                    isFullscreen = isFullscreenBrowser,
+                                    imagesEnabled = imagesEnabled,
+                                    adBlockEnabled = adBlockEnabled,
+                                    readAloudActive = readAloud.isActive,
+                                    markAdActive = markAdActive,
+                                    isAiReady = isAiReady,
+                                    activeDownloadCount = activeDownloads.size,
+                                    activeExtensionsCount = activeExtensionsCount,
+                                    watchUnreadCount = watchUnreadCount,
+                                    isDefaultBrowser = isDefaultBrowser
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .testTag("nav_menu_action_${action.action.name.lowercase()}")
+                                        .clickable(enabled = visual.enabled) {
+                                            handleMenuAction(action.action)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .background(
+                                                if (visual.active) cs.primaryContainer.copy(alpha = 0.7f) else Color.Transparent,
+                                                RoundedCornerShape(11.dp)
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(visual.iconRes),
+                                            contentDescription = visual.label,
+                                            tint = when {
+                                                !visual.enabled -> cs.onSurface.copy(alpha = 0.28f)
+                                                visual.active -> cs.primary
+                                                else -> cs.onSurface
+                                            },
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    if (visual.badge != null) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 8.dp, end = 7.dp)
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(cs.primary)
+                                        )
+                                    }
+                                }
+                            }
                         }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .testTag("nav_tabs_button")
-                        .clickable { viewModel.setOverlay(BrowserOverlay.TABS) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(7.dp),
-                        border = BorderStroke(
-                            2.dp,
-                            if (activeTab?.isIncognito == true) cs.tertiary else cs.onSurface
-                        ),
-                        color = if (activeTab?.isIncognito == true) cs.tertiaryContainer.copy(alpha = 0.45f) else Color.Transparent,
-                        modifier = Modifier.size(23.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = tabs.size.toString(),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (activeTab?.isIncognito == true) cs.tertiary else cs.onSurface
-                            )
-                        }
-                    }
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .testTag("nav_menu_button")
-                        .clickable { viewModel.setOverlay(BrowserOverlay.MENU) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_menu),
-                        contentDescription = stringResource(R.string.cd_menu),
-                        tint = cs.onSurface,
-                        modifier = Modifier.size(23.dp)
-                    )
-                    if (activeDownloads.isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 10.dp, end = 10.dp)
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(cs.primary)
-                        )
                     }
                 }
             }
@@ -935,42 +1117,20 @@ fun BrowserScreen(
                 }
             }
 
-            // Autofill Floating Pill
-            autofillPrompt?.let { prompt ->
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = cs.primaryContainer,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(painterResource(R.drawable.ic_key), contentDescription = null, tint = cs.onPrimaryContainer, modifier = Modifier.size(18.dp))
-                        Text(
-                            text = if (prompt.user.isNotEmpty()) prompt.user else prompt.host,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = cs.onPrimaryContainer,
-                            style = MaterialTheme.typography.labelLarge,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        FilledTonalButton(
-                            onClick = { viewModel.applyAutofill(prompt) },
-                            modifier = Modifier.testTag("autofill_use_button")
-                        ) {
-                            Text(Lang.t("বসান"))
-                        }
-                        IconButton(onClick = { viewModel.dismissAutofill() }) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close), modifier = Modifier.size(16.dp))
-                        }
-                    }
-                }
-            }
+            // Modern Multi-Account Autofill Bar & Picker Sheet
+            AutofillPromptOverlay(
+                prompt = autofillPrompt,
+                onFillCredential = { origin, user, pass, mode ->
+                    viewModel.applyAutofillEntry(origin, user, pass, mode)
+                },
+                onCopyCredential = { value, isPassword ->
+                    viewModel.copyCredentialToClipboard(value, isPassword)
+                },
+                onOpenPasswords = onOpenPasswords,
+                onConsumeForceSheet = viewModel::consumeAutofillForceSheet,
+                onDismiss = viewModel::dismissAutofill,
+                modifier = Modifier.align(Alignment.BottomCenter)
+            )
 
             // Download Start Animation Banner
             androidx.compose.animation.AnimatedVisibility(
@@ -1489,7 +1649,7 @@ fun BrowserScreen(
             }
 
             // Bottom Bar in Column flow so it never overlaps website bottom/login buttons
-            if (!isFullscreenBrowser && !findVisible) {
+            if (!hideBottomBarPermanently && !isFullscreenBrowser && !findVisible) {
                 if (bottomDocked) {
                     if (!isImeVisible) {
                         Surface(
@@ -1612,46 +1772,7 @@ fun BrowserScreen(
                     activity?.finish()
                 },
                 onTool = { tool -> viewModel.runBrowserTool(tool, activity) },
-                onAction = { action ->
-                    when (action) {
-                        MenuActionId.NIGHT_MODE -> viewModel.toggleNightMode()
-                        MenuActionId.BOOKMARKS -> viewModel.setOverlay(BrowserOverlay.BOOKMARKS)
-                        MenuActionId.HISTORY -> viewModel.setOverlay(BrowserOverlay.HISTORY)
-                        MenuActionId.DOWNLOADS -> viewModel.setOverlay(BrowserOverlay.DOWNLOADS)
-                        MenuActionId.INCOGNITO -> viewModel.openTab(null, incognito = true)
-                        MenuActionId.SHARE -> viewModel.shareCurrentPage(context)
-                        MenuActionId.ADD_BOOKMARK -> viewModel.toggleBookmark()
-                        MenuActionId.DESKTOP_SITE -> viewModel.toggleDesktopMode()
-                        MenuActionId.EXTENSIONS -> onOpenExtensions()
-                        MenuActionId.SETTINGS -> onOpenSettings()
-                        MenuActionId.FIND_IN_PAGE -> viewModel.openFindInPage()
-                        MenuActionId.SAVE_PAGE -> viewModel.savePageOffline(context)
-                        MenuActionId.SAVED_PAGES -> viewModel.openSavedPagesOverlay()
-                        MenuActionId.TRANSLATE -> viewModel.setTranslateSheet(true)
-                        MenuActionId.VIEW_SOURCE -> viewModel.openPageSource()
-                        MenuActionId.FULLSCREEN -> viewModel.toggleFullscreenBrowser()
-                        MenuActionId.SHOW_IMAGES -> viewModel.toggleImagesPref()
-                        MenuActionId.RESOURCE_SNIFFER -> viewModel.openResourceSniffer()
-                        MenuActionId.USER_AGENT -> viewModel.setUserAgentDialog(true)
-                        MenuActionId.NETWORK_LOG -> viewModel.setOverlay(BrowserOverlay.NETWORK_LOG)
-                        MenuActionId.SCAN_QR -> viewModel.setQrScannerDialog(true)
-                        MenuActionId.ADD_TO_HOME -> viewModel.setAddToHomeDialog(true)
-                        MenuActionId.READ_ALOUD -> {
-                            if (readAloud.isActive) viewModel.stopReadAloud() else viewModel.startReadAloud()
-                        }
-                        MenuActionId.AI_ASSISTANT -> viewModel.openAiAssistant()
-                        MenuActionId.ORIENTATION -> viewModel.setOrientationDialog(true)
-                        MenuActionId.AD_BLOCKING -> viewModel.toggleAdBlockPref()
-                        MenuActionId.MARK_AS_AD -> {
-                            if (markAdActive) viewModel.stopMarkAsAd() else viewModel.startMarkAsAd()
-                        }
-                        MenuActionId.CRYNDAL_WATCH -> onOpenWatch(null)
-                        MenuActionId.TEXT_SIZE -> viewModel.setTextSizeDialog(true)
-                        MenuActionId.CLEAR_DATA -> viewModel.setClearDataDialog(true)
-                        MenuActionId.DEFAULT_BROWSER -> launchDefaultBrowserSetup()
-                        MenuActionId.CUSTOMIZE_MENU -> viewModel.setCustomizeMenuDialog(true)
-                    }
-                }
+                onAction = handleMenuAction
             )
         }
 
@@ -1925,7 +2046,7 @@ fun BrowserScreen(
     saveCredPrompt?.let { prompt ->
         SavePasswordDialog(
             prompt = prompt,
-            onSave = { viewModel.resolveSaveCredPrompt(true) },
+            onSave = { editedUser -> viewModel.resolveSaveCredPrompt(true, editedUser) },
             onDismiss = { viewModel.resolveSaveCredPrompt(false) }
         )
     }
@@ -2421,6 +2542,50 @@ private fun WebViewContainerHost(
     Box(modifier = modifier) {
         AndroidView(
             factory = {
+                FrameLayout(hostContext).apply {
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                    visibility = View.INVISIBLE
+                    alpha = 0f
+                    isFocusable = false
+                    isClickable = false
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                }
+            },
+            update = { keepAliveLayer ->
+                @Suppress("UNUSED_VARIABLE")
+                val epoch = webViewEpoch
+                val keepAlive = viewModel.getKeepAliveWebViews(activeTabId)
+                // Remove stale WebViews no longer needing keep-alive
+                for (i in keepAliveLayer.childCount - 1 downTo 0) {
+                    val child = keepAliveLayer.getChildAt(i)
+                    if (keepAlive.none { it === child }) {
+                        keepAliveLayer.removeViewAt(i)
+                    }
+                }
+                // Attach granted-notification background tabs so Chromium keeps timers/sockets active
+                keepAlive.forEach { wv ->
+                    if (wv.parent !== keepAliveLayer) {
+                        (wv.parent as? ViewGroup)?.removeView(wv)
+                        keepAliveLayer.addView(
+                            wv,
+                            FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                        )
+                    }
+                }
+            },
+            onRelease = { keepAliveLayer ->
+                keepAliveLayer.removeAllViews()
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        AndroidView(
+            factory = {
                 PullRefreshWebContainer(hostContext).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -2523,6 +2688,12 @@ private fun TopAddressBar(
     isFocused: Boolean,
     knownUpdateVersion: String?,
     isEn: Boolean,
+    chromeTopStyle: Boolean = false,
+    onHomePage: Boolean = false,
+    activeDownloadCount: Int = 0,
+    onHomeClick: () -> Unit = {},
+    onTabsClick: () -> Unit = {},
+    onMenuClick: () -> Unit = {},
     onFocusChanged: (Boolean) -> Unit,
     onAddressChange: (String) -> Unit,
     onSubmit: () -> Unit,
@@ -2589,10 +2760,27 @@ private fun TopAddressBar(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = if (chromeTopStyle && !isFocused) 4.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(if (chromeTopStyle && !isFocused) 2.dp else 8.dp)
     ) {
+        if (chromeTopStyle && !isFocused) {
+            Box(
+                modifier = Modifier
+                    .size(width = 38.dp, height = 48.dp)
+                    .clip(CircleShape)
+                    .testTag("top_home_button")
+                    .clickable(onClick = onHomeClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_home),
+                    contentDescription = stringResource(R.string.cd_home),
+                    tint = if (onHomePage) cs.primary else cs.onSurface,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
         Surface(
             shape = RoundedCornerShape(20.dp),
             color = when {
@@ -2657,8 +2845,7 @@ private fun TopAddressBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(width = 36.dp, height = 44.dp)
+                        .size(width = 32.dp, height = 44.dp)
                         .testTag("security_icon_button")
                         .clickable(onClick = onSecurityClick),
                     contentAlignment = Alignment.Center
@@ -2671,7 +2858,7 @@ private fun TopAddressBar(
                             isReal -> cs.errorContainer.copy(alpha = 0.65f)
                             else -> cs.surfaceContainerHigh
                         },
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(26.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             val iconRes = when {
@@ -2688,7 +2875,7 @@ private fun TopAddressBar(
                                     isReal -> cs.onErrorContainer
                                     else -> cs.onSurfaceVariant
                                 },
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }
@@ -2697,7 +2884,7 @@ private fun TopAddressBar(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(horizontal = 6.dp),
+                        .padding(start = 4.dp, end = 2.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (textFieldValue.text.isEmpty()) {
@@ -2780,18 +2967,57 @@ private fun TopAddressBar(
                     }
                 }
 
+                if (chromeTopStyle && !isFocused && (isYt || isReal)) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 30.dp, height = 44.dp)
+                            .clip(CircleShape)
+                            .testTag(if (isYt) "tube_pill_button" else "toolbar_download_button")
+                            .clickable(onClick = if (isYt) onTubeClick else onMediaDownloadClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(26.dp)
+                                .background(
+                                    color = if (isYt) cs.primary else cs.primaryContainer.copy(alpha = 0.75f),
+                                    shape = CircleShape
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_download),
+                                contentDescription = Lang.t("ডাউনলোড"),
+                                tint = if (isYt) cs.onPrimary else cs.onPrimaryContainer,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+
                 if (isFocused && addressText.isNotEmpty()) {
-                    IconButton(onClick = { onAddressChange("") }) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 32.dp, height = 44.dp)
+                            .clip(CircleShape)
+                            .clickable { onAddressChange("") },
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             painter = painterResource(R.drawable.ic_close),
                             contentDescription = stringResource(R.string.cd_clear),
+                            tint = cs.onSurfaceVariant,
                             modifier = Modifier.size(17.dp)
                         )
                     }
                 } else if (isReal) {
-                    IconButton(
-                        onClick = onReloadStopClick,
-                        modifier = Modifier.testTag("reload_stop_button")
+                    Box(
+                        modifier = Modifier
+                            .size(width = 30.dp, height = 44.dp)
+                            .clip(CircleShape)
+                            .testTag("reload_stop_button")
+                            .clickable(onClick = onReloadStopClick),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             painter = painterResource(if (tab?.isLoading == true) R.drawable.ic_close else R.drawable.ic_refresh),
@@ -2804,56 +3030,58 @@ private fun TopAddressBar(
             }
         }
 
-        if (isYt) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("tube_pill_button")
-                    .clickable(onClick = onTubeClick),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = cs.primary,
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.size(38.dp)
+        if (!chromeTopStyle) {
+            if (isYt) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("tube_pill_button")
+                        .clickable(onClick = onTubeClick),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_download),
-                            contentDescription = Lang.t("ডাউনলোড করুন"),
-                            tint = cs.onPrimary,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = cs.primary,
+                        shadowElevation = 1.dp,
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_download),
+                                contentDescription = Lang.t("ডাউনলোড করুন"),
+                                tint = cs.onPrimary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
-            }
-        } else if (isReal) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("toolbar_download_button")
-                    .clickable(onClick = onMediaDownloadClick),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = cs.primaryContainer.copy(alpha = 0.85f),
-                    modifier = Modifier.size(38.dp)
+            } else if (isReal) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("toolbar_download_button")
+                        .clickable(onClick = onMediaDownloadClick),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_download),
-                            contentDescription = Lang.t("ডাউনলোড"),
-                            tint = cs.onPrimaryContainer,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    Surface(
+                        shape = CircleShape,
+                        color = cs.primaryContainer.copy(alpha = 0.85f),
+                        modifier = Modifier.size(38.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_download),
+                                contentDescription = Lang.t("ডাউনলোড"),
+                                tint = cs.onPrimaryContainer,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                 }
             }
         }
 
-        if (knownUpdateVersion != null && !isFocused) {
+        if (knownUpdateVersion != null && !isFocused && !chromeTopStyle) {
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = cs.tertiaryContainer,
@@ -2873,6 +3101,62 @@ private fun TopAddressBar(
                         color = cs.onTertiaryContainer,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        if (chromeTopStyle && !isFocused) {
+            Box(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 48.dp)
+                    .clip(CircleShape)
+                    .testTag("top_tabs_button")
+                    .clickable(onClick = onTabsClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(
+                        1.8.dp,
+                        if (isIncognito) cs.tertiary else cs.onSurface
+                    ),
+                    color = if (isIncognito) cs.tertiaryContainer.copy(alpha = 0.45f) else Color.Transparent,
+                    modifier = Modifier.size(21.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = tabCount.toString(),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = if (isIncognito) cs.tertiary else cs.onSurface
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(width = 36.dp, height = 48.dp)
+                    .clip(CircleShape)
+                    .testTag("top_menu_button")
+                    .clickable(onClick = onMenuClick),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_more_vert),
+                    contentDescription = stringResource(R.string.cd_menu),
+                    tint = cs.onSurface,
+                    modifier = Modifier.size(22.dp)
+                )
+                if (activeDownloadCount > 0 || knownUpdateVersion != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 10.dp, end = 6.dp)
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (activeDownloadCount > 0) cs.primary else cs.tertiary)
                     )
                 }
             }

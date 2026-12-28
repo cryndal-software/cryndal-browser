@@ -111,7 +111,12 @@ object TubeInstaller {
                 val ct = cn.contentType?.lowercase(Locale.US).orEmpty()
                 if (ct.contains("text/html")) return null
 
-                val totalBytes = cn.contentLengthLong.takeIf { it > 0L } ?: -1L
+                val rawLen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    cn.contentLengthLong
+                } else {
+                    cn.contentLength.toLong()
+                }
+                val totalBytes = rawLen.takeIf { it > 0L } ?: -1L
                 if (totalBytes > MAX_APK_BYTES) return null
                 var downloaded = 0L
                 var lastEmitMs = 0L

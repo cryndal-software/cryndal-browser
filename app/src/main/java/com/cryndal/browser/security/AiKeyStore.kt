@@ -94,19 +94,21 @@ object AiKeyStore {
 
     fun providerSlot(providerId: String): String = "$KEY_PREFIX$providerId"
 
-    private fun activeSealCipher(store: SharedPreferences): KeyCipher {
+    private fun activeSealCipher(store: SharedPreferences, context: Context?): KeyCipher {
         overrideCipher?.let { return it }
         return if (isKeystoreAesSupported()) {
             defaultApi23Cipher
         } else {
-            RsaEnvelopeCipher(store, overrideRsaWrapper ?: AndroidKeystoreRsaWrapper(contextForApi21))
+            RsaEnvelopeCipher(store, overrideRsaWrapper ?: AndroidKeystoreRsaWrapper(context?.applicationContext))
         }
     }
 
-    @Volatile
-    private var contextForApi21: Context? = null
-
-    private fun unsealBlob(store: SharedPreferences, blob: String, slot: String): String? {
+    private fun unsealBlob(
+        store: SharedPreferences,
+        blob: String,
+        slot: String,
+        context: Context?
+    ): String? {
         val aad = aadFor(slot)
         overrideCipher?.let { return it.unseal(blob, aad) }
         return when {
@@ -114,7 +116,7 @@ object AiKeyStore {
                 if (isKeystoreAesSupported()) defaultApi23Cipher.unseal(blob, aad) else null
             }
             blob.startsWith(BLOB_TAG_V2_RSA) -> {
-                RsaEnvelopeCipher(store, overrideRsaWrapper ?: AndroidKeystoreRsaWrapper(contextForApi21))
+                RsaEnvelopeCipher(store, overrideRsaWrapper ?: AndroidKeystoreRsaWrapper(context?.applicationContext))
                     .unseal(blob, aad)
             }
             else -> null
@@ -127,7 +129,7 @@ object AiKeyStore {
      * encryption on API 21–22). Legacy entries are removed only after verified round-trip.
      */
     fun migrateLegacyKeys(context: Context, legacyPrefs: SharedPreferences) {
-        contextForApi21 = context.applicationContext
+        val appCtx = context.applicationContext
         synchronized(lock) {
             val legacyKeys = try {
                 legacyPrefs.all.keys.filter { it == KEY_ACTIVE || it.startsWith(KEY_PREFIX) }
@@ -136,8 +138,8 @@ object AiKeyStore {
             }
             if (legacyKeys.isEmpty()) return
 
-            val store = prefs(context)
-            val cipher = activeSealCipher(store)
+            val store = prefs(appCtx)
+            val cipher = activeSealCipher(store, appCtx)
             val removeEditor = legacyPrefs.edit()
             var removedAny = false
 
@@ -155,7 +157,7 @@ object AiKeyStore {
                 if (!cipher.isAvailable()) continue
                 val aad = aadFor(slot)
                 val sealed = cipher.seal(raw, aad) ?: continue
-                val verified = unsealBlob(store, sealed, slot)
+                val verified = unsealBlob(store, sealed, slot, appCtx)
                 if (verified != raw) continue
                 if (store.edit().putString(slot, sealed).commit()) {
                     removeEditor.remove(slot)
@@ -169,16 +171,16 @@ object AiKeyStore {
     }
 
     fun getKey(context: Context, slot: String, legacyPrefs: SharedPreferences? = null): String {
-        contextForApi21 = context.applicationContext
+        val appCtx = context.applicationContext
         if (!isValidSlot(slot)) return ""
         synchronized(lock) {
             if (legacyPrefs != null) {
-                migrateLegacyKeys(context, legacyPrefs)
+                migrateLegacyKeys(appCtx, legacyPrefs)
             }
-            val store = prefs(context)
+            val store = prefs(appCtx)
             val sealed = store.getString(slot, null)
             if (!sealed.isNullOrBlank()) {
-                val plain = unsealBlob(store, sealed, slot) ?: return ""
+                val plain = unsealBlob(store, sealed, slot, appCtx) ?: return ""
                 // Transparently upgrade API 21-22 RSA-envelope blobs to native API 23+ AES-GCM.
                 if (overrideCipher == null &&
                     isKeystoreAesSupported() &&
@@ -211,20 +213,20 @@ object AiKeyStore {
         apiKey: String,
         legacyPrefs: SharedPreferences? = null
     ): Boolean {
-        contextForApi21 = context.applicationContext
+        val appCtx = context.applicationContext
         if (!isValidSlot(slot)) return false
         synchronized(lock) {
-            val store = prefs(context)
+            val store = prefs(appCtx)
             if (apiKey.isEmpty()) {
                 val cleared = store.edit().remove(slot).commit()
                 legacyPrefs?.edit()?.remove(slot)?.apply()
                 return cleared
             }
-            val cipher = activeSealCipher(store)
+            val cipher = activeSealCipher(store, appCtx)
             if (!cipher.isAvailable()) return false
             val aad = aadFor(slot)
             val sealed = cipher.seal(apiKey, aad) ?: return false
-            if (unsealBlob(store, sealed, slot) != apiKey) return false
+            if (unsealBlob(store, sealed, slot, appCtx) != apiKey) return false
             val saved = store.edit().putString(slot, sealed).commit()
             if (saved) {
                 legacyPrefs?.edit()?.remove(slot)?.apply()
@@ -237,13 +239,13 @@ object AiKeyStore {
         context: Context,
         legacyPrefs: SharedPreferences? = null
     ): org.json.JSONObject {
-        contextForApi21 = context.applicationContext
+        val appCtx = context.applicationContext
         val out = org.json.JSONObject()
         synchronized(lock) {
             if (legacyPrefs != null) {
-                migrateLegacyKeys(context, legacyPrefs)
+                migrateLegacyKeys(appCtx, legacyPrefs)
             }
-            val store = prefs(context)
+            val store = prefs(appCtx)
             val candidateSlots = linkedSetOf<String>()
             store.all.keys.filterTo(candidateSlots) { isValidSlot(it) }
             legacyPrefs?.all?.keys?.filterTo(candidateSlots) { isValidSlot(it) }
@@ -431,12 +433,12 @@ object AiKeyStore {
 
     private class AndroidKeystoreAesCipher : KeyCipher {
         override fun isAvailable(): Boolean {
-            if (!isKeystoreAesSupported()) return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isKeystoreAesSupported()) return false
             return Api23Keystore.getOrCreateKey() != null
         }
 
         override fun seal(plain: String, aad: String): String? {
-            if (!isKeystoreAesSupported()) return null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isKeystoreAesSupported()) return null
             return try {
                 val key = Api23Keystore.getOrCreateKey() ?: return null
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -456,7 +458,7 @@ object AiKeyStore {
         }
 
         override fun unseal(blob: String, aad: String): String? {
-            if (!isKeystoreAesSupported()) return null
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || !isKeystoreAesSupported()) return null
             if (!blob.startsWith(BLOB_TAG_V1)) return null
             return try {
                 val key = Api23Keystore.getExistingKey() ?: return null

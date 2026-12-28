@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -95,6 +96,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -291,8 +293,8 @@ fun TabSwitcherOverlay(
                 columns = GridCells.Adaptive(minSize = 152.dp),
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(visibleTabs, key = { it.id }) { tab ->
                     val selected = tab.id == activeTabId
@@ -306,23 +308,32 @@ fun TabSwitcherOverlay(
                     var cardWidthPx by remember(tab.id) { mutableFloatStateOf(0f) }
                     var thresholdCrossed by remember(tab.id) { mutableStateOf(false) }
 
-                    val currentItemInfo = gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == tab.id }
-                    val dragTranslation = if (isDragged && currentItemInfo != null) {
-                        val currentCenter = Offset(
-                            currentItemInfo.offset.x + currentItemInfo.size.width / 2f,
-                            currentItemInfo.offset.y + currentItemInfo.size.height / 2f
-                        )
-                        val pointerCenter = dragStartCenter + dragOffset
-                        pointerCenter - currentCenter
+                    val currentItemInfo by remember(tab.id) {
+                        derivedStateOf {
+                            gridState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == tab.id }
+                        }
+                    }
+                    val dragTranslation = if (isDragged) {
+                        val info = currentItemInfo
+                        if (info != null) {
+                            val currentCenter = Offset(
+                                info.offset.x + info.size.width / 2f,
+                                info.offset.y + info.size.height / 2f
+                            )
+                            val pointerCenter = dragStartCenter + dragOffset
+                            pointerCenter - currentCenter
+                        } else {
+                            Offset.Zero
+                        }
                     } else {
                         Offset.Zero
                     }
 
                     val border = when {
-                        isDragged -> BorderStroke(2.5.dp, MaterialTheme.colorScheme.primary)
-                        selected -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                        tab.isIncognito -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.secondary)
-                        else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        isDragged -> BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                        selected -> BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                        tab.isIncognito -> BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.7f))
+                        else -> BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
                     }
 
                     val swipeProgress = if (cardWidthPx > 0f) {
@@ -441,7 +452,7 @@ fun TabSwitcherOverlay(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .background(
                                         MaterialTheme.colorScheme.errorContainer.copy(
                                             alpha = 0.35f + 0.65f * swipeProgress
@@ -478,7 +489,7 @@ fun TabSwitcherOverlay(
                                     translationY = if (isDragged) dragTranslation.y else 0f
                                     scaleX = cardScale
                                     scaleY = cardScale
-                                    shape = RoundedCornerShape(18.dp)
+                                    shape = RoundedCornerShape(16.dp)
                                     shadowElevation = if (isDragged) 16.dp.toPx() else 0f
                                     alpha = if (!isDragged && cardWidthPx > 0f && swipeAnim.value > 0f) {
                                         (1f - (swipeAnim.value / (cardWidthPx * 1.1f)) * 0.55f)
@@ -487,78 +498,100 @@ fun TabSwitcherOverlay(
                                 }
                                 .testTag("tab_card_${tab.id}")
                                 .clickable(enabled = !isDragged) { onSelectTab(tab.id) },
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             border = border,
                             colors = CardDefaults.cardColors(
                                 containerColor = if (tab.isIncognito) {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f)
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                                 } else {
                                     MaterialTheme.colorScheme.surfaceContainerLow
                                 }
                             )
                         ) {
-                            Column(modifier = Modifier.fillMaxSize()) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                // Chrome-style preview with subtle 4-sided frame below compact 30dp header
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(start = 4.dp, end = 4.dp, top = 30.dp, bottom = 4.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    border = BorderStroke(
+                                        width = 0.75.dp,
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val thumb = tab.thumb
+                                        if (thumb != null && !thumb.isRecycled) {
+                                            Image(
+                                                bitmap = thumb.asImageBitmap(),
+                                                contentDescription = null,
+                                                alignment = Alignment.TopCenter,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = if (tab.url.startsWith("file://")) Lang.t("হোম") else tab.url.take(36),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(10.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Slim 30dp Chrome-style header row (icon + title)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 10.dp, end = 0.dp, top = 0.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .height(30.dp)
+                                        .padding(start = 9.dp, end = 34.dp)
+                                        .align(Alignment.TopStart),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                                 ) {
-                                    if (tab.isIncognito) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_privacy_tip),
-                                            contentDescription = stringResource(R.string.cd_private_badge),
-                                            tint = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(4.dp))
-                                    }
+                                    Icon(
+                                        painter = painterResource(
+                                            if (tab.isIncognito) R.drawable.ic_privacy_tip else R.drawable.ic_public
+                                        ),
+                                        contentDescription = if (tab.isIncognito) stringResource(R.string.cd_private_badge) else null,
+                                        tint = if (tab.isIncognito) {
+                                            MaterialTheme.colorScheme.secondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(13.dp)
+                                    )
                                     Text(
                                         text = tab.title.ifBlank { Lang.t("নতুন ট্যাব") },
-                                        style = MaterialTheme.typography.labelLarge,
+                                        style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    IconButton(
-                                        onClick = { onCloseTab(tab.id) },
-                                        modifier = Modifier.testTag("close_tab_${tab.id}")
-                                    ) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.ic_close),
-                                            contentDescription = stringResource(R.string.cd_close),
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
                                 }
-                                Box(
+
+                                // Close button keeps full 48dp accessible touch target centered over the 30dp header
+                                IconButton(
+                                    onClick = { onCloseTab(tab.id) },
                                     modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxWidth()
-                                        .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                    contentAlignment = Alignment.Center
+                                        .align(Alignment.TopEnd)
+                                        .offset(x = 4.dp, y = (-9).dp)
+                                        .testTag("close_tab_${tab.id}")
                                 ) {
-                                    val thumb = tab.thumb
-                                    if (thumb != null && !thumb.isRecycled) {
-                                        Image(
-                                            bitmap = thumb.asImageBitmap(),
-                                            contentDescription = null,
-                                            alignment = Alignment.TopCenter,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Text(
-                                            text = if (tab.url.startsWith("file://")) Lang.t("হোম") else tab.url.take(36),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(10.dp)
-                                        )
-                                    }
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_close),
+                                        contentDescription = stringResource(R.string.cd_close),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(14.dp)
+                                    )
                                 }
                             }
                         }
@@ -636,8 +669,10 @@ fun MainMenuSheet(
     var showToolsHub by remember { mutableStateOf(false) }
 
     val visibleActions = remember(menuItems) {
-        val visible = menuItems.filter { it.visible }.map { it.id }
-        if (visible.isEmpty()) MenuActionId.entries else visible
+        val visible = menuItems
+            .filter { it.visible && it.id != MenuActionId.SETTINGS }
+            .map { it.id }
+        if (visible.isEmpty()) MenuActionId.entries.filter { it != MenuActionId.SETTINGS } else visible
     }
     val pages = remember(visibleActions) { visibleActions.chunked(10) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size.coerceAtLeast(1) })
@@ -941,16 +976,17 @@ fun MainMenuSheet(
                             .clip(toolsShape)
                             .background(cs.surfaceContainer, toolsShape)
                             .border(1.dp, cs.outlineVariant.copy(alpha = 0.6f), toolsShape)
+                            .testTag("menu_settings_button")
                             .clickable {
                                 onDismiss()
-                                onAction(MenuActionId.CUSTOMIZE_MENU)
+                                onAction(MenuActionId.SETTINGS)
                             }
                             .padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_customize_grid),
-                            contentDescription = Lang.t("Customize menu"),
+                            painter = painterResource(R.drawable.ic_settings),
+                            contentDescription = Lang.t("সেটিংস"),
                             tint = cs.onSurface,
                             modifier = Modifier.size(19.dp)
                         )
@@ -1306,9 +1342,9 @@ private fun MenuGridRow(
     isAiReady: Boolean,
     activeDownloadCount: Int,
     activeExtensionsCount: Int,
-    watchUnreadCount: Int = 0,
     isDefaultBrowser: Boolean,
     modifier: Modifier = Modifier,
+    watchUnreadCount: Int = 0,
     onTileClick: (MenuActionId) -> Unit
 ) {
     Row(
@@ -1355,7 +1391,7 @@ private fun MenuGridRow(
     }
 }
 
-private data class MenuTileVisual(
+internal data class MenuTileVisual(
     @DrawableRes val iconRes: Int,
     val label: String,
     val active: Boolean,
@@ -1363,7 +1399,7 @@ private data class MenuTileVisual(
     val badge: String? = null
 )
 
-private fun menuVisualFor(
+internal fun menuVisualFor(
     id: MenuActionId,
     isRealPage: Boolean,
     isDarkTheme: Boolean,
@@ -2276,8 +2312,7 @@ fun DownloadsSheet(
                                             } catch (_: Exception) {
                                                 Toast.makeText(context, Lang.t("শেয়ার করা যায়নি"), Toast.LENGTH_SHORT).show()
                                             }
-                                        },
-                                        modifier = Modifier.size(36.dp)
+                                        }
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_share),
@@ -2288,8 +2323,7 @@ fun DownloadsSheet(
                                     }
                                 }
                                 IconButton(
-                                    onClick = { onDeleteRecord(rec) },
-                                    modifier = Modifier.size(36.dp)
+                                    onClick = { onDeleteRecord(rec) }
                                 ) {
                                     Icon(
                                         painter = painterResource(R.drawable.ic_delete),
@@ -3629,7 +3663,7 @@ fun AiAssistantSheet(
                                 border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.5f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    modifier = Modifier.padding(start = 10.dp, end = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
@@ -3658,8 +3692,7 @@ fun AiAssistantSheet(
                                         modifier = Modifier.widthIn(max = 110.dp)
                                     )
                                     IconButton(
-                                        onClick = { onRemoveAttachment(att.id) },
-                                        modifier = Modifier.size(28.dp)
+                                        onClick = { onRemoveAttachment(att.id) }
                                     ) {
                                         Icon(
                                             painter = painterResource(R.drawable.ic_close),

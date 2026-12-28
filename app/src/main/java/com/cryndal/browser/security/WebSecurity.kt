@@ -105,8 +105,8 @@ object WebSecurity {
     }
 
     fun isAllowedTranslateUrl(url: String?): Boolean {
-        if (!isSafeHttpUrl(url)) return false
-        val u = url!!.trim()
+        val u = url?.trim() ?: return false
+        if (!isSafeHttpUrl(u)) return false
         if (Creds.originOf(u) != TRANSLATE_ORIGIN) return false
         return try {
             val uri = Uri.parse(u)
@@ -128,8 +128,8 @@ object WebSecurity {
     }
 
     fun isAllowedExtensionRequestUrl(url: String?): Boolean {
-        if (!isSafeHttpUrl(url)) return false
-        val u = url!!.trim()
+        val u = url?.trim() ?: return false
+        if (!isSafeHttpUrl(u)) return false
         val parsed = try {
             Uri.parse(u)
         } catch (_: Exception) {

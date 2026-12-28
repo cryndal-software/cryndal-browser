@@ -216,6 +216,67 @@ class AutofillSecurityTest {
         assertTrue(detect.contains("window.location.origin!==exp"))
     }
 
+    @Test
+    fun `findAllForOrigin returns multiple accounts newest first and isolates origins`() {
+        assertTrue(Creds.saveForOrigin(context, "https://accounts.example/login", "first@example.com", "Pass1!"))
+        Thread.sleep(5)
+        assertTrue(Creds.saveForOrigin(context, "https://accounts.example/login", "second@example.com", "Pass2!"))
+        Thread.sleep(5)
+        assertTrue(Creds.saveForOrigin(context, "https://accounts.example/login", "third@example.com", "Pass3!"))
+        // Distinct origins must not bleed in
+        assertTrue(Creds.saveForOrigin(context, "http://accounts.example/login", "http@example.com", "HttpPass!"))
+        assertTrue(Creds.saveForOrigin(context, "https://accounts.example:8443/login", "port@example.com", "PortPass!"))
+        assertTrue(Creds.saveForOrigin(context, "https://sub.accounts.example/login", "sub@example.com", "SubPass!"))
+
+        val matches = Creds.findAllForOrigin(context, "https://ACCOUNTS.EXAMPLE:443/signin")
+        assertEquals(3, matches.size)
+        assertEquals(listOf("third@example.com", "second@example.com", "first@example.com"), matches.map { it.user })
+        assertEquals("third@example.com", Creds.findForOrigin(context, "https://accounts.example/signin")?.user)
+
+        assertEquals(1, Creds.findAllForOrigin(context, "http://accounts.example").size)
+        assertEquals(1, Creds.findAllForOrigin(context, "https://accounts.example:8443").size)
+        assertEquals(1, Creds.findAllForOrigin(context, "https://sub.accounts.example").size)
+        assertTrue(Creds.findAllForOrigin(context, "https://other.example").isEmpty())
+    }
+
+    @Test
+    fun `findAllForOrigin returns pinned entries before legacy https entries`() {
+        val legacyJson = JSONArray().put(
+            JSONObject().apply {
+                put("h", "multi.example")
+                put("u", "legacy@example.com")
+                put("p", "LegacyPass!")
+                put("t", 9999999999999L)
+            }
+        ).toString()
+        prefs.edit().putString(Creds.KEY, legacyJson).commit()
+        assertTrue(Creds.saveForOrigin(context, "https://multi.example/login", "pinned@example.com", "PinnedPass!"))
+
+        val httpsMatches = Creds.findAllForOrigin(context, "https://multi.example/login")
+        assertEquals(2, httpsMatches.size)
+        assertEquals("pinned@example.com", httpsMatches[0].user)
+        assertEquals("legacy@example.com", httpsMatches[1].user)
+
+        assertTrue(Creds.findAllForOrigin(context, "http://multi.example/login").isEmpty())
+        assertTrue(Creds.findAllForOrigin(context, "https://multi.example:8443/login").isEmpty())
+    }
+
+    @Test
+    fun `fillScript supports user pass and both modes with blur dispatch`() {
+        val origin = "https://login.example"
+        val userOnly = Autofill.fillScript(origin, "alice", "Secret!", "user")
+        val passOnly = Autofill.fillScript(origin, "alice", "Secret!", "pass")
+        val both = Autofill.fillScript(origin, "alice", "Secret!", "invalid")
+
+        assertTrue(userOnly.contains("\"user\""))
+        assertTrue(passOnly.contains("\"pass\""))
+        assertTrue(both.contains("\"both\""))
+        assertTrue(both.contains("new Event('blur',{bubbles:true})"))
+        assertTrue(both.contains("isLoginUserField"))
+        assertTrue(Autofill.loginQuery(origin).contains("isLoginUserField"))
+        assertTrue(Autofill.detectScript("tok123", origin).contains("isLoginUserField"))
+    }
+
     private class AesGcmTestCipher : VaultCipher {
         private val aad = "cryndal_vault:v2".toByteArray(StandardCharsets.UTF_8)
         private val rng = SecureRandom()

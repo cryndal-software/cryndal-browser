@@ -75,8 +75,11 @@ object Lock {
                 BiometricManager.Authenticators.BIOMETRIC_WEAK or
                     BiometricManager.Authenticators.DEVICE_CREDENTIAL
             )
-        } else {
+        } else if (Build.VERSION.SDK_INT >= 29) {
             b.setDeviceCredentialAllowed(true)
+        } else {
+            confirm(activity, onLegacyConfirm, onOk)
+            return
         }
 
         var done = false

@@ -1404,7 +1404,7 @@ class PlayerActivity : ComponentActivity() {
         }
 
         val barGuardPx = with(density) { 96.dp.toPx() }
-        var dragMode by remember { mutableStateOf(0) } // 1=brightness, 2=volume, 3=seek
+        var dragMode by remember { mutableIntStateOf(0) } // 1=brightness, 2=volume, 3=seek
         var dragStartX by remember { mutableFloatStateOf(0f) }
         var dragStartY by remember { mutableFloatStateOf(0f) }
         var startBright by remember { mutableFloatStateOf(0.5f) }

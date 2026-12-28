@@ -356,11 +356,11 @@ object Downloader {
                     for (hop in 0..8) {
                         val parsed = try { URL(currentUrl) } catch (_: Exception) { null }
                         val proto = parsed?.protocol?.lowercase(Locale.US).orEmpty()
-                        if (proto != "http" && proto != "https") {
+                        if (parsed == null || (proto != "http" && proto != "https")) {
                             cn = null
                             break
                         }
-                        val nextConn = (parsed!!.openConnection() as HttpURLConnection).apply {
+                        val nextConn = (parsed.openConnection() as HttpURLConnection).apply {
                             instanceFollowRedirects = false
                             connectTimeout = 20000
                             readTimeout = 30000
@@ -446,9 +446,10 @@ object Downloader {
                         }
                     }
 
-                    val out: OutputStream? = if (publicUri != null) {
+                    val activePublicUri = publicUri
+                    val out: OutputStream? = if (activePublicUri != null) {
                         val mode = if (appendMode) "wa" else "w"
-                        ctx.contentResolver.openOutputStream(publicUri!!, mode)
+                        ctx.contentResolver.openOutputStream(activePublicUri, mode)
                     } else {
                         FileOutputStream(file, appendMode)
                     }
@@ -514,10 +515,10 @@ object Downloader {
             return
         }
 
-        if (publicUri != null) {
+        publicUri?.let { targetUri ->
             try {
                 val cv = ContentValues().apply { put("is_pending", 0) }
-                ctx.contentResolver.update(publicUri!!, cv, null, null)
+                ctx.contentResolver.update(targetUri, cv, null, null)
             } catch (_: Exception) {}
         }
 

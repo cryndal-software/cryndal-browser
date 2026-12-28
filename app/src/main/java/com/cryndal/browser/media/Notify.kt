@@ -23,6 +23,7 @@ import com.cryndal.browser.core.Lang
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 object Notify {
@@ -45,6 +46,7 @@ object Notify {
     const val EXTRA_WATCH_TOKEN = "com.cryndal.browser.EXTRA_WATCH_TOKEN"
 
     private val webNotifIds = ConcurrentHashMap<String, Int>()
+    private val untaggedNotifSeq = AtomicInteger(0)
     private val tokenLock = Any()
 
     private fun webNotifToken(context: Context): String = synchronized(tokenLock) {
@@ -182,15 +184,16 @@ object Notify {
         pageUrl: String,
         title: String,
         body: String,
-        tag: String
+        tag: String,
+        silent: Boolean = false
     ): Boolean {
-        if (!allowed(context)) return false
+        if (!isWebChannelEnabled(context)) return false
         return try {
             val nm = webManager(context) ?: return false
             val notifId = if (tag.isNotEmpty()) {
-                9000 + (abs("$originHost|$tag".hashCode()) % 40000)
+                9000 + (("$originHost|$tag".hashCode() and 0x7FFFFFFF) % 40000)
             } else {
-                9000 + (abs("$originHost|$jsId|${System.nanoTime()}".hashCode()) % 40000)
+                9000 + ((untaggedNotifSeq.getAndIncrement() and 0x7FFFFFFF) % 40000)
             }
             webNotifIds["$originHost|$jsId"] = notifId
 
@@ -215,23 +218,24 @@ object Notify {
             val b = if (Build.VERSION.SDK_INT >= 26) {
                 Notification.Builder(context, WEB_CHANNEL)
             } else {
-                Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH)
+                Notification.Builder(context).setPriority(
+                    if (silent) Notification.PRIORITY_LOW else Notification.PRIORITY_HIGH
+                )
             }
             val cleanTitle = title.trim().ifEmpty { originHost.ifEmpty { "Cryndal Browser" } }
             val cleanBody = body.trim()
             b.setSmallIcon(R.drawable.ic_notifications)
                 .setContentTitle(cleanTitle)
                 .setAutoCancel(true)
-                .setOnlyAlertOnce(false)
+                .setOnlyAlertOnce(silent)
                 .setContentIntent(pi)
                 .setWhen(System.currentTimeMillis())
                 .setShowWhen(true)
-            if (Build.VERSION.SDK_INT < 26) {
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+            if (Build.VERSION.SDK_INT < 26 && !silent) {
                 b.setDefaults(Notification.DEFAULT_ALL)
             }
-            if (Build.VERSION.SDK_INT >= 21) {
-                b.setCategory(Notification.CATEGORY_MESSAGE)
-            }
+            b.setCategory(Notification.CATEGORY_MESSAGE)
             if (originHost.isNotEmpty()) {
                 b.setSubText(originHost)
             }

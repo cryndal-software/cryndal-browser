@@ -147,11 +147,42 @@ object Autofill {
             "})($tok,$exp);"
     }
 
-    fun fillScript(expectedOrigin: String, user: String?, pass: String?): String {
+    private const val LOGIN_USER_MATCH_JS =
+        "function isLoginUserField(el){" +
+            "if(!el||el.disabled||el.readOnly||!safeForm(el))return false;" +
+            "var ty=(el.getAttribute('type')||'text').toLowerCase();" +
+            "if(ty!=='text'&&ty!=='email'&&ty!=='tel')return false;" +
+            "var r=null;try{r=el.getClientRects();}catch(e){}" +
+            "if(!r||r.length===0)return false;" +
+            "var ac=(el.getAttribute('autocomplete')||'').toLowerCase();" +
+            "var h=(ac+' '+(el.name||'')+' '+(el.id||'')+' '+(el.placeholder||'')+' '+(el.getAttribute('aria-label')||'')).toLowerCase();" +
+            "if(/search|newsletter|subscribe|promo|coupon|captcha|otp|code|zip|postal|address|amount|quantity|comment|reply|subject|title/.test(h))return false;" +
+            "if(/\\busername\\b|\\bwebauthn\\b/.test(ac))return true;" +
+            "var f=ownerForm(el);" +
+            "if(f){" +
+            "var fh=((f.getAttribute('action')||'')+' '+(f.id||'')+' '+(typeof f.className==='string'?f.className:'')+' '+(f.getAttribute('aria-label')||'')).toLowerCase();" +
+            "if(/newsletter|subscribe|search|contact|comment|checkout|billing|shipping/.test(fh))return false;" +
+            "if(ty==='email'&&/login|log-in|signin|sign-in|auth|account|session|identifier/.test(fh+' '+h))return true;" +
+            "}" +
+            "if(/\\bemail\\b/.test(ac)&&/login|signin|sign-in|account|identifier|session|auth/.test(h))return true;" +
+            "return false;}"
+
+    fun fillScript(
+        expectedOrigin: String,
+        user: String?,
+        pass: String?,
+        mode: String = "both"
+    ): String {
         val exp = JSONObject.quote(expectedOrigin)
         val u = JSONObject.quote(user ?: "")
         val p = JSONObject.quote(pass ?: "")
-        return "(function(exp,u,p){" +
+        val m = JSONObject.quote(
+            when (mode) {
+                "user", "pass" -> mode
+                else -> "both"
+            }
+        )
+        return "(function(exp,u,p,mode){" +
             originAndFormGuardJs("exp") +
             "if(!okOrigin())return 'blocked';" +
             "function set(el,v){" +
@@ -159,7 +190,8 @@ object Autofill {
             "try{var d=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');" +
             "if(d&&d.set)d.set.call(el,v);else el.value=v;}catch(e){el.value=v;}" +
             "try{el.dispatchEvent(new Event('input',{bubbles:true}));" +
-            "el.dispatchEvent(new Event('change',{bubbles:true}));}" +
+            "el.dispatchEvent(new Event('change',{bubbles:true}));" +
+            "el.dispatchEvent(new Event('blur',{bubbles:true}));}" +
             "catch(e){try{var ev=document.createEvent('HTMLEvents');" +
             "ev.initEvent('input',true,true);el.dispatchEvent(ev);" +
             "ev=document.createEvent('HTMLEvents');ev.initEvent('change',true,true);" +
@@ -197,22 +229,34 @@ object Autofill {
             "if(ty!=='text'&&ty!=='email'&&ty!=='tel')continue;" +
             "if(!usable(el)||!safeForm(el))continue;" +
             "h=hint(el);" +
-            "if(/search|captcha|otp|code|zip|postal|address|amount|quantity/.test(h))continue;" +
+            "if(/search|newsletter|subscribe|captcha|otp|code|zip|postal|address|amount|quantity/.test(h))continue;" +
             "var good=/user|email|e-mail|login|account|phone|mobile|uname|userid|identifier|signin|sign-in/.test(h);" +
             "if(idx<0||i<idx){if(good)bh=el;before=el;}else{if(good&&!ah)ah=el;else if(!after)after=el;}}" +
             "return bh||before||ah||after||null;}" +
+            LOGIN_USER_MATCH_JS +
+            "function stepUserField(){" +
+            "var all=document.querySelectorAll('input');" +
+            "for(var i=0;i<all.length;i++){if(isLoginUserField(all[i]))return all[i];}" +
+            "return userField(null);}" +
             "var pw=pwField();" +
+            "if(mode==='user'){" +
+            "var target=pw?userField(pw):stepUserField();" +
+            "if(target&&safeForm(target)){set(target,u);try{target.focus();}catch(e){}return 'user';}" +
+            "return 'none';}" +
+            "if(mode==='pass'){" +
+            "if(pw&&safeForm(pw)){set(pw,p);try{pw.focus();}catch(e){}return 'ok';}" +
+            "return 'none';}" +
             "if(pw){" +
             "if(!safeForm(pw))return 'blocked';" +
             "var un=userField(pw);" +
-            "if(un&&safeForm(un))set(un,u);" +
+            "if(un&&safeForm(un)&&u)set(un,u);" +
             "set(pw,p);" +
             "try{pw.focus();}catch(e){}" +
             "return 'ok';}" +
-            "var only=userField(null);" +
-            "if(only&&safeForm(only)){set(only,u);return 'user';}" +
+            "var only=stepUserField();" +
+            "if(only&&safeForm(only)&&u){set(only,u);try{only.focus();}catch(e){}return 'user';}" +
             "return 'none';" +
-            "})($exp,$u,$p);"
+            "})($exp,$u,$p,$m);"
     }
 
     fun detectScript(token: String, expectedOrigin: String): String {
@@ -223,6 +267,7 @@ object Autofill {
             "if(!okOrigin())return;" +
             "if(window.__bbCredLogin)return;window.__bbCredLogin=true;" +
             "var sent=false,obs=null;" +
+            LOGIN_USER_MATCH_JS +
             "function has(){" +
             "if(!okOrigin())return false;" +
             "var all=document.querySelectorAll('input[type=password]');" +
@@ -230,6 +275,8 @@ object Autofill {
             "if(el.disabled||!safeForm(el))continue;" +
             "var r=null;try{r=el.getClientRects();}catch(e){}" +
             "if(r&&r.length>0)return true;}" +
+            "var inputs=document.querySelectorAll('input[autocomplete],input[type=email]');" +
+            "for(var j=0;j<inputs.length;j++){if(isLoginUserField(inputs[j]))return true;}" +
             "return false;}" +
             "function check(){" +
             "if(sent||!has())return;" +
@@ -253,11 +300,14 @@ object Autofill {
         return "(function(exp){" +
             originAndFormGuardJs("exp") +
             "if(!okOrigin())return '0';" +
+            LOGIN_USER_MATCH_JS +
             "var all=document.querySelectorAll('input[type=password]');" +
             "for(var i=0;i<all.length;i++){var el=all[i];" +
             "if(el.disabled||!safeForm(el))continue;" +
             "var r=null;try{r=el.getClientRects();}catch(e){}" +
             "if(r&&r.length>0)return '1';}" +
+            "var inputs=document.querySelectorAll('input[autocomplete],input[type=email]');" +
+            "for(var j=0;j<inputs.length;j++){if(isLoginUserField(inputs[j]))return '1';}" +
             "return '0';})($exp)"
     }
 
