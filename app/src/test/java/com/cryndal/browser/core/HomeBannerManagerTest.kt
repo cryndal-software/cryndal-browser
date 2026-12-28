@@ -339,4 +339,247 @@ class HomeBannerManagerTest {
         assertEquals(expectedEnd, res.items[0].endAtMs)
         assertEquals(expectedEnd, res.items[0].toJsonObject().getLong("endAtMs"))
     }
+
+    @Test
+    fun `effects default to false when omitted and preserve backward compatibility`() {
+        val legacyJson = """
+            {
+              "v": 2,
+              "items": [
+                {
+                  "id":"legacy-card",
+                  "enabled":true,
+                  "layout":"hero",
+                  "themePreset":"crimson",
+                  "motif":"snow",
+                  "title":"Legacy"
+                }
+              ]
+            }
+        """.trimIndent()
+        val res = HomeBannerManager.validateAndParseBundle(
+            rawJson = legacyJson,
+            langCode = "en",
+            nowMs = utcMs("2026-12-25T12:00:00Z")
+        )
+        assertEquals(1, res.items.size)
+        val fx = res.items[0].effects
+        assertFalse(fx.hasAny)
+        assertFalse(fx.snowfall)
+        assertFalse(fx.fireworks)
+        assertFalse(fx.christmasLights)
+        assertFalse(fx.christmasTree)
+        assertFalse(fx.sparkles)
+        val fxJson = res.items[0].toJsonObject().getJSONObject("effects")
+        assertFalse(fxJson.getBoolean("snowfall"))
+        assertFalse(fxJson.getBoolean("fireworks"))
+        assertFalse(fxJson.getBoolean("christmasLights"))
+        assertFalse(fxJson.getBoolean("christmasTree"))
+        assertFalse(fxJson.getBoolean("sparkles"))
+    }
+
+    @Test
+    fun `each effect can be enabled independently and all together`() {
+        val keys = listOf("snowfall", "fireworks", "christmasLights", "christmasTree", "sparkles")
+        for (key in keys) {
+            val singleJson = """
+                {
+                  "v": 2,
+                  "items": [
+                    {
+                      "id":"fx-$key",
+                      "enabled":true,
+                      "layout":"hero",
+                      "title":"Effect $key",
+                      "effects": {"$key": true}
+                    }
+                  ]
+                }
+            """.trimIndent()
+            val item = HomeBannerManager.validateAndParseBundle(singleJson, "en").items.single()
+            assertEquals(key == "snowfall", item.effects.snowfall)
+            assertEquals(key == "fireworks", item.effects.fireworks)
+            assertEquals(key == "christmasLights", item.effects.christmasLights)
+            assertEquals(key == "christmasTree", item.effects.christmasTree)
+            assertEquals(key == "sparkles", item.effects.sparkles)
+        }
+
+        val allJson = """
+            {
+              "v": 2,
+              "items": [
+                {
+                  "id":"fx-all",
+                  "enabled":true,
+                  "layout":"hero",
+                  "title":"Winter Wonderland",
+                  "effects": {
+                    "snowfall": true,
+                    "fireworks": true,
+                    "christmasLights": true,
+                    "christmasTree": true,
+                    "sparkles": true
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val allItem = HomeBannerManager.validateAndParseBundle(allJson, "en").items.single()
+        assertTrue(allItem.effects.hasAny)
+        assertTrue(allItem.effects.snowfall)
+        assertTrue(allItem.effects.fireworks)
+        assertTrue(allItem.effects.christmasLights)
+        assertTrue(allItem.effects.christmasTree)
+        assertTrue(allItem.effects.sparkles)
+        val outEffects = allItem.toJsonObject().getJSONObject("effects")
+        assertTrue(outEffects.getBoolean("snowfall"))
+        assertTrue(outEffects.getBoolean("fireworks"))
+        assertTrue(outEffects.getBoolean("christmasLights"))
+        assertTrue(outEffects.getBoolean("christmasTree"))
+        assertTrue(outEffects.getBoolean("sparkles"))
+    }
+
+    @Test
+    fun `unknown and invalid effect values are safely ignored without crashing`() {
+        val json = """
+            {
+              "v": 2,
+              "items": [
+                {
+                  "id":"bad-fx-values",
+                  "enabled":true,
+                  "layout":"hero",
+                  "title":"Safe Parse",
+                  "effects": {
+                    "snowfall": "yes",
+                    "fireworks": 123,
+                    "christmasLights": null,
+                    "christmasTree": true,
+                    "sparkles": [],
+                    "unknownMeteorShower": true
+                  }
+                },
+                {
+                  "id":"bad-fx-shape",
+                  "enabled":true,
+                  "layout":"strip",
+                  "title":"Non-object effects",
+                  "effects": "snowfall"
+                }
+              ]
+            }
+        """.trimIndent()
+        val res = HomeBannerManager.validateAndParseBundle(json, "en")
+        assertEquals(2, res.items.size)
+        val first = res.items[0]
+        assertFalse(first.effects.snowfall)
+        assertFalse(first.effects.fireworks)
+        assertFalse(first.effects.christmasLights)
+        assertTrue(first.effects.christmasTree)
+        assertFalse(first.effects.sparkles)
+
+        val second = res.items[1]
+        assertFalse(second.effects.hasAny)
+    }
+
+    @Test
+    fun `iso8601 timezone offsets parse accurately including bangladesh midnight`() {
+        val bdMidnight = HomeBannerManager.parseScheduleTimestamp("2027-01-01T00:00:00+06:00", isEnd = false)
+        assertEquals(utcMs("2026-12-31T18:00:00Z"), bdMidnight)
+
+        val estTime = HomeBannerManager.parseScheduleTimestamp("2026-12-31T23:00:00-05:00", isEnd = false)
+        assertEquals(utcMs("2027-01-01T04:00:00Z"), estTime)
+
+        val compactOffset = HomeBannerManager.parseScheduleTimestamp("2027-01-01T00:00:00+0600", isEnd = false)
+        assertEquals(utcMs("2026-12-31T18:00:00Z"), compactOffset)
+
+        assertNull(HomeBannerManager.parseScheduleTimestamp("2027-01-01T00:00:00+25:00", isEnd = false))
+    }
+
+    @Test
+    fun `isReducedMotion respects android animator duration scale`() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val cr = context.contentResolver
+        val prev = android.provider.Settings.Global.getFloat(
+            cr,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+            1.0f
+        )
+        try {
+            android.provider.Settings.Global.putFloat(
+                cr,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                0.0f
+            )
+            assertTrue(HomeBannerManager.isReducedMotion(context))
+            assertTrue(HomeBannerManager.getActiveBundle(context).reducedMotion)
+
+            android.provider.Settings.Global.putFloat(
+                cr,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                1.0f
+            )
+            assertFalse(HomeBannerManager.isReducedMotion(context))
+            assertFalse(HomeBannerManager.getActiveBundle(context).reducedMotion)
+        } finally {
+            android.provider.Settings.Global.putFloat(
+                cr,
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,
+                prev
+            )
+        }
+    }
+
+    @Test
+    fun `updated home-banner json preserves all items and configures new-year-2027 cleanly`() {
+        val candidates = listOf(
+            java.io.File("home-banner.json"),
+            java.io.File("../home-banner.json")
+        )
+        val file = candidates.firstOrNull { it.exists() }
+        assertNotNull("home-banner.json must exist in workspace", file)
+        val raw = file!!.readText()
+        val root = JSONObject(raw)
+        assertEquals(2, root.getInt("v"))
+        assertTrue(root.has("_guide"))
+        assertTrue(root.getJSONObject("_guide").has("effects"))
+
+        val itemsArr = root.getJSONArray("items")
+        val ids = (0 until itemsArr.length()).map { itemsArr.getJSONObject(it).getString("id") }
+        assertEquals(
+            listOf(
+                "quick-live-note",
+                "christmas-2026",
+                "new-year-2027",
+                "eid-mubarak-preset",
+                "feature-tip-split",
+                "release-pill"
+            ),
+            ids
+        )
+
+        // Test enabling every item in a copy to verify all 6 parse without errors
+        for (i in 0 until itemsArr.length()) {
+            itemsArr.getJSONObject(i).put("enabled", true)
+        }
+        val dec25 = utcMs("2026-12-25T12:00:00Z")
+        val enRes = HomeBannerManager.validateAndParseBundle(root.toString(), "en", nowMs = dec25)
+        assertEquals(5, enRes.items.size) // capped at MAX_ITEMS=5 by priority
+        val nyEn = enRes.items.first { it.id == "new-year-2027" }
+        assertEquals("Hello 2027!", nyEn.title)
+        assertEquals("Starts in", nyEn.countdownLabel)
+        assertEquals(utcMs("2026-12-31T18:00:00Z"), nyEn.countdownTo)
+        assertEquals("settings", nyEn.actionRoute)
+        assertTrue(nyEn.effects.snowfall)
+        assertTrue(nyEn.effects.fireworks)
+        assertTrue(nyEn.effects.christmasLights)
+        assertTrue(nyEn.effects.christmasTree)
+        assertTrue(nyEn.effects.sparkles)
+
+        val bnRes = HomeBannerManager.validateAndParseBundle(root.toString(), "bn", nowMs = dec25)
+        val nyBn = bnRes.items.first { it.id == "new-year-2027" }
+        assertEquals("স্বাগতম ২০২৭!", nyBn.title)
+        assertEquals("বাকি", nyBn.countdownLabel)
+        assertEquals("দেখুন", nyBn.actionLabel)
+    }
 }

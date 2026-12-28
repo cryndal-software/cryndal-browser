@@ -212,6 +212,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     companion object {
         const val HOME_ASSET = "file:///android_asset/home.html"
         const val MAX_TABS = 50
+        const val MAX_HISTORY_ITEMS = 500
         const val PREF_WEB_NOTIF_ENABLED = "web_notifications"
         const val PREF_WEB_NOTIF_BG_KEEP_ALIVE = "bg_web_notif_keep_alive"
         const val PREF_WEB_NOTIF_PREFIX = "web_notif_perm_"
@@ -292,6 +293,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 ((trimmed.length * 3L) / 4L - pad).coerceAtLeast(0L)
             } else {
                 payload.toByteArray(Charsets.UTF_8).size.toLong()
+            }
+        }
+
+        internal fun formatSuggestionUrl(url: String?): String {
+            if (url.isNullOrBlank()) return ""
+            return try {
+                val uri = Uri.parse(url)
+                val rawHost = uri.host.orEmpty()
+                if (rawHost.isEmpty()) return url
+                val host = if (rawHost.startsWith("www.", ignoreCase = true)) rawHost.substring(4) else rawHost
+                val portPart = if (uri.port > 0 && !((uri.scheme.equals("http", true) && uri.port == 80) || (uri.scheme.equals("https", true) && uri.port == 443))) ":${uri.port}" else ""
+                val path = uri.encodedPath.orEmpty().let { if (it == "/") "" else it }
+                val query = uri.encodedQuery?.let { "?$it" }.orEmpty()
+                "$host$portPart$path$query"
+            } catch (_: Exception) {
+                url.removePrefix("https://").removePrefix("http://").removePrefix("www.")
             }
         }
 
@@ -1492,6 +1509,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (prefs.getBoolean("js", true)) {
                     if (isRealPage(url)) {
                         injectNotify(view)
+                        injectBlobDownloadHook(view)
                     }
                     ExtensionsEngine.injectForPhase(appCtx, view, url, RunAtPhase.DOCUMENT_START)
                 }
@@ -1542,6 +1560,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 injectDesktopViewport(view)
                 injectCosmeticAndShield(view, u)
                 injectNotify(view)
+                injectBlobDownloadHook(view)
                 injectPlayer(view)
                 injectDark(view)
                 injectTranslate(view)
@@ -3023,12 +3042,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun updateSuggestions(raw: String) {
         val q = raw.trim()
-        if (!_isUrlFocused.value || q.isEmpty()) {
+        if (!_isUrlFocused.value) {
             _suggestions.value = emptyList()
             return
         }
+        if (q.isEmpty()) {
+            suggestJob?.cancel()
+            suggestRemote = emptyList()
+            suggestRemoteQuery = ""
+            buildSuggestionList("")
+            return
+        }
         buildSuggestionList(q)
-        if (q.length >= 2 && "://" !in q && ' ' in q || q.length >= 2 && '.' !in q) {
+        if (q.length >= 2 && "://" !in q && (' ' in q || '.' !in q)) {
             suggestJob?.cancel()
             suggestJob = viewModelScope.launch {
                 delay(220)
@@ -3039,39 +3065,88 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                     buildSuggestionList(q)
                 }
             }
+        } else {
+            suggestJob?.cancel()
         }
     }
 
     private fun buildSuggestionList(q: String) {
+        if (q.isEmpty()) {
+            _suggestions.value = _history.value
+                .filter { isRealPage(it.url) }
+                .take(6)
+                .map { h ->
+                    val displayUrl = formatSuggestionUrl(h.url)
+                    SuggestItem("history", h.title.ifBlank { displayUrl }, displayUrl, h.url)
+                }
+            return
+        }
+
         val lower = q.lowercase(Locale.US)
+        val tokens = lower.split(Regex("\\s+")).filter { it.isNotEmpty() }
         val out = mutableListOf<SuggestItem>()
+        val seenTargets = HashSet<String>()
+
         if ('.' in q && ' ' !in q) {
             val url = if (lower.startsWith("http")) q else "https://$q"
             out.add(SuggestItem("public", url, null, url))
+            seenTargets.add(url.lowercase(Locale.US).trimEnd('/'))
         }
         out.add(SuggestItem("search", q, null, q))
 
+        fun matchScore(record: PageRecord): Int {
+            val titleLower = record.title.lowercase(Locale.US)
+            val urlLower = record.url.lowercase(Locale.US)
+            val displayLower = formatSuggestionUrl(record.url).lowercase(Locale.US)
+            if (tokens.any { tok -> tok !in titleLower && tok !in urlLower && tok !in displayLower }) {
+                return -1
+            }
+            return when {
+                displayLower.startsWith(lower) || urlLower.startsWith(lower) -> 120
+                titleLower.startsWith(lower) -> 80
+                displayLower.contains("/$lower") || displayLower.contains(".$lower") -> 50
+                else -> 20
+            }
+        }
+
+        val matchedLocal = buildList {
+            for (b in _bookmarks.value) {
+                val score = matchScore(b)
+                if (score >= 0) add(score + 10 to SuggestItem("star", b.title.ifBlank { formatSuggestionUrl(b.url) }, formatSuggestionUrl(b.url), b.url))
+            }
+            for (h in _history.value) {
+                val score = matchScore(h)
+                if (score >= 0) add(score to SuggestItem("history", h.title.ifBlank { formatSuggestionUrl(h.url) }, formatSuggestionUrl(h.url), h.url))
+            }
+        }.sortedByDescending { it.first }
+
+        val overflowLocal = mutableListOf<SuggestItem>()
+        var localAdded = 0
+        for ((_, item) in matchedLocal) {
+            val normTarget = item.target.lowercase(Locale.US).trimEnd('/')
+            if (!seenTargets.add(normTarget)) continue
+            if (localAdded < 5 && out.size < 8) {
+                out.add(item)
+                localAdded++
+            } else {
+                overflowLocal.add(item)
+            }
+        }
+
         if (suggestRemoteQuery.equals(q, ignoreCase = true)) {
-            for (term in suggestRemote.take(4)) {
-                if (!term.equals(q, ignoreCase = true)) {
+            for (term in suggestRemote) {
+                if (out.size >= 8) break
+                if (!term.equals(q, ignoreCase = true) && seenTargets.add("search:${term.lowercase(Locale.US)}")) {
                     out.add(SuggestItem("search", term, null, term))
                 }
             }
         }
-        for (b in _bookmarks.value) {
-            if (b.title.lowercase(Locale.US).contains(lower) || b.url.lowercase(Locale.US).contains(lower)) {
-                out.add(SuggestItem("star", b.title, prettyUrl(b.url), b.url))
-                if (out.size >= 8) break
-            }
+
+        for (item in overflowLocal) {
+            if (out.size >= 8) break
+            out.add(item)
         }
-        for (h in _history.value) {
-            if (h.title.lowercase(Locale.US).contains(lower) || h.url.lowercase(Locale.US).contains(lower)) {
-                if (out.none { it.target == h.url }) {
-                    out.add(SuggestItem("history", h.title, prettyUrl(h.url), h.url))
-                }
-                if (out.size >= 9) break
-            }
-        }
+
         _suggestions.value = out.take(8)
     }
 
@@ -3214,7 +3289,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private fun recordHistory(title: String, url: String) {
         val next = _history.value.filterNot { it.url == url }.toMutableList()
         next.add(0, PageRecord(title, url))
-        val trimmed = next.take(150)
+        val trimmed = next.take(MAX_HISTORY_ITEMS)
         _history.value = trimmed
         savePageList("history", trimmed)
     }
@@ -6675,6 +6750,46 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    private fun injectBlobDownloadHook(view: WebView?) {
+        if (view == null || !prefs.getBoolean("js", true)) return
+        val js = """
+            (function(){
+              if (window.__bbBlobHooked) return;
+              window.__bbBlobHooked = true;
+              try {
+                var cache = new Map();
+                window.__bbBlobCache = cache;
+                var origCreate = URL.createObjectURL.bind(URL);
+                var origRevoke = URL.revokeObjectURL.bind(URL);
+                URL.createObjectURL = function(obj) {
+                  var u = origCreate(obj);
+                  try {
+                    if (typeof Blob !== 'undefined' && obj instanceof Blob && typeof u === 'string' && u.indexOf('blob:') === 0) {
+                      if (cache.size >= 24) {
+                        var firstKey = cache.keys().next().value;
+                        if (firstKey) cache.delete(firstKey);
+                      }
+                      cache.set(u, obj);
+                    }
+                  } catch(e) {}
+                  return u;
+                };
+                URL.revokeObjectURL = function(u) {
+                  if (typeof u === 'string' && cache.has(u)) {
+                    setTimeout(function() {
+                      try { cache.delete(u); } catch(e) {}
+                      try { origRevoke(u); } catch(e) {}
+                    }, 15000);
+                    return;
+                  }
+                  return origRevoke(u);
+                };
+              } catch(e) {}
+            })();
+        """.trimIndent()
+        view.evaluateJavascript(js, null)
+    }
+
     fun handleBlobOrDataDownload(webView: WebView, url: String, cd: String?, mime: String?) {
         val tab = holders.firstOrNull { it.webView === webView } ?: activeHolder()
         val isIncog = tab?.isIncognito == true
@@ -6696,17 +6811,31 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val js = """
             (function(__bbTok){
               try {
+                function deliverBlob(b) {
+                  var rd = new FileReader();
+                  rd.onloadend = function(){
+                    if (window.BBBlob && rd.result) {
+                      window.BBBlob.onData(__bbTok, String(rd.result), ${JSONObject.quote(suggested)}, String((b && b.type) || ${JSONObject.quote(mime.orEmpty())}));
+                    } else if (window.BBBlob) {
+                      window.BBBlob.onFail(__bbTok);
+                    }
+                  };
+                  rd.onerror = function(){
+                    if (window.BBBlob) window.BBBlob.onFail(__bbTok);
+                  };
+                  rd.readAsDataURL(b);
+                }
+                var cached = window.__bbBlobCache && window.__bbBlobCache.get(${JSONObject.quote(url)});
+                if (cached) {
+                  deliverBlob(cached);
+                  return;
+                }
                 fetch(${JSONObject.quote(url)})
-                  .then(function(r){ return r.blob(); })
-                  .then(function(b){
-                    var rd = new FileReader();
-                    rd.onloadend = function(){
-                      if (window.BBBlob && rd.result) {
-                        window.BBBlob.onData(__bbTok, String(rd.result), ${JSONObject.quote(suggested)}, String(b.type || ${JSONObject.quote(mime.orEmpty())}));
-                      }
-                    };
-                    rd.readAsDataURL(b);
+                  .then(function(r){
+                    if (!r || !r.ok) throw new Error('blob fetch failed');
+                    return r.blob();
                   })
+                  .then(deliverBlob)
                   .catch(function(){
                     if (window.BBBlob) window.BBBlob.onFail(__bbTok);
                   });
@@ -7455,7 +7584,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val data = dataUrl ?: return
             if (data.isEmpty() || data.length > WebSecurity.MAX_DATA_URL_LENGTH) return
             if (!data.startsWith("data:", ignoreCase = true)) return
-            val resolvedMime = mime?.take(128)?.takeIf { it.isNotBlank() }
+            val resolvedMime = mime?.substringBefore(';')?.trim()?.take(128)?.takeIf { it.isNotBlank() }
             val resolvedName = Downloader.fileName("download", null, resolvedMime)
                 .let { if (pending.suggestedName != "download") pending.suggestedName else it }
             viewModelScope.launch(Dispatchers.Main) {

@@ -9,6 +9,7 @@
 package com.cryndal.browser.core
 
 import android.content.Context
+import android.provider.Settings
 import android.util.Base64
 import com.cryndal.browser.BuildConfig
 import com.cryndal.browser.media.TubeInstaller
@@ -40,6 +41,25 @@ data class BannerAction(
         put("label", label)
         put("url", url)
         put("route", route)
+    }
+}
+
+data class BannerEffects(
+    val snowfall: Boolean = false,
+    val fireworks: Boolean = false,
+    val christmasLights: Boolean = false,
+    val christmasTree: Boolean = false,
+    val sparkles: Boolean = false
+) {
+    val hasAny: Boolean
+        get() = snowfall || fireworks || christmasLights || christmasTree || sparkles
+
+    fun toJsonObject(): JSONObject = JSONObject().apply {
+        put("snowfall", snowfall)
+        put("fireworks", fireworks)
+        put("christmasLights", christmasLights)
+        put("christmasTree", christmasTree)
+        put("sparkles", sparkles)
     }
 }
 
@@ -75,7 +95,8 @@ data class LiveHomeBanner(
     val dismissMode: String = "permanent",
     val remindAfterHours: Int = 24,
     val priority: Int = 0,
-    val endAtMs: Long? = null
+    val endAtMs: Long? = null,
+    val effects: BannerEffects = BannerEffects()
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -113,6 +134,7 @@ data class LiveHomeBanner(
         put("remindAfterHours", remindAfterHours)
         put("priority", priority)
         if (endAtMs != null) put("endAtMs", endAtMs) else put("endAtMs", JSONObject.NULL)
+        put("effects", effects.toJsonObject())
     }
 }
 
@@ -217,6 +239,8 @@ object HomeBannerManager {
     private val ALLOWED_ALIGNS = setOf("start", "center")
     private val ALLOWED_DISMISS_MODES = setOf("session", "permanent", "remindAfterHours")
     private val HEX_COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$")
+    private val ISO_OFFSET_PATTERN =
+        Pattern.compile("^(\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d{1,3})?)?)([+-])(\\d{2}):?(\\d{2})$")
 
     private data class ThemePreset(
         val gradientLight: List<String>,
@@ -324,7 +348,20 @@ object HomeBannerManager {
         else -> DISPLAY_AUTO
     }
 
-    fun isReducedMotion(context: Context): Boolean = false
+    fun isReducedMotion(context: Context): Boolean {
+        val prefs = PrefsStore.prefs(context)
+        if (prefs.getBoolean(PREF_REDUCED_MOTION, false)) return true
+        return try {
+            val scale = Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1.0f
+            )
+            scale == 0.0f
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     fun hasPreviewOverride(context: Context): Boolean = false
 
@@ -338,9 +375,10 @@ object HomeBannerManager {
         PrefsStore.prefs(context).getString(PREF_LAST_STATUS, "").orEmpty()
 
     fun getActiveBundle(context: Context, nowMs: Long = System.currentTimeMillis()): BannerBundle {
+        val reducedMotion = isReducedMotion(context)
         val prefs = PrefsStore.prefs(context)
         val raw = prefs.getString(PREF_CACHE_JSON, null)
-            ?: return BannerBundle(displayMode = DISPLAY_AUTO, reducedMotion = false)
+            ?: return BannerBundle(displayMode = DISPLAY_AUTO, reducedMotion = reducedMotion)
 
         val dismissedMap = readDismissMap(
             prefs.getString(PREF_DISMISS_MAP_JSON, null),
@@ -357,14 +395,14 @@ object HomeBannerManager {
             configuredPublicKey = pubKey
         )
         if (pubKey.isNotEmpty() && parsed.signatureValid == false) {
-            return BannerBundle(displayMode = DISPLAY_AUTO, reducedMotion = false)
+            return BannerBundle(displayMode = DISPLAY_AUTO, reducedMotion = reducedMotion)
         }
         return BannerBundle(
             version = parsed.schemaVersion,
             refreshMinutes = parsed.refreshMinutes,
             items = parsed.items,
             displayMode = DISPLAY_AUTO,
-            reducedMotion = false,
+            reducedMotion = reducedMotion,
             isPreview = false
         )
     }
@@ -903,6 +941,7 @@ object HomeBannerManager {
         val dismissMode = normalizeDismissMode(obj.optString("dismissMode", "permanent"))
         val remindAfterHours = obj.optInt("remindAfterHours", 24).coerceIn(1, 720)
         val priority = obj.optInt("priority", 0).coerceIn(-100, 1000)
+        val effects = parseEffects(obj, prefix, warnings)
 
         return LiveHomeBanner(
             id = id,
@@ -935,8 +974,44 @@ object HomeBannerManager {
             dismissMode = dismissMode,
             remindAfterHours = remindAfterHours,
             priority = priority,
-            endAtMs = endMs
+            endAtMs = endMs,
+            effects = effects
         )
+    }
+
+    private fun parseEffects(
+        itemObj: JSONObject,
+        prefix: String,
+        warnings: MutableList<String>
+    ): BannerEffects {
+        if (!itemObj.has("effects") || itemObj.isNull("effects")) {
+            return BannerEffects()
+        }
+        val raw = itemObj.opt("effects")
+        if (raw !is JSONObject) {
+            warnings.add("$prefix.effects: expected object, ignored.")
+            return BannerEffects()
+        }
+        return BannerEffects(
+            snowfall = safeEffectFlag(raw, "snowfall", prefix, warnings),
+            fireworks = safeEffectFlag(raw, "fireworks", prefix, warnings),
+            christmasLights = safeEffectFlag(raw, "christmasLights", prefix, warnings),
+            christmasTree = safeEffectFlag(raw, "christmasTree", prefix, warnings),
+            sparkles = safeEffectFlag(raw, "sparkles", prefix, warnings)
+        )
+    }
+
+    private fun safeEffectFlag(
+        effObj: JSONObject,
+        key: String,
+        prefix: String,
+        warnings: MutableList<String>
+    ): Boolean {
+        if (!effObj.has(key) || effObj.isNull(key)) return false
+        val raw = effObj.opt(key)
+        if (raw is Boolean) return raw
+        warnings.add("$prefix.effects.$key: invalid boolean '$raw' ignored.")
+        return false
     }
 
     private fun parseAction(
@@ -1074,11 +1149,32 @@ object HomeBannerManager {
     internal fun parseScheduleTimestamp(raw: String?, isEnd: Boolean): Long? {
         val text = raw?.trim().orEmpty()
         if (text.isEmpty()) return null
-        val patterns = if (text.length == 10) {
-            listOf("yyyy-MM-dd")
-        } else {
-            listOf("yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm'Z'")
+        if (text.length == 10) {
+            return parseUtcDateTime(text, listOf("yyyy-MM-dd"))?.let { ms ->
+                if (isEnd) ms + 86_399_999L else ms
+            }
         }
+        val offsetMatch = ISO_OFFSET_PATTERN.matcher(text)
+        if (offsetMatch.matches()) {
+            val baseDateTime = offsetMatch.group(1) ?: return null
+            val sign = if (offsetMatch.group(2) == "-") -1L else 1L
+            val offHours = offsetMatch.group(3)?.toIntOrNull() ?: return null
+            val offMins = offsetMatch.group(4)?.toIntOrNull() ?: return null
+            if (offHours !in 0..23 || offMins !in 0..59) return null
+            val utcBaseMs = parseUtcDateTime(
+                baseDateTime,
+                listOf("yyyy-MM-dd'T'HH:mm:ss.SSS", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm")
+            ) ?: return null
+            val offsetMs = sign * (offHours * 60L + offMins) * 60_000L
+            return utcBaseMs - offsetMs
+        }
+        return parseUtcDateTime(
+            text,
+            listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'", "yyyy-MM-dd'T'HH:mm'Z'")
+        )
+    }
+
+    private fun parseUtcDateTime(text: String, patterns: List<String>): Long? {
         for (p in patterns) {
             try {
                 val fmt = SimpleDateFormat(p, Locale.US).apply {
@@ -1086,8 +1182,7 @@ object HomeBannerManager {
                     isLenient = false
                 }
                 val date = fmt.parse(text) ?: continue
-                val ms = date.time
-                return if (text.length == 10 && isEnd) ms + 86_399_999L else ms
+                return date.time
             } catch (_: Exception) {
             }
         }

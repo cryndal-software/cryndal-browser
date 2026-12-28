@@ -6,9 +6,16 @@
     "layouts": ["strip", "pill", "split", "hero"],
     "themePresets": ["crimson", "emerald", "midnight", "sunset", "aurora", "gold", "ocean", "rose", "forest", "glass", "minimal"],
     "motifs": ["none", "glow", "sparkles", "snow", "confetti", "waves", "grid"],
+    "effects": {
+      "snowfall": "Smooth drifting snowflakes across the banner (boolean, default false)",
+      "fireworks": "Golden and ice-blue particle burst fireworks in the background (boolean, default false)",
+      "christmasLights": "Hanging multicolored blinking lights along the top edge (boolean, default false)",
+      "christmasTree": "Illustrated snow-dusted Christmas tree with ornaments and star on the left (boolean, default false)",
+      "sparkles": "Subtle golden and white sparkling particles (boolean, default false)"
+    },
     "routes": ["settings", "theme", "extensions", "notifications", "watch", "adblock", "downloads", "profile", "passwords"],
     "dismissModes": ["session", "remindAfterHours", "permanent"],
-    "autoOffTime": "Set startAt / endAt as '2026-12-28' (full day) or '2026-12-28T23:59:00Z' (exact UTC time). Banner turns off automatically and At a Glance returns."
+    "autoOffTime": "Set startAt / endAt / countdownTo as '2026-12-28', '2026-12-28T23:59:00Z', or ISO-8601 offset like '2027-01-01T00:00:00+06:00'. Banner turns off automatically and At a Glance returns."
   },
   "items": [
     {
@@ -59,8 +66,15 @@
       "priority": 85,
       "layout": "hero",
       "themePreset": "midnight",
-      "motif": "confetti",
-      "align": "center",
+      "surfaceStyle": "gradient",
+      "gradientLight": ["#09132E", "#132B5E", "#1B3F82"],
+      "gradientDark": ["#030712", "#0B1633", "#122754"],
+      "gradientAngle": 135,
+      "accentLight": "#F5C451",
+      "accentDark": "#FCD34D",
+      "textTone": "light",
+      "motif": "none",
+      "align": "start",
       "radius": 26,
       "badge": "New Year",
       "badge_bn": "নতুন বছর",
@@ -69,9 +83,16 @@
       "title_bn": "স্বাগতম ২০২৭!",
       "message": "Wishing everyone a bright, fast, and private new year.",
       "message_bn": "নতুন বছর সবার জন্য হোক আনন্দময় ও সুন্দর।",
-      "countdownTo": "2027-01-01T00:00:00Z",
+      "countdownTo": "2027-01-01T00:00:00+06:00",
       "countdownLabel": "Starts in",
       "countdownLabel_bn": "বাকি",
+      "effects": {
+        "snowfall": true,
+        "fireworks": true,
+        "christmasLights": true,
+        "christmasTree": true,
+        "sparkles": true
+      },
       "action": {
         "label": "Explore",
         "label_bn": "দেখুন",

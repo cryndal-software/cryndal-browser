@@ -135,4 +135,48 @@ class DownloadMenuSpeedDialTest {
         assertTrue(html.contains("window.BBHome.remove"))
         assertTrue(html.contains("window.BBHome.order"))
     }
+
+    @Test
+    fun downloader_normalizesCharsetMime_andParsesRfc5987FilenameStar() {
+        assertEquals("text/plain", Downloader.normalizeMimeForMediaStore("text/plain; charset=utf-8"))
+        assertEquals("application/octet-stream", Downloader.normalizeMimeForMediaStore("invalid mime"))
+        assertEquals("application/octet-stream", Downloader.normalizeMimeForMediaStore(null))
+
+        val resolved = Downloader.fileName(
+            url = "https://raw.githubusercontent.com/user/repo/main/App.kt",
+            cd = "attachment; filename*=UTF-8''App%20Main.kt",
+            mime = "text/plain; charset=utf-8"
+        )
+        assertEquals("App Main.kt", resolved)
+    }
+
+    @Test
+    fun historyLimitIs500_andSearchSuggestionsShowVisitedUrls() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = PrefsStore.prefs(app)
+        val arr = JSONArray()
+        for (i in 0 until 500) {
+            arr.put(JSONObject().apply {
+                put("t", "Page $i")
+                put("u", "https://github.com/org/repo-$i/blob/main/File$i.kt")
+            })
+        }
+        prefs.edit().putString("history", arr.toString()).commit()
+
+        val vm = BrowserViewModel(app)
+        assertEquals(500, BrowserViewModel.MAX_HISTORY_ITEMS)
+        assertEquals(500, vm.history.value.size)
+
+        vm.onAddressFocusChanged(true)
+        vm.onAddressChanged("")
+        assertTrue(
+            "Empty focused search bar should show recent visited URLs",
+            vm.suggestions.value.any { it.kind == "history" && it.subtitle == "github.com/org/repo-0/blob/main/File0.kt" }
+        )
+
+        vm.onAddressChanged("repo-499 file499")
+        val matched = vm.suggestions.value.firstOrNull { it.kind == "history" }
+        assertNotNull("Tokenized query should find older visited URL among 500 history entries", matched)
+        assertEquals("github.com/org/repo-499/blob/main/File499.kt", matched!!.subtitle)
+    }
 }

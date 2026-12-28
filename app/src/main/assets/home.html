@@ -267,17 +267,106 @@
     50%{transform:scale(1.15);opacity:.95}
   }
   .bb-reduced-motion .bb-motif i,
+  .bb-reduced-motion .bb-fx-bulb,
+  .bb-reduced-motion .bb-tree-twinkle,
+  .bb-reduced-motion .bb-tree-star,
   .bb-reduced-motion .bb-card,
   .bb-reduced-motion.bb-mount{
     animation:none !important;transition:none !important;
   }
+  .bb-reduced-motion .bb-fx-bulb{opacity:.92 !important}
   @media (prefers-reduced-motion:reduce){
-    .bb-motif i,.bb-card,.bb-mount,.live-note{
+    .bb-motif i,.bb-fx-bulb,.bb-tree-twinkle,.bb-tree-star,.bb-card,.bb-mount,.live-note{
       animation:none !important;transition:none !important;
     }
+    .bb-fx-bulb{opacity:.92 !important}
   }
 
-  .bb-inner{position:relative;z-index:1}
+  /* ---- Modular Seasonal & Celebration Effects ---- */
+  .bb-fx-canvas{
+    position:absolute;inset:0;width:100%;height:100%;
+    z-index:1;pointer-events:none;display:block;border-radius:inherit;
+  }
+  .bb-fx-lights{
+    position:absolute;top:0;left:0;right:0;height:24px;
+    z-index:1;pointer-events:none;overflow:hidden;border-radius:inherit;
+  }
+  .bb-fx-lights-wire{
+    position:absolute;top:0;left:0;width:100%;height:14px;display:block;
+  }
+  .bb-fx-bulb-wrap{
+    position:absolute;top:0;transform:translateX(-50%);
+    display:flex;flex-direction:column;align-items:center;pointer-events:none;
+  }
+  .bb-fx-socket{
+    width:4px;height:3px;border-radius:1px 1px 0 0;
+    background:#64748B;display:block;
+  }
+  .bb-fx-bulb{
+    width:6px;height:8.5px;border-radius:50% 50% 60% 60%;
+    display:block;transform-origin:top center;
+    animation:bbBulbTwinkle 2.8s ease-in-out infinite;
+  }
+  .bb-fx-bulb.g1{animation-delay:-.9s;animation-duration:3.1s}
+  .bb-fx-bulb.g2{animation-delay:-1.9s;animation-duration:2.5s}
+  .bb-card.layout-strip .bb-fx-lights,
+  .bb-card.layout-pill .bb-fx-lights{height:15px}
+  .bb-card.layout-strip .bb-fx-bulb,
+  .bb-card.layout-pill .bb-fx-bulb{width:4.5px;height:6px}
+  .bb-card.layout-strip .bb-fx-socket,
+  .bb-card.layout-pill .bb-fx-socket{width:3px;height:2px}
+  @keyframes bbBulbTwinkle{
+    0%,100%{opacity:.46;filter:brightness(.82)}
+    45%,55%{opacity:1;filter:brightness(1.12)}
+  }
+
+  .bb-fx-tree{
+    position:absolute;left:6px;bottom:0;width:78px;height:112px;
+    z-index:1;pointer-events:none;overflow:hidden;
+  }
+  .bb-fx-tree svg{width:100%;height:100%;display:block}
+  .bb-fx-tree-inline{
+    width:100%;height:100%;display:flex;align-items:center;justify-content:center;
+    padding:3px;pointer-events:none;
+  }
+  .bb-fx-tree-inline svg{width:100%;height:100%;display:block}
+  .bb-tree-star{animation:bbStarBreath 3.2s ease-in-out infinite;transform-origin:48px 11px}
+  .bb-tree-twinkle{animation:bbBulbTwinkle 2.6s ease-in-out infinite}
+  .bb-tree-twinkle.d1{animation-delay:-.8s}
+  .bb-tree-twinkle.d2{animation-delay:-1.7s}
+  @keyframes bbStarBreath{
+    0%,100%{opacity:.88;transform:scale(.96)}
+    50%{opacity:1;transform:scale(1.06)}
+  }
+
+  .bb-card.bb-has-effects.tone-light{
+    border-color:rgba(186,230,253,.26);
+    box-shadow:0 10px 26px rgba(7,15,38,.22),inset 0 1px 0 rgba(224,242,254,.14);
+  }
+  html.dark .bb-card.bb-has-effects.tone-light{
+    border-color:rgba(125,211,252,.24);
+    box-shadow:0 10px 28px rgba(0,0,0,.46),inset 0 1px 0 rgba(186,230,253,.14);
+  }
+  .bb-card.bb-has-effects.tone-light .bb-countdown{
+    background:rgba(125,211,252,.14);
+    border-color:rgba(186,230,253,.34);
+    color:#E0F2FE;
+  }
+  .bb-card.bb-has-effects.tone-light .bb-mini-clock{
+    background:rgba(186,230,253,.12);
+    border-color:rgba(186,230,253,.24);
+    color:#E0F2FE;
+  }
+  .bb-card.bb-has-effects.tone-light .bb-btn-secondary{
+    background:rgba(186,230,253,.13);
+    border-color:rgba(186,230,253,.28);
+  }
+  .bb-card.layout-hero.bb-fx-has-lights .bb-inner{padding-top:25px}
+  .bb-card.layout-split.bb-fx-has-lights .bb-inner{padding-top:22px}
+  .bb-card.layout-hero.bb-fx-has-tree .bb-inner{padding-left:90px}
+  .bb-card.layout-hero.bb-fx-has-tree.align-center .bb-dismiss-abs{inset-inline-end:-4px;top:-2px}
+
+  .bb-inner{position:relative;z-index:2}
 
   /* Layout 1: Strip (nested under At a Glance) */
   .bb-card.layout-strip{
@@ -433,6 +522,8 @@
     .clock-time{font-size:20px}
     .bb-title{font-size:17px}
     .bb-mini-clock{display:none}
+    .bb-fx-tree{left:4px;width:64px;height:94px}
+    .bb-card.layout-hero.bb-fx-has-tree .bb-inner{padding-left:74px}
   }
   form{
     display:flex;align-items:center;gap:8px;
@@ -1376,8 +1467,504 @@
       card.style.background = "linear-gradient(" + angle + "deg, " + hexToRgba(accent, isDark ? 0.24 : 0.12) + " 0%, var(--surface) 70%)";
     }
 
-    var motifLayer = buildMotifLayer(item.motif);
+    var eff = readEffects(item);
+    var effectiveMotif = String(item.motif || "none").toLowerCase();
+    if ((effectiveMotif === "snow" && eff.snowfall) || (effectiveMotif === "sparkles" && eff.sparkles)) {
+      effectiveMotif = "none";
+    }
+    var motifLayer = buildMotifLayer(effectiveMotif);
     if (motifLayer) card.appendChild(motifLayer);
+  }
+
+  var bbFxControllers = [];
+
+  function readEffects(item) {
+    var raw = (item && item.effects && typeof item.effects === "object" && !Array.isArray(item.effects))
+      ? item.effects : null;
+    return {
+      snowfall: !!(raw && raw.snowfall === true),
+      fireworks: !!(raw && raw.fireworks === true),
+      christmasLights: !!(raw && raw.christmasLights === true),
+      christmasTree: !!(raw && raw.christmasTree === true),
+      sparkles: !!(raw && raw.sparkles === true)
+    };
+  }
+
+  function isEffectsReducedMotion() {
+    if (LAST_BANNER_BUNDLE && LAST_BANNER_BUNDLE.reducedMotion) return true;
+    try {
+      return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  var bbTreeUid = 0;
+
+  function buildChristmasTreeSvg() {
+    var u = ++bbTreeUid;
+    return '' +
+      '<svg viewBox="0 0 96 132" aria-hidden="true">' +
+        '<defs>' +
+          '<radialGradient id="bbTreeHalo_' + u + '" cx="50%" cy="38%" r="48%">' +
+            '<stop offset="0%" stop-color="#FDE68A" stop-opacity="0.22"/>' +
+            '<stop offset="100%" stop-color="#7DD3FC" stop-opacity="0"/>' +
+          '</radialGradient>' +
+          '<linearGradient id="bbPineDark_' + u + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="#1E6B52"/>' +
+            '<stop offset="100%" stop-color="#0C3B2E"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="bbPineMid_' + u + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="#258062"/>' +
+            '<stop offset="100%" stop-color="#104939"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="bbSnowCap_' + u + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="#F8FAFC"/>' +
+            '<stop offset="100%" stop-color="#BAE6FD" stop-opacity="0.88"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="bbGoldStar_' + u + '" x1="0" y1="0" x2="1" y2="1">' +
+            '<stop offset="0%" stop-color="#FEF08A"/>' +
+            '<stop offset="60%" stop-color="#FBBF24"/>' +
+            '<stop offset="100%" stop-color="#D97706"/>' +
+          '</linearGradient>' +
+          '<linearGradient id="bbSnowBase_' + u + '" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0%" stop-color="#E0F2FE" stop-opacity="0.85"/>' +
+            '<stop offset="100%" stop-color="#7DD3FC" stop-opacity="0.45"/>' +
+          '</linearGradient>' +
+        '</defs>' +
+        '<ellipse cx="48" cy="56" rx="40" ry="48" fill="url(#bbTreeHalo_' + u + ')"/>' +
+        '<path d="M6,132 Q48,117 90,132 Z" fill="url(#bbSnowBase_' + u + ')"/>' +
+        '<rect x="42.5" y="103" width="11" height="22" rx="2.5" fill="#5C3A21"/>' +
+        '<rect x="45.5" y="103" width="3" height="22" rx="1" fill="#784D2C" opacity="0.55"/>' +
+        '<path d="M48,65 C35,81 20,95 11,106 Q29,112 48,108 Q67,112 85,106 C76,95 61,81 48,65 Z" fill="url(#bbPineDark_' + u + ')"/>' +
+        '<path d="M48,65 C37,79 23,92 14,102 Q20,104 26,99 Q33,103 40,97 Q48,101 56,97 Q63,103 70,99 Q76,104 82,102 C73,92 59,79 48,65 Z" fill="url(#bbSnowCap_' + u + ')" opacity="0.42"/>' +
+        '<path d="M48,45 C36,59 24,73 17,84 Q33,89 48,86 Q63,89 79,84 C72,73 60,59 48,45 Z" fill="url(#bbPineMid_' + u + ')"/>' +
+        '<path d="M48,45 C39,56 28,67 21,77 Q28,80 34,76 Q41,79 48,75 Q55,79 62,76 Q68,80 75,77 C68,67 57,56 48,45 Z" fill="url(#bbSnowCap_' + u + ')" opacity="0.52"/>' +
+        '<path d="M48,28 C38,40 29,51 23,62 Q36,66 48,63 Q60,66 73,62 C67,51 58,40 48,28 Z" fill="url(#bbPineDark_' + u + ')"/>' +
+        '<path d="M48,28 C41,37 33,47 27,55 Q33,58 39,54 Q44,57 48,54 Q52,57 57,54 Q63,58 69,55 C63,47 55,37 48,28 Z" fill="url(#bbSnowCap_' + u + ')" opacity="0.58"/>' +
+        '<path d="M48,14 C41,23 34,33 29,42 Q38,46 48,43 Q58,46 67,42 C62,33 55,23 48,14 Z" fill="url(#bbPineMid_' + u + ')"/>' +
+        '<path d="M48,14 C43,21 37,29 33,35 Q39,37 44,34 Q48,37 52,34 Q57,37 63,35 C59,29 53,21 48,14 Z" fill="url(#bbSnowCap_' + u + ')" opacity="0.68"/>' +
+        '<path d="M36,52 Q48,59 61,51" fill="none" stroke="#FCD34D" stroke-width="1" stroke-opacity="0.55" stroke-dasharray="2.5 2"/>' +
+        '<path d="M27,76 Q48,85 70,74" fill="none" stroke="#BAE6FD" stroke-width="1" stroke-opacity="0.55" stroke-dasharray="2.5 2"/>' +
+        '<path d="M20,98 Q48,107 76,97" fill="none" stroke="#FCD34D" stroke-width="1" stroke-opacity="0.5" stroke-dasharray="2.5 2"/>' +
+        '<circle cx="42" cy="36" r="2.7" fill="#FBBF24"/><circle cx="41.2" cy="35" r="0.8" fill="#FFFBEB"/>' +
+        '<circle cx="56" cy="40" r="2.5" fill="#7DD3FC"/><circle cx="55.3" cy="39.1" r="0.8" fill="#F0F9FF"/>' +
+        '<circle cx="35" cy="57" r="3" fill="#F43F5E"/><circle cx="34.1" cy="55.9" r="0.9" fill="#FFE4E6"/>' +
+        '<circle cx="58" cy="59" r="2.9" fill="#FBBF24"/><circle cx="57.1" cy="57.9" r="0.9" fill="#FFFBEB"/>' +
+        '<circle cx="47" cy="70" r="2.8" fill="#38BDF8"/><circle cx="46.1" cy="68.9" r="0.8" fill="#E0F2FE"/>' +
+        '<circle cx="29" cy="80" r="3.1" fill="#FBBF24"/><circle cx="28" cy="78.8" r="0.9" fill="#FFFBEB"/>' +
+        '<circle cx="64" cy="82" r="3" fill="#F43F5E"/><circle cx="63.1" cy="80.9" r="0.9" fill="#FFE4E6"/>' +
+        '<circle cx="39" cy="96" r="3.2" fill="#7DD3FC"/><circle cx="38" cy="94.8" r="1" fill="#F0F9FF"/>' +
+        '<circle cx="56" cy="98" r="3.1" fill="#FBBF24"/><circle cx="55" cy="96.8" r="1" fill="#FFFBEB"/>' +
+        '<circle class="bb-tree-twinkle" cx="49" cy="28" r="1.4" fill="#FEF08A"/>' +
+        '<circle class="bb-tree-twinkle d1" cx="45" cy="49" r="1.4" fill="#E0F2FE"/>' +
+        '<circle class="bb-tree-twinkle d2" cx="38" cy="69" r="1.4" fill="#FEF08A"/>' +
+        '<circle class="bb-tree-twinkle" cx="62" cy="70" r="1.4" fill="#FEF08A"/>' +
+        '<circle class="bb-tree-twinkle d1" cx="25" cy="95" r="1.4" fill="#E0F2FE"/>' +
+        '<circle class="bb-tree-twinkle d2" cx="72" cy="95" r="1.4" fill="#FEF08A"/>' +
+        '<g class="bb-tree-star">' +
+          '<circle cx="48" cy="11" r="7.5" fill="#FDE047" opacity="0.22"/>' +
+          '<polygon points="48,3 50.3,8.1 55.9,8.7 51.7,12.5 52.8,18 48,15.1 43.2,18 44.3,12.5 40.1,8.7 45.7,8.1" fill="url(#bbGoldStar_' + u + ')" stroke="#FEF9C3" stroke-width="0.6" stroke-linejoin="round"/>' +
+        '</g>' +
+      '</svg>';
+  }
+
+  function buildChristmasLightsEl(compact) {
+    var layer = document.createElement("div");
+    layer.className = "bb-fx-lights";
+    layer.setAttribute("aria-hidden", "true");
+    layer.innerHTML = '<svg class="bb-fx-lights-wire" viewBox="0 0 400 14" preserveAspectRatio="none">' +
+      '<path d="M0,3 Q50,12 100,3 T200,3 T300,3 T400,3" fill="none" stroke="rgba(148,163,184,0.45)" stroke-width="1.3"/>' +
+      '</svg>';
+    var pcts = compact ? [10, 26, 42, 58, 74, 90] : [6, 15, 24, 33, 42, 51, 60, 69, 78, 87, 94];
+    var colors = [
+      { fill: "#FCD34D", glow: "rgba(252,211,77,0.42)" },
+      { fill: "#7DD3FC", glow: "rgba(125,211,252,0.42)" },
+      { fill: "#FB7185", glow: "rgba(251,113,133,0.38)" },
+      { fill: "#6EE7B7", glow: "rgba(110,231,183,0.38)" },
+      { fill: "#FEF3C7", glow: "rgba(254,243,199,0.42)" }
+    ];
+    for (var i = 0; i < pcts.length; i++) {
+      var x = pcts[i];
+      var t = (x % 25) / 25;
+      var wireY = 3 + 18 * t * (1 - t);
+      if (compact) wireY = wireY * 0.65;
+      var wrap = document.createElement("span");
+      wrap.className = "bb-fx-bulb-wrap";
+      wrap.style.left = x + "%";
+      wrap.style.top = (wireY - 1).toFixed(1) + "px";
+
+      var sock = document.createElement("span");
+      sock.className = "bb-fx-socket";
+      var c = colors[i % colors.length];
+      var bulb = document.createElement("span");
+      bulb.className = "bb-fx-bulb g" + (i % 3);
+      bulb.style.background = c.fill;
+      bulb.style.boxShadow = "0 2px 6px " + c.glow;
+
+      wrap.appendChild(sock);
+      wrap.appendChild(bulb);
+      layer.appendChild(wrap);
+    }
+    return layer;
+  }
+
+  function createCanvasEffectsController(card, fx, effectiveLayout) {
+    if (!fx.snowfall && !fx.fireworks && !fx.sparkles) return null;
+
+    var canvas = document.createElement("canvas");
+    canvas.className = "bb-fx-canvas";
+    canvas.setAttribute("aria-hidden", "true");
+    card.appendChild(canvas);
+
+    var ctx = null;
+    try { ctx = canvas.getContext("2d"); } catch (e) { ctx = null; }
+    if (!ctx) return null;
+
+    var isCompact = (effectiveLayout === "strip" || effectiveLayout === "pill");
+    var isDarkTextCard = card.classList.contains("tone-dark");
+    var reduced = isEffectsReducedMotion();
+    var w = 0;
+    var h = 0;
+    var dpr = 1;
+    var rafId = 0;
+    var running = false;
+    var destroyed = false;
+    var inView = true;
+    var lastTime = 0;
+    var clockSec = 0;
+    var nextFireworkIn = 0.25;
+
+    var flakes = [];
+    var sparkles = [];
+    var bursts = [];
+    var io = null;
+    var ro = null;
+
+    function rand(min, max) {
+      return min + Math.random() * (max - min);
+    }
+
+    function seedParticles() {
+      flakes = [];
+      sparkles = [];
+      bursts = [];
+      if (w <= 0 || h <= 0) return;
+
+      if (fx.snowfall) {
+        var flakeCount = isCompact ? 10 : Math.min(32, Math.max(18, Math.round(w / 14)));
+        for (var i = 0; i < flakeCount; i++) {
+          flakes.push({
+            x: rand(0, w),
+            y: rand(0, h),
+            r: rand(1.0, isCompact ? 2.1 : 2.9),
+            vy: rand(15, 36),
+            vx: rand(-5, 9),
+            amp: rand(3.5, 11),
+            freq: rand(0.7, 1.7),
+            phase: rand(0, Math.PI * 2),
+            alpha: rand(0.28, 0.84)
+          });
+        }
+      }
+
+      if (fx.sparkles) {
+        var sparkleCount = isCompact ? 6 : Math.min(15, Math.max(9, Math.round(w / 32)));
+        for (var s = 0; s < sparkleCount; s++) {
+          sparkles.push({
+            x: rand(w * 0.06, w * 0.94),
+            y: rand(h * 0.14, h * 0.88),
+            size: rand(2.2, isCompact ? 3.5 : 4.6),
+            life: rand(0, 1),
+            dur: rand(2.1, 3.8),
+            gold: (s % 2 === 0)
+          });
+        }
+      }
+
+      if (fx.fireworks && reduced) {
+        spawnBurstAt(w * 0.72, h * 0.34, true, true);
+        spawnBurstAt(w * 0.45, h * 0.28, false, true);
+      }
+    }
+
+    function spawnBurstAt(tx, ty, isGold, prebloom) {
+      var palettes = isGold
+        ? ["#FEF08A", "#FCD34D", "#F59E0B"]
+        : ["#E0F2FE", "#7DD3FC", "#38BDF8"];
+      var count = isCompact ? 14 : 24;
+      var parts = [];
+      for (var i = 0; i < count; i++) {
+        var ang = (Math.PI * 2 * i) / count + rand(-0.12, 0.12);
+        var spd = rand(26, isCompact ? 42 : 68);
+        var px = tx;
+        var py = ty;
+        var vx = Math.cos(ang) * spd;
+        var vy = Math.sin(ang) * spd;
+        if (prebloom) {
+          px += vx * 0.38;
+          py += vy * 0.38 + 4;
+        }
+        parts.push({
+          x: px,
+          y: py,
+          px: tx,
+          py: ty,
+          vx: vx,
+          vy: vy,
+          color: palettes[i % palettes.length],
+          size: rand(1.1, 2.0)
+        });
+      }
+      bursts.push({
+        phase: prebloom ? "burst" : "rise",
+        rx: tx + rand(-14, 14),
+        ry: h * 0.92,
+        tx: tx,
+        ty: ty,
+        riseT: 0,
+        riseDur: 0.34,
+        age: prebloom ? 0.35 : 0,
+        maxAge: rand(1.15, 1.55),
+        parts: parts,
+        coreColor: palettes[0]
+      });
+    }
+
+    function resize() {
+      if (destroyed) return false;
+      var nw = card.clientWidth || 0;
+      var nh = card.clientHeight || 0;
+      if (nw < 8 || nh < 8) return false;
+      var ndpr = Math.min(window.devicePixelRatio || 1, 2);
+      if (nw === w && nh === h && ndpr === dpr) return true;
+      w = nw;
+      h = nh;
+      dpr = ndpr;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      seedParticles();
+      return true;
+    }
+
+    function drawFrame(dt) {
+      if (!w || !h) {
+        if (!resize()) return;
+      }
+      ctx.clearRect(0, 0, w, h);
+      clockSec += dt;
+
+      // 1. Fireworks (background sky layer)
+      if (fx.fireworks) {
+        if (!reduced) {
+          nextFireworkIn -= dt;
+          var maxBursts = isCompact ? 1 : 2;
+          if (nextFireworkIn <= 0 && bursts.length < maxBursts) {
+            var minX = fx.christmasTree && !isCompact ? w * 0.36 : w * 0.18;
+            var tx = rand(minX, w * 0.90);
+            var ty = rand(h * 0.18, h * 0.48);
+            spawnBurstAt(tx, ty, Math.random() < 0.56, false);
+            nextFireworkIn = rand(1.35, 2.35);
+          }
+        }
+        for (var bi = bursts.length - 1; bi >= 0; bi--) {
+          var b = bursts[bi];
+          if (b.phase === "rise") {
+            b.riseT += dt;
+            var p = Math.min(1, b.riseT / b.riseDur);
+            var ease = 1 - Math.pow(1 - p, 2);
+            var cx = b.rx + (b.tx - b.rx) * ease;
+            var cy = b.ry + (b.ty - b.ry) * ease;
+            ctx.save();
+            ctx.strokeStyle = b.coreColor;
+            ctx.globalAlpha = 0.65 * (1 - p * 0.3);
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(cx - (b.tx - b.rx) * 0.08, cy + 12);
+            ctx.lineTo(cx, cy);
+            ctx.stroke();
+            ctx.restore();
+            if (p >= 1) b.phase = "burst";
+          } else {
+            if (!reduced) b.age += dt;
+            var prog = Math.min(1, b.age / b.maxAge);
+            var alpha = prog < 0.15 ? (prog / 0.15) : Math.max(0, 1 - (prog - 0.15) / 0.85);
+            var drag = Math.pow(0.96, dt * 60);
+            ctx.save();
+            ctx.lineCap = "round";
+            for (var pi = 0; pi < b.parts.length; pi++) {
+              var pt = b.parts[pi];
+              if (!reduced) {
+                pt.px = pt.x;
+                pt.py = pt.y;
+                pt.vx *= drag;
+                pt.vy = pt.vy * drag + 22 * dt;
+                pt.x += pt.vx * dt;
+                pt.y += pt.vy * dt;
+              }
+              ctx.globalAlpha = alpha * (isDarkTextCard ? 0.68 : 0.78);
+              ctx.strokeStyle = pt.color;
+              ctx.lineWidth = pt.size;
+              ctx.beginPath();
+              ctx.moveTo(pt.px, pt.py);
+              ctx.lineTo(pt.x, pt.y);
+              ctx.stroke();
+            }
+            ctx.restore();
+            if (!reduced && b.age >= b.maxAge) {
+              bursts.splice(bi, 1);
+            }
+          }
+        }
+      }
+
+      // 2. Sparkles (gold & white subtle 4-point glints)
+      if (fx.sparkles) {
+        ctx.save();
+        for (var si = 0; si < sparkles.length; si++) {
+          var sp = sparkles[si];
+          if (!reduced) {
+            sp.life += dt / sp.dur;
+            if (sp.life >= 1) {
+              sp.life = 0;
+              sp.x = rand(w * 0.06, w * 0.94);
+              sp.y = rand(h * 0.14, h * 0.88);
+            }
+          }
+          var sa = reduced ? 0.58 : Math.sin(sp.life * Math.PI);
+          if (sa <= 0.02) continue;
+          var r = sp.size * (0.55 + 0.45 * sa);
+          ctx.globalAlpha = sa * (sp.gold ? 0.82 : 0.74);
+          ctx.fillStyle = sp.gold
+            ? (isDarkTextCard ? "#D97706" : "#FDE68A")
+            : (isDarkTextCard ? "#38BDF8" : "#FFFFFF");
+          ctx.beginPath();
+          ctx.moveTo(sp.x, sp.y - r);
+          ctx.quadraticCurveTo(sp.x, sp.y, sp.x + r, sp.y);
+          ctx.quadraticCurveTo(sp.x, sp.y, sp.x, sp.y + r);
+          ctx.quadraticCurveTo(sp.x, sp.y, sp.x - r, sp.y);
+          ctx.quadraticCurveTo(sp.x, sp.y, sp.x, sp.y - r);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 3. Snowfall (gentle drifting flakes across the banner)
+      if (fx.snowfall) {
+        ctx.save();
+        var snowRgb = isDarkTextCard ? "96,165,250" : "240,249,255";
+        for (var fi = 0; fi < flakes.length; fi++) {
+          var fl = flakes[fi];
+          if (!reduced) {
+            fl.y += fl.vy * dt;
+            fl.x += (fl.vx + Math.sin(clockSec * fl.freq + fl.phase) * fl.amp) * dt;
+            if (fl.y - fl.r > h) {
+              fl.y = -fl.r - 2;
+              fl.x = rand(0, w);
+            }
+            if (fl.x < -6) fl.x = w + 5;
+            else if (fl.x > w + 6) fl.x = -5;
+          }
+          ctx.fillStyle = "rgba(" + snowRgb + "," + fl.alpha.toFixed(2) + ")";
+          ctx.beginPath();
+          ctx.arc(fl.x, fl.y, fl.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
+
+    function step(ts) {
+      if (destroyed || !running) return;
+      if (!card.isConnected) {
+        ctrl.destroy();
+        return;
+      }
+      if (!lastTime) lastTime = ts;
+      var dt = Math.min(0.05, Math.max(0.001, (ts - lastTime) / 1000));
+      lastTime = ts;
+      drawFrame(dt);
+      rafId = window.requestAnimationFrame(step);
+    }
+
+    function start() {
+      if (destroyed) return;
+      if (reduced || isEffectsReducedMotion()) {
+        if (resize()) drawFrame(0);
+        else window.requestAnimationFrame(function () { if (!destroyed && resize()) drawFrame(0); });
+        return;
+      }
+      if (running || document.hidden || !inView) return;
+      running = true;
+      lastTime = 0;
+      rafId = window.requestAnimationFrame(step);
+    }
+
+    function stop() {
+      running = false;
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    }
+
+    if (typeof IntersectionObserver === "function") {
+      io = new IntersectionObserver(function (entries) {
+        if (destroyed || !entries || !entries.length) return;
+        inView = !!entries[0].isIntersecting;
+        if (inView && !document.hidden) start();
+        else stop();
+      }, { threshold: 0.05 });
+      io.observe(card);
+    }
+
+    if (typeof ResizeObserver === "function") {
+      ro = new ResizeObserver(function () {
+        if (!destroyed && resize() && (reduced || isEffectsReducedMotion())) {
+          drawFrame(0);
+        }
+      });
+      ro.observe(card);
+    }
+
+    var ctrl = {
+      resume: function () { start(); },
+      pause: function () { stop(); },
+      destroy: function () {
+        destroyed = true;
+        stop();
+        if (io) { try { io.disconnect(); } catch (e) { } io = null; }
+        if (ro) { try { ro.disconnect(); } catch (e) { } ro = null; }
+      }
+    };
+    bbFxControllers.push(ctrl);
+    start();
+    return ctrl;
+  }
+
+  function applyCardEffects(card, item, effectiveLayout) {
+    var fx = readEffects(item);
+    var hasAny = fx.snowfall || fx.fireworks || fx.christmasLights || fx.christmasTree || fx.sparkles;
+    if (!hasAny) return fx;
+
+    card.classList.add("bb-has-effects");
+    if (fx.christmasLights) {
+      card.classList.add("bb-fx-has-lights");
+      card.appendChild(buildChristmasLightsEl(effectiveLayout === "strip" || effectiveLayout === "pill"));
+    }
+    if (fx.christmasTree && effectiveLayout === "hero") {
+      card.classList.add("bb-fx-has-tree");
+      var treeEl = document.createElement("div");
+      treeEl.className = "bb-fx-tree";
+      treeEl.setAttribute("aria-hidden", "true");
+      treeEl.innerHTML = buildChristmasTreeSvg();
+      card.appendChild(treeEl);
+    }
+    if (fx.snowfall || fx.fireworks || fx.sparkles) {
+      createCanvasEffectsController(card, fx, effectiveLayout);
+    }
+    return fx;
   }
 
   function formatRemaining(targetMs) {
@@ -1431,6 +2018,8 @@
     card.className = "bb-card layout-" + effectiveLayout + (item.align === "center" ? " align-center" : "");
     applyCardSurface(card, item, isDark);
 
+    var fx = applyCardEffects(card, item, effectiveLayout);
+
     var inner = document.createElement("div");
     inner.className = "bb-inner";
 
@@ -1446,7 +2035,13 @@
     var imgUrl = safeHttpsUrl(item.imageUrl);
 
     if (effectiveLayout === "strip") {
-      if (icon) {
+      if (fx.christmasTree) {
+        var sit = document.createElement("span");
+        sit.className = "bb-strip-icon";
+        sit.setAttribute("aria-hidden", "true");
+        sit.innerHTML = '<span class="bb-fx-tree-inline">' + buildChristmasTreeSvg() + '</span>';
+        inner.appendChild(sit);
+      } else if (icon) {
         var si = document.createElement("span");
         si.className = "bb-strip-icon";
         si.setAttribute("aria-hidden", "true");
@@ -1472,7 +2067,16 @@
       if (sCta) inner.appendChild(sCta);
       if (dismissible) inner.appendChild(makeDismissBtn(item, false));
     } else if (effectiveLayout === "pill") {
-      if (icon) {
+      if (fx.christmasTree) {
+        var pit = document.createElement("span");
+        pit.className = "bb-pill-icon";
+        pit.style.width = "20px";
+        pit.style.height = "24px";
+        pit.style.display = "inline-flex";
+        pit.setAttribute("aria-hidden", "true");
+        pit.innerHTML = '<span class="bb-fx-tree-inline">' + buildChristmasTreeSvg() + '</span>';
+        inner.appendChild(pit);
+      } else if (icon) {
         var pi = document.createElement("span");
         pi.className = "bb-pill-icon";
         pi.setAttribute("aria-hidden", "true");
@@ -1489,7 +2093,9 @@
     } else if (effectiveLayout === "split") {
       var media = document.createElement("div");
       media.className = "bb-split-media";
-      if (imgUrl && item.surfaceStyle !== "image") {
+      if (fx.christmasTree && !(imgUrl && item.surfaceStyle !== "image")) {
+        media.innerHTML = '<span class="bb-fx-tree-inline">' + buildChristmasTreeSvg() + '</span>';
+      } else if (imgUrl && item.surfaceStyle !== "image") {
         var mi = document.createElement("img");
         mi.alt = "";
         mi.setAttribute("referrerpolicy", "no-referrer");
@@ -1626,6 +2232,10 @@
   var bbExpiryTimer = null;
 
   function clearBannerMounts() {
+    while (bbFxControllers.length) {
+      var ctrl = bbFxControllers.pop();
+      try { ctrl.destroy(); } catch (e) { }
+    }
     var inlineMount = document.getElementById("bbInlineMount");
     var standaloneMount = document.getElementById("bbStandaloneMount");
     var hero = document.getElementById("glanceBar");
@@ -1843,11 +2453,27 @@
   readEnv();
   applyLang();
   startGlanceClock();
+  function syncEffectsVisibility() {
+    for (var i = 0; i < bbFxControllers.length; i++) {
+      try {
+        if (document.hidden) bbFxControllers[i].pause();
+        else bbFxControllers[i].resume();
+      } catch (e) { }
+    }
+  }
+
   document.addEventListener("visibilitychange", function () {
     if (!document.hidden) startGlanceClock();
+    syncEffectsVisibility();
+  });
+  window.addEventListener("pagehide", function () {
+    for (var i = 0; i < bbFxControllers.length; i++) {
+      try { bbFxControllers[i].pause(); } catch (e) { }
+    }
   });
   window.addEventListener("pageshow", function () {
     startGlanceClock();
+    syncEffectsVisibility();
   });
   window.addEventListener("hashchange", function () {
     readEnv();

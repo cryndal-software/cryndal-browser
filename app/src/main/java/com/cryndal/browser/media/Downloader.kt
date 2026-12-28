@@ -201,15 +201,9 @@ object Downloader {
         var publicUri: Uri? = null
         var file: File? = null
         val safeName = sanitizeFileName(name)
-        val safeMime = if (mime.isNullOrEmpty()) "application/octet-stream" else mime
+        val safeMime = normalizeMimeForMediaStore(mime)
         if (Build.VERSION.SDK_INT >= 29) {
-            val cv = ContentValues().apply {
-                put("_display_name", safeName)
-                put("mime_type", safeMime)
-                put("relative_path", Environment.DIRECTORY_DOWNLOADS)
-                put("is_pending", 1)
-            }
-            publicUri = context.contentResolver.insert(Uri.parse("content://media/external/downloads"), cv)
+            publicUri = insertDownloadEntry(context, safeName, safeMime) ?: return null
         } else {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             if (!dir.exists()) dir.mkdirs()
@@ -224,17 +218,26 @@ object Downloader {
             }
             file = candidate
         }
-        val out: OutputStream? = if (publicUri != null) {
+        val out: OutputStream = if (publicUri != null) {
             context.contentResolver.openOutputStream(publicUri)
+                ?: run {
+                    deleteTarget(context, publicUri, null)
+                    return null
+                }
         } else {
             FileOutputStream(file)
         }
-        FileInputStream(src).use { input ->
-            out?.use { o ->
-                val buf = ByteArray(65536)
-                var read: Int
-                while (input.read(buf).also { read = it } > 0) o.write(buf, 0, read)
+        try {
+            FileInputStream(src).use { input ->
+                out.use { o ->
+                    val buf = ByteArray(65536)
+                    var read: Int
+                    while (input.read(buf).also { read = it } > 0) o.write(buf, 0, read)
+                }
             }
+        } catch (t: Throwable) {
+            deleteTarget(context, publicUri, file)
+            throw t
         }
         if (publicUri != null) {
             val done = ContentValues().apply { put("is_pending", 0) }
@@ -260,9 +263,9 @@ object Downloader {
                 val header = dataUrl.substring(5, comma)
                 val payload = dataUrl.substring(comma + 1)
                 val isBase64 = ";base64" in header.lowercase(Locale.US)
-                val parsedMime = header.substringBefore(';').trim().ifEmpty {
-                    fallbackMime.orEmpty().ifEmpty { "application/octet-stream" }
-                }
+                val parsedMime = normalizeMimeForMediaStore(
+                    header.substringBefore(';').trim().ifEmpty { fallbackMime }
+                )
                 val bytes = if (isBase64) {
                     android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
                 } else {
@@ -272,14 +275,21 @@ object Downloader {
                     ?: fileName("download", null, parsedMime)
                 val name = sanitizeFileName(rawName)
                 val temp = File(appCtx.cacheDir, "dl_blob_${System.currentTimeMillis()}.tmp")
-                FileOutputStream(temp).use { it.write(bytes) }
-                val uri = publishFile(appCtx, temp, name, parsedMime)
-                temp.delete()
+                val uri = try {
+                    FileOutputStream(temp).use { it.write(bytes) }
+                    publishFile(appCtx, temp, name, parsedMime)
+                } finally {
+                    temp.delete()
+                }
+                if (uri == null) {
+                    toast(appCtx, Lang.t("ফোনে ফাইল রাখার জায়গা পাওয়া যায়নি"))
+                    return@Thread
+                }
                 if (!isIncognito) {
                     PrefsStore.addDownloadRecord(
                         context = appCtx,
                         name = name,
-                        uri = uri?.toString().orEmpty(),
+                        uri = uri.toString(),
                         mime = parsedMime,
                         size = bytes.size.toLong(),
                         sourceUrl = ""
@@ -419,13 +429,7 @@ object Downloader {
 
                     if (publicUri == null && file == null) {
                         if (Build.VERSION.SDK_INT >= 29) {
-                            val cv = ContentValues().apply {
-                                put("_display_name", task.name)
-                                put("mime_type", task.mime.ifEmpty { "application/octet-stream" })
-                                put("relative_path", Environment.DIRECTORY_DOWNLOADS)
-                                put("is_pending", 1)
-                            }
-                            publicUri = ctx.contentResolver.insert(Uri.parse("content://media/external/downloads"), cv)
+                            publicUri = insertDownloadEntry(ctx, task.name, task.mime)
                             if (publicUri == null) {
                                 fail = Lang.t("ফোনে ফাইল রাখার জায়গা পাওয়া যায়নি")
                                 break
@@ -560,22 +564,76 @@ object Downloader {
         return if (dot <= 0) "$name ($n)" else "${name.substring(0, dot)} ($n)${name.substring(dot)}"
     }
 
+    internal fun normalizeMimeForMediaStore(rawMime: String?): String {
+        val base = rawMime.orEmpty().substringBefore(';').trim().lowercase(Locale.US)
+        if (base.isEmpty()) return "application/octet-stream"
+        val slash = base.indexOf('/')
+        if (slash <= 0 || slash >= base.lastIndex) return "application/octet-stream"
+        val type = base.substring(0, slash)
+        val subtype = base.substring(slash + 1)
+        val validToken = { s: String ->
+            s.all { ch -> ch in 'a'..'z' || ch in '0'..'9' || ch == '.' || ch == '+' || ch == '-' }
+        }
+        return if (validToken(type) && validToken(subtype)) base else "application/octet-stream"
+    }
+
+    private fun insertDownloadEntry(ctx: Context, displayName: String, mime: String?): Uri? {
+        val downloadsUri = Uri.parse("content://media/external/downloads")
+        val primaryMime = normalizeMimeForMediaStore(mime)
+        val candidates = if (primaryMime == "application/octet-stream") {
+            listOf(primaryMime)
+        } else {
+            listOf(primaryMime, "application/octet-stream")
+        }
+        for (candidateMime in candidates) {
+            try {
+                val cv = ContentValues().apply {
+                    put("_display_name", displayName)
+                    put("mime_type", candidateMime)
+                    put("relative_path", Environment.DIRECTORY_DOWNLOADS)
+                    put("is_pending", 1)
+                }
+                val inserted = ctx.contentResolver.insert(downloadsUri, cv)
+                if (inserted != null) return inserted
+            } catch (_: Exception) {
+            }
+        }
+        return null
+    }
+
     fun fileName(url: String?, cd: String?, mime: String?): String {
         var name: String? = null
         try {
             if (cd != null) {
-                val i = cd.lowercase(Locale.US).indexOf("filename=")
-                if (i >= 0) {
-                    name = cd.substring(i + 9).trim()
-                    if (name.startsWith("\"")) {
-                        name = name.substring(1)
-                        val q = name.indexOf('"')
-                        if (q > 0) name = name.substring(0, q)
-                    } else {
-                        val sc = name.indexOf(';')
-                        if (sc > 0) name = name.substring(0, sc).trim()
+                val lowerCd = cd.lowercase(Locale.US)
+                val starIdx = lowerCd.indexOf("filename*=")
+                if (starIdx >= 0) {
+                    var starVal = cd.substring(starIdx + 10).trim()
+                    val sc = starVal.indexOf(';')
+                    if (sc > 0) starVal = starVal.substring(0, sc).trim()
+                    val quotePair = starVal.indexOf("''")
+                    if (quotePair >= 0) {
+                        starVal = starVal.substring(quotePair + 2)
                     }
-                    try { name = URLDecoder.decode(name, "UTF-8") } catch (_: Exception) {}
+                    starVal = starVal.trim().trim('"')
+                    if (starVal.isNotEmpty()) {
+                        name = try { URLDecoder.decode(starVal, "UTF-8") } catch (_: Exception) { starVal }
+                    }
+                }
+                if (name.isNullOrEmpty()) {
+                    val i = lowerCd.indexOf("filename=")
+                    if (i >= 0) {
+                        name = cd.substring(i + 9).trim()
+                        if (name.startsWith("\"")) {
+                            name = name.substring(1)
+                            val q = name.indexOf('"')
+                            if (q > 0) name = name.substring(0, q)
+                        } else {
+                            val sc = name.indexOf(';')
+                            if (sc > 0) name = name.substring(0, sc).trim()
+                        }
+                        try { name = URLDecoder.decode(name, "UTF-8") } catch (_: Exception) {}
+                    }
                 }
             }
             if (name.isNullOrEmpty() && url != null) {
