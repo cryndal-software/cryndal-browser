@@ -73,6 +73,16 @@ There are **no ads, no analytics SDKs, no account requirements, and no hidden tr
 
 ---
 
+## Screenshots
+
+| | | | | |
+|---|---|---|---|---|
+| <img src="docs/shots/1.jpg" width="150" alt="Start page with search and URL bar, AI Search box, search engine chips, quick links and bottom navigation bar"><br>Start page | <img src="docs/shots/2.jpg" width="150" alt="Tab switcher with compact Chrome-style tab cards, live page previews, Close all, Incognito and New tab"><br>Tab cards | <img src="docs/shots/3.jpg" width="150" alt="Browser menu bottom sheet with AI assistant, Cryndal Watch, bookmarks, history, downloads, extensions and settings"><br>Menu | <img src="docs/shots/4.jpg" width="150" alt="Extensions and userscripts screen with add-on categories and switches"><br>Extensions &amp; addons | <img src="docs/shots/5.jpg" width="150" alt="Browser tools reading list: auto-scroll, eye-care filter, reader mode, play in player, page screenshot and print"><br>Browser tools |
+| <img src="docs/shots/6.jpg" width="150" alt="Browser tools links and sharing list: extract all links, copy clean URL, page QR code, page stats, text selection and jump to top"><br>Tools: links &amp; sharing | <img src="docs/shots/7.jpg" width="150" alt="Site panel with encrypted connection, blocked ads and trackers, site switches and actions"><br>Site panel | <img src="docs/shots/8.jpg" width="150" alt="Website media sheet with Video, Photos and Audio tabs and play and download buttons"><br>Website media | <img src="docs/shots/9.jpg" width="150" alt="AI assistant answering a prompt with model picker, thinking level, page context and prompt chips"><br>AI assistant | <img src="docs/shots/10.jpg" width="150" alt="Block ads and trackers screen with protection status, rule counters, popup policy and filter lists"><br>Ad blocker |
+| <img src="docs/shots/11.jpg" width="150" alt="Cryndal Watch page monitoring screen with active, changed and ready counters and section picker"><br>Cryndal Watch | <img src="docs/shots/12.jpg" width="150" alt="Profile screen with photo, name, saved passwords, back up everything and restore backup"><br>Profile &amp; backup | <img src="docs/shots/13.jpg" width="150" alt="Settings About app section with Cryndal Browser v3.4.0, update checks, website and source code"><br>Settings &amp; About | | |
+
+---
+
 ## Key Features
 
 ### Powerful Ad Blocker
