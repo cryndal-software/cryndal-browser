@@ -153,6 +153,13 @@ data class HttpAuthPrompt(
     val handler: HttpAuthHandler
 )
 
+data class PendingHttpWarning(
+    val url: String,
+    val host: String,
+    val tabId: String,
+    val isFallback: Boolean = false
+)
+
 enum class JsDialogKind {
     ALERT,
     CONFIRM,

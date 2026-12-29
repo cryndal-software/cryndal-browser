@@ -223,6 +223,23 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         const val PREF_WEB_NOTIF_BG_KEEP_ALIVE = "bg_web_notif_keep_alive"
         const val PREF_WEB_NOTIF_PREFIX = "web_notif_perm_"
         private const val INCOGNITO_PROFILE_NAME = "cryndal_incognito"
+        private const val KEY_ALLOWED_HTTP_HOSTS = "allowed_http_hosts"
+        private val KNOWN_ROUTER_HOSTS = setOf(
+            "routerlogin.net",
+            "routerlogin.com",
+            "tplinkwifi.net",
+            "tplinklogin.net",
+            "tplinkrepeater.net",
+            "tendawifi.com",
+            "miwifi.com",
+            "mywifiext.net",
+            "dlinkrouter.local",
+            "asusrouter.com",
+            "router.asus.com",
+            "linksyssmartwifi.com",
+            "fritz.box",
+            "setup.ui.com"
+        )
         private const val SITES_REV = 4
         private val OLD_SITE_URLS = setOf(
             "https://www.youtube.com",
@@ -460,6 +477,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _pendingSsl = MutableStateFlow<PendingSslWarning?>(null)
     val pendingSsl: StateFlow<PendingSslWarning?> = _pendingSsl.asStateFlow()
+
+    private val _pendingHttpWarning = MutableStateFlow<PendingHttpWarning?>(null)
+    val pendingHttpWarning: StateFlow<PendingHttpWarning?> = _pendingHttpWarning.asStateFlow()
+
+    private val allowedHttpHostsSession = Collections.synchronizedSet(HashSet<String>())
+    private val allowedHttpHostsIncognito = Collections.synchronizedSet(HashSet<String>())
+    private val httpFallbackOffered = Collections.synchronizedMap(HashMap<String, MutableSet<String>>())
 
     private val _httpAuthPrompt = MutableStateFlow<HttpAuthPrompt?>(null)
     val httpAuthPrompt: StateFlow<HttpAuthPrompt?> = _httpAuthPrompt.asStateFlow()
@@ -1368,8 +1392,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (u.startsWith("cryndal://open-http")) {
                 val orig = tab.lastErrorUrl
                 if (tab.lastErrorAllowHttpFallback && orig != null && orig.startsWith("https://")) {
-                    tab.lastErrorAllowHttpFallback = false
-                    view?.loadUrl("http://" + orig.substring(8))
+                    val httpUrl = "http://" + orig.substring(8)
+                    val host = extractHttpHost(httpUrl)
+                    if (host.isNotEmpty() && isHttpHostAllowed(httpUrl, tab.isIncognito)) {
+                        tab.lastErrorAllowHttpFallback = false
+                        tab.lastErrorUrl = null
+                        _addressText.value = httpUrl
+                        view?.loadUrl(httpUrl)
+                    } else if (host.isNotEmpty()) {
+                        _pendingHttpWarning.value = PendingHttpWarning(
+                            url = httpUrl,
+                            host = host,
+                            tabId = tab.id,
+                            isFallback = true
+                        )
+                    }
                 }
                 return true
             }
@@ -1428,6 +1465,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
                 if (isMain && isRealPage(u) && isRealPage(tab.url) && !isHomeUrl(tab.url) && shouldBlockTapRedirect(tab, u, uri.host)) {
                     return true
+                }
+                if (isMain && scheme == "http" && !isHttpHostAllowed(u, tab.isIncognito)) {
+                    val host = extractHttpHost(u)
+                    if (host.isNotEmpty()) {
+                        _pendingHttpWarning.value = PendingHttpWarning(
+                            url = u,
+                            host = host,
+                            tabId = tab.id,
+                            isFallback = false
+                        )
+                        return true
+                    }
                 }
                 return false
             }
@@ -1501,6 +1550,24 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             val u = url ?: return
+            if (u.startsWith("http://") && !isHttpHostAllowed(u, tab.isIncognito)) {
+                val host = extractHttpHost(u)
+                if (host.isNotEmpty()) {
+                    view?.stopLoading()
+                    tab.isLoading = false
+                    tab.progress = 0
+                    if (_pendingHttpWarning.value?.url != u) {
+                        _pendingHttpWarning.value = PendingHttpWarning(
+                            url = u,
+                            host = host,
+                            tabId = tab.id,
+                            isFallback = false
+                        )
+                    }
+                    publishTabs()
+                    return
+                }
+            }
             if (tab.openedWithoutGesture && isRealPage(u)) {
                 val targetHost = try { Uri.parse(u).host } catch (_: Exception) { null }
                 val popupDecision = if (prefs.getBoolean("adblock", true)) {
@@ -1769,6 +1836,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             tab.lastErrorUrl = failing
             tab.lastErrorAllowHttpFallback = allowHttpFallback
             showErrorPage(view, failing, code, desc, allowHttpFallback)
+            if (allowHttpFallback && failing.startsWith("https://")) {
+                val httpUrl = "http://" + failing.substring(8)
+                val host = extractHttpHost(httpUrl)
+                val attempted = synchronized(httpFallbackOffered) {
+                    httpFallbackOffered.getOrPut(tab.id) { HashSet() }.add(host)
+                }
+                if (host.isNotEmpty() && attempted) {
+                    if (isHttpHostAllowed(httpUrl, tab.isIncognito)) {
+                        tab.lastErrorAllowHttpFallback = false
+                        tab.lastErrorUrl = null
+                        _addressText.value = httpUrl
+                        view?.post { view.loadUrl(httpUrl) }
+                    } else if (tab.id == _activeTabId.value) {
+                        _pendingHttpWarning.value = PendingHttpWarning(
+                            url = httpUrl,
+                            host = host,
+                            tabId = tab.id,
+                            isFallback = true
+                        )
+                    }
+                }
+            }
         }
 
         @SuppressLint("NewApi")
@@ -2122,10 +2211,77 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun resolveSslWarning(proceed: Boolean = false) {
         val warning = _pendingSsl.value
         _pendingSsl.value = null
-        if (proceed) {
-            warning?.handler?.proceed()
-        } else {
+        if (!proceed) {
             warning?.handler?.cancel()
+            return
+        }
+        val failingUrl = warning?.url.orEmpty()
+        if (failingUrl.startsWith("https://")) {
+            val tab = activeHolder()
+            val httpUrl = "http://" + failingUrl.substring(8)
+            val host = extractHttpHost(httpUrl)
+            if (tab != null && host.isNotEmpty()) {
+                if (isHttpHostAllowed(httpUrl, tab.isIncognito)) {
+                    _addressText.value = httpUrl
+                    tab.webView?.loadUrl(httpUrl)
+                } else {
+                    _pendingHttpWarning.value = PendingHttpWarning(
+                        url = httpUrl,
+                        host = host,
+                        tabId = tab.id,
+                        isFallback = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun resolveHttpWarning(proceed: Boolean, rememberHost: Boolean = true) {
+        val pending = _pendingHttpWarning.value ?: return
+        _pendingHttpWarning.value = null
+        if (!proceed) return
+        val tab = holders.firstOrNull { it.id == pending.tabId } ?: activeHolder() ?: return
+        allowHttpHost(pending.host, tab.isIncognito, rememberHost)
+        tab.lastErrorUrl = null
+        tab.lastErrorAllowHttpFallback = false
+        _isUrlFocused.value = false
+        _suggestions.value = emptyList()
+        _addressText.value = pending.url
+        showBars()
+        tab.webView?.loadUrl(pending.url)
+    }
+
+    private fun extractHttpHost(url: String): String {
+        return try {
+            Uri.parse(url).host?.trim()?.lowercase(Locale.US).orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    private fun isHttpHostAllowed(url: String, isIncognito: Boolean): Boolean {
+        val host = extractHttpHost(url)
+        if (host.isEmpty()) return true
+        if (isIncognito) {
+            return allowedHttpHostsIncognito.contains(host)
+        }
+        if (allowedHttpHostsSession.contains(host)) return true
+        val saved = prefs.getStringSet(KEY_ALLOWED_HTTP_HOSTS, null) ?: return false
+        return saved.contains(host)
+    }
+
+    private fun allowHttpHost(host: String, isIncognito: Boolean, remember: Boolean) {
+        val clean = host.trim().lowercase(Locale.US)
+        if (clean.isEmpty()) return
+        if (isIncognito) {
+            allowedHttpHostsIncognito.add(clean)
+            return
+        }
+        allowedHttpHostsSession.add(clean)
+        if (remember) {
+            val updated = HashSet(prefs.getStringSet(KEY_ALLOWED_HTTP_HOSTS, emptySet()).orEmpty())
+            updated.add(clean)
+            prefs.edit().putStringSet(KEY_ALLOWED_HTTP_HOSTS, updated).apply()
         }
     }
 
@@ -2194,8 +2350,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun canOfferHttpFallback(url: String, code: Int, desc: String): Boolean {
         if (!url.startsWith("https://")) return false
-        // Never offer plaintext HTTP fallback on SSL/TLS handshake failures (-11).
-        return code == -6 || "ERR_CONNECTION_REFUSED".equals(desc, true)
+        val d = desc.uppercase(Locale.US)
+        // Never downgrade on offline, DNS failure, or aborted navigation.
+        if (d.contains("ERR_INTERNET_DISCONNECTED") ||
+            d.contains("ERR_NAME_NOT_RESOLVED") ||
+            d.contains("ERR_ADDRESS_UNREACHABLE") ||
+            d.contains("ERR_NETWORK_CHANGED") ||
+            d.contains("ERR_ABORTED")
+        ) {
+            return false
+        }
+        return code == WebViewClient.ERROR_CONNECT ||
+            code == WebViewClient.ERROR_TIMEOUT ||
+            code == WebViewClient.ERROR_IO ||
+            code == WebViewClient.ERROR_FAILED_SSL_HANDSHAKE ||
+            d.contains("ERR_CONNECTION_REFUSED") ||
+            d.contains("ERR_CONNECTION_RESET") ||
+            d.contains("ERR_CONNECTION_CLOSED") ||
+            d.contains("ERR_CONNECTION_TIMED_OUT") ||
+            d.contains("ERR_TIMED_OUT") ||
+            d.contains("ERR_SSL_PROTOCOL_ERROR") ||
+            d.contains("ERR_SSL_VERSION_OR_CIPHER_MISMATCH") ||
+            d.contains("ERR_SSL_UNRECOGNIZED_NAME_ALERT") ||
+            d.contains("ERR_SSL_OBSOLETE_VERSION") ||
+            d.contains("ERR_EMPTY_RESPONSE")
     }
 
     private fun showErrorPage(
@@ -2481,6 +2659,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 pending.handler?.cancel()
             } catch (_: Exception) {}
         }
+        _pendingHttpWarning.value = null
         _jsDialogPrompt.value?.let { pending ->
             _jsDialogPrompt.value = null
             try {
@@ -2614,7 +2793,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
-        destroyWebView(removed.webView, wasIncognito)
+        val removedWv = removed.webView
+        try {
+            removedWv?.stopLoading()
+            removedWv?.onPause()
+        } catch (_: Exception) {
+        }
         if (wasIncognito) {
             val iter = incognitoNotifPerms.keys.iterator()
             while (iter.hasNext()) {
@@ -2627,12 +2811,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 clearIncognitoFootprint()
             }
         }
+        if (_pendingHttpWarning.value?.tabId == id) {
+            _pendingHttpWarning.value = null
+        }
+        httpFallbackOffered.remove(id)
         if (!wasIncognito) {
             deleteThumbFileAsync(id)
         }
         tabNetworkLogs.remove(id)
         if (holders.isEmpty()) {
             openTab(null, false)
+            if (removedWv != null) {
+                Handler(Looper.getMainLooper()).post { destroyWebView(removedWv, wasIncognito) }
+            }
             return
         }
         if (_activeTabId.value == id) {
@@ -2644,8 +2835,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (lastActiveNormalTabId == id) {
             lastActiveNormalTabId = holders.firstOrNull { !it.isIncognito }?.id
         }
-        refreshNetworkLogs()
         publishTabs()
+        if (removedWv != null) {
+            Handler(Looper.getMainLooper()).post { destroyWebView(removedWv, wasIncognito) }
+        }
+        refreshNetworkLogs()
         saveSession()
         syncWebNotificationService()
     }
@@ -2739,6 +2933,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private fun clearIncognitoFootprint() {
         incognitoNotifPerms.clear()
+        allowedHttpHostsIncognito.clear()
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
                 val store = ProfileStore.getInstance()
@@ -3012,6 +3207,29 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             }
         }
         val active = activeHolder()
+        if (active != null) {
+            val navHost = extractHttpHost(url)
+            if (navHost.isNotEmpty()) {
+                synchronized(httpFallbackOffered) {
+                    httpFallbackOffered[active.id]?.remove(navHost)
+                }
+            }
+        }
+        if (url.startsWith("http://") && active != null && !isHttpHostAllowed(url, active.isIncognito)) {
+            val host = extractHttpHost(url)
+            if (host.isNotEmpty()) {
+                _isUrlFocused.value = false
+                _suggestions.value = emptyList()
+                showBars()
+                _pendingHttpWarning.value = PendingHttpWarning(
+                    url = url,
+                    host = host,
+                    tabId = active.id,
+                    isFallback = false
+                )
+                return
+            }
+        }
         if (active != null && !active.isIncognito && isRealPage(url) &&
             WebEngine.isCustomTabMode(prefs)
         ) {
@@ -3077,12 +3295,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun searchWithEngine(query: String, engine: String) {
         val q = query.trim()
         if (q.isEmpty()) return
+        if (engine == "google_ai" && looksLikeDirectUrl(q)) {
+            go(q)
+            return
+        }
         val enc = try { URLEncoder.encode(q, "UTF-8") } catch (_: Exception) { q }
         val url = when (engine) {
-            "google_ai" -> {
-                if (looksLikeDirectUrl(q)) toDirectUrl(q)
-                else "https://www.google.com/search?udm=50&q=$enc"
-            }
+            "google_ai" -> "https://www.google.com/search?udm=50&q=$enc"
             "duckduckgo", "ddg" -> "https://duckduckgo.com/?q=$enc"
             "bing" -> "https://www.bing.com/search?q=$enc"
             "startpage" -> "https://www.startpage.com/do/search?query=$enc"
@@ -3109,11 +3328,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (clean.startsWith("ftp://") || clean.startsWith("ftps://") || clean.startsWith("http://") || clean.startsWith("https://")) {
             return false
         }
-        if (clean.contains(':') && !clean.contains("://")) {
-            val hostPart = clean.substringBefore(':')
-            return isLocalOrIpv4Address(hostPart) || hostPart.endsWith(".net") || hostPart.endsWith(".local") || hostPart.endsWith(".lan")
+        val authority = clean.substringBefore('/').substringBefore('?').substringBefore('#')
+        val hostPart = authority.substringBefore(':')
+        val portPart = if (authority.contains(':')) authority.substringAfter(':') else ""
+        if (isLocalOrIpv4Address(hostPart)) return true
+        if (hostPart.endsWith(".local") || hostPart.endsWith(".lan") ||
+            hostPart.endsWith(".home") || hostPart.endsWith(".router") ||
+            hostPart.endsWith(".internal") || hostPart.endsWith(".arpa")
+        ) {
+            return true
         }
-        return isLocalOrIpv4Address(clean) || clean.endsWith(".net") || clean.endsWith(".local") || clean.endsWith(".lan") || clean.endsWith(".router")
+        if (hostPart in KNOWN_ROUTER_HOSTS) return true
+        return portPart.toIntOrNull()?.let { it != 443 } == true
     }
 
     private fun looksLikeDirectUrl(input: String): Boolean {

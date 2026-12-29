@@ -173,6 +173,88 @@ fun SslWarningDialog(
 }
 
 @Composable
+fun HttpWarningDialog(
+    warning: PendingHttpWarning,
+    onContinue: (rememberHost: Boolean) -> Unit,
+    onCancel: () -> Unit
+) {
+    var rememberHost by remember(warning.host) { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_info),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error
+            )
+        },
+        title = {
+            Text(
+                text = Lang.t("অনিরাপদ HTTP সংযোগ"),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = warning.host.ifBlank { warning.url },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = Lang.t(
+                        if (warning.isFallback) {
+                            "এই সাইটে HTTPS কাজ করছে না। সাধারণ HTTP দিয়ে খুলতে চাইলে চালিয়ে যান (এনক্রিপ্টেড নয়)।"
+                        } else {
+                            "এই সাইটটি HTTPS ছাড়া সাধারণ HTTP ব্যবহার করছে। নেটওয়ার্কে থাকা অন্য কেউ আপনার তথ্য দেখতে পারে। চালিয়ে যেতে চান?"
+                        }
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { rememberHost = !rememberHost }
+                ) {
+                    Checkbox(
+                        checked = rememberHost,
+                        onCheckedChange = { rememberHost = it },
+                        modifier = Modifier.testTag("http_warning_remember")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = Lang.t("এই সাইটের জন্য আর সতর্ক করবেন না"),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onContinue(rememberHost) },
+                modifier = Modifier.testTag("http_warning_continue_button")
+            ) {
+                Text(Lang.t("এগিয়ে যান"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.testTag("http_warning_cancel_button")
+            ) {
+                Text(Lang.t("ফিরে যান"))
+            }
+        }
+    )
+}
+
+@Composable
 fun HttpAuthDialog(
     prompt: HttpAuthPrompt,
     onSubmit: (String, String, Boolean) -> Unit,

@@ -193,6 +193,7 @@ fun BrowserScreen(
     val autofillPrompt by viewModel.autofillPrompt.collectAsState()
     val saveCredPrompt by viewModel.saveCredPrompt.collectAsState()
     val pendingSsl by viewModel.pendingSsl.collectAsState()
+    val pendingHttpWarning by viewModel.pendingHttpWarning.collectAsState()
     val httpAuthPrompt by viewModel.httpAuthPrompt.collectAsState()
     val linkSheet by viewModel.linkSheet.collectAsState()
     val mediaPicker by viewModel.mediaPicker.collectAsState()
@@ -1980,6 +1981,16 @@ fun BrowserScreen(
             warning = ssl,
             onBack = { viewModel.resolveSslWarning(proceed = false) },
             onProceed = { viewModel.resolveSslWarning(proceed = true) }
+        )
+    }
+
+    pendingHttpWarning?.let { httpWarn ->
+        HttpWarningDialog(
+            warning = httpWarn,
+            onContinue = { rememberHost ->
+                viewModel.resolveHttpWarning(proceed = true, rememberHost = rememberHost)
+            },
+            onCancel = { viewModel.resolveHttpWarning(proceed = false) }
         )
     }
 
