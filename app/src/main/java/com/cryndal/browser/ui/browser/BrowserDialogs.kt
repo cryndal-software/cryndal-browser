@@ -147,20 +147,126 @@ import kotlin.math.roundToInt
 @Composable
 fun SslWarningDialog(
     warning: PendingSslWarning,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onProceed: () -> Unit = {}
 ) {
     AlertDialog(
         onDismissRequest = onBack,
-        title = { Text(Lang.t("সতর্কতা — এই সাইটের নিরাপত্তা শংসাপত্র ঠিক নেই")) },
+        title = { Text(Lang.t("সতর্কতা — সাইটের নিরাপত্তা শংসাপত্র ঠিক নেই")) },
         text = {
             Text(
-                "${warning.url}\n\n${Lang.t("নিরাপত্তার কারণে এই সংযোগটি বন্ধ করা হয়েছে।")}",
+                "${warning.url}\n\n${Lang.t("রাউটার বা নিজস্ব লোকাল নেটওয়ার্ক হলে চালিয়ে যেতে পারেন। অন্যথায় ফিরে যাওয়া নিরাপদ।")}",
                 style = MaterialTheme.typography.bodyMedium
             )
         },
         confirmButton = {
             TextButton(onClick = onBack, modifier = Modifier.testTag("ssl_back_button")) {
-                Text(Lang.t("ফিরে যান"))
+                Text(Lang.t("ফিরে যান (নিরাপদ)"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onProceed, modifier = Modifier.testTag("ssl_proceed_button")) {
+                Text(Lang.t("অনিরাপদভাবে এগিয়ে যান"))
+            }
+        }
+    )
+}
+
+@Composable
+fun HttpAuthDialog(
+    prompt: HttpAuthPrompt,
+    onSubmit: (String, String, Boolean) -> Unit,
+    onCancel: () -> Unit
+) {
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var rememberCreds by remember { mutableStateOf(true) }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onCancel,
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_lock),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = Lang.t("লগইন প্রয়োজন (Authentication)"),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "${prompt.host}${if (prompt.realm.isNotEmpty()) " • ${prompt.realm}" else ""}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text(Lang.t("ইউজারনেম (Username)")) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("http_auth_username")
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(Lang.t("পাসওয়ার্ড (Password)")) },
+                    singleLine = true,
+                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                painter = painterResource(if (passwordVisible) R.drawable.ic_visibility else R.drawable.ic_visibility_off),
+                                contentDescription = if (passwordVisible) "Hide password" else "Show password"
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("http_auth_password")
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable { rememberCreds = !rememberCreds }
+                ) {
+                    Checkbox(
+                        checked = rememberCreds,
+                        onCheckedChange = { rememberCreds = it },
+                        modifier = Modifier.testTag("http_auth_remember")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = Lang.t("পাসওয়ার্ড মনে রাখুন"),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSubmit(username, password, rememberCreds) },
+                modifier = Modifier.testTag("http_auth_submit_button")
+            ) {
+                Text(Lang.t("লগইন করুন"))
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.testTag("http_auth_cancel_button")
+            ) {
+                Text(Lang.t("বাতিল"))
             }
         }
     )

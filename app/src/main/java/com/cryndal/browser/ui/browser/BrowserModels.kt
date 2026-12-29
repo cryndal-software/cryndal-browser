@@ -10,6 +10,7 @@ package com.cryndal.browser.ui.browser
 
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.webkit.HttpAuthHandler
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
@@ -142,7 +143,14 @@ sealed class TubeInstallPhase {
 }
 
 data class PendingSslWarning(
-    val url: String
+    val url: String,
+    val handler: SslErrorHandler? = null
+)
+
+data class HttpAuthPrompt(
+    val host: String,
+    val realm: String,
+    val handler: HttpAuthHandler
 )
 
 enum class JsDialogKind {

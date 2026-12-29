@@ -49,6 +49,7 @@ import android.view.ViewGroup
 import android.view.WindowInsets
 import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
 import android.webkit.JavascriptInterface
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
@@ -103,6 +104,8 @@ import com.cryndal.browser.core.ApkProvider
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.DownloadRecord
 import com.cryndal.browser.core.Favicon
+import com.cryndal.browser.core.FtpBrowseResult
+import com.cryndal.browser.core.FtpManager
 import com.cryndal.browser.core.BannerBundle
 import com.cryndal.browser.core.HomeBannerManager
 import com.cryndal.browser.core.Lang
@@ -457,6 +460,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _pendingSsl = MutableStateFlow<PendingSslWarning?>(null)
     val pendingSsl: StateFlow<PendingSslWarning?> = _pendingSsl.asStateFlow()
+
+    private val _httpAuthPrompt = MutableStateFlow<HttpAuthPrompt?>(null)
+    val httpAuthPrompt: StateFlow<HttpAuthPrompt?> = _httpAuthPrompt.asStateFlow()
 
     private val _jsDialogPrompt = MutableStateFlow<JsDialogPrompt?>(null)
     val jsDialogPrompt: StateFlow<JsDialogPrompt?> = _jsDialogPrompt.asStateFlow()
@@ -1334,6 +1340,23 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun createWebClient(tab: TabHolder): WebViewClient = object : WebViewClient() {
+        override fun onReceivedHttpAuthRequest(
+            view: WebView?,
+            handler: HttpAuthHandler?,
+            host: String?,
+            realm: String?
+        ) {
+            if (handler == null || host.isNullOrEmpty()) {
+                handler?.cancel()
+                return
+            }
+            _httpAuthPrompt.value = HttpAuthPrompt(
+                host = host,
+                realm = realm.orEmpty(),
+                handler = handler
+            )
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val uri = request?.url ?: return false
             val u = uri.toString()
@@ -1358,7 +1381,43 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
                 return true
             }
+            if (u.startsWith("cryndal://ftp-login")) {
+                val targetUrl = uri.getQueryParameter("url").orEmpty()
+                val user = uri.getQueryParameter("user").orEmpty()
+                val pass = uri.getQueryParameter("pass").orEmpty()
+                if (targetUrl.isNotEmpty()) {
+                    val parsedUri = try { java.net.URI(targetUrl) } catch (_: Exception) { null }
+                    if (parsedUri != null) {
+                        val host = parsedUri.host.orEmpty()
+                        val port = if (parsedUri.port > 0) ":${parsedUri.port}" else ""
+                        val path = parsedUri.rawPath.orEmpty()
+                        val query = if (parsedUri.rawQuery != null) "?${parsedUri.rawQuery}" else ""
+                        val userPass = if (user.isNotEmpty()) {
+                            val encUser = java.net.URLEncoder.encode(user, "UTF-8")
+                            val encPass = java.net.URLEncoder.encode(pass, "UTF-8")
+                            "$encUser:$encPass@"
+                        } else ""
+                        val authUrl = "ftp://$userPass$host$port$path$query"
+                        loadFtpUrl(view, tab, authUrl)
+                    }
+                }
+                return true
+            }
             val scheme = uri.scheme?.lowercase(Locale.ROOT).orEmpty()
+            if (scheme == "ftp" || scheme == "ftps") {
+                if (FtpManager.hasExternalFtpApp(appCtx, u)) {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, uri)
+                        val safe = WebSecurity.sanitizeExternalIntent(intent, appCtx.packageName)
+                        if (safe != null) {
+                            appCtx.startActivity(safe)
+                            return true
+                        }
+                    } catch (_: Exception) {}
+                }
+                loadFtpUrl(view, tab, u)
+                return true
+            }
             if (scheme == "http" || scheme == "https" || isHomeUrl(u) ||
                 scheme == "blob" || scheme == "data" || u == "about:blank"
             ) {
@@ -2060,8 +2119,46 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _fullscreenView.value = null
     }
 
-    fun resolveSslWarning() {
+    fun resolveSslWarning(proceed: Boolean = false) {
+        val warning = _pendingSsl.value
         _pendingSsl.value = null
+        if (proceed) {
+            warning?.handler?.proceed()
+        } else {
+            warning?.handler?.cancel()
+        }
+    }
+
+    fun submitHttpAuth(username: String, password: String, save: Boolean) {
+        val prompt = _httpAuthPrompt.value ?: return
+        _httpAuthPrompt.value = null
+        try {
+            prompt.handler.proceed(username, password)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun cancelHttpAuth() {
+        val prompt = _httpAuthPrompt.value ?: return
+        _httpAuthPrompt.value = null
+        try {
+            prompt.handler.cancel()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun loadFtpUrl(view: WebView?, tab: TabHolder, url: String) {
+        tab.url = url
+        _addressText.value = url
+        publishTabs()
+        viewModelScope.launch {
+            val res = FtpManager.browse(url)
+            val hasApp = FtpManager.hasExternalFtpApp(appCtx, url)
+            val html = FtpManager.renderHtmlPage(res, themeHex.isDark, hasApp)
+            withContext(Dispatchers.Main) {
+                view?.loadDataWithBaseURL(url, html, "text/html", "UTF-8", url)
+            }
+        }
     }
 
     private fun handleIntentUrl(url: String): Boolean {
@@ -2372,6 +2469,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     private fun dismissPendingWebPrompts() {
+        _httpAuthPrompt.value?.let { pending ->
+            _httpAuthPrompt.value = null
+            try {
+                pending.handler.cancel()
+            } catch (_: Exception) {}
+        }
+        _pendingSsl.value?.let { pending ->
+            _pendingSsl.value = null
+            try {
+                pending.handler?.cancel()
+            } catch (_: Exception) {}
+        }
         _jsDialogPrompt.value?.let { pending ->
             _jsDialogPrompt.value = null
             try {
@@ -2890,6 +2999,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val input = rawInput.trim()
         if (input.isEmpty()) return
         val url = toUrlOrSearch(input)
+        if (url.startsWith("ftp://") || url.startsWith("ftps://")) {
+            val active = activeHolder()
+            val wv = active?.webView ?: activeWebView()
+            if (active != null && wv != null) {
+                _isUrlFocused.value = false
+                _suggestions.value = emptyList()
+                _addressText.value = url
+                showBars()
+                loadFtpUrl(wv, active, url)
+                return
+            }
+        }
         val active = activeHolder()
         if (active != null && !active.isIncognito && isRealPage(url) &&
             WebEngine.isCustomTabMode(prefs)
@@ -2975,18 +3096,41 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         wv.loadUrl(url)
     }
 
-    private fun looksLikeDirectUrl(input: String): Boolean {
-        val lower = input.lowercase(Locale.US)
-        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://")) {
+    private fun isLocalOrIpv4Address(raw: String): Boolean {
+        val clean = raw.trim().lowercase(Locale.US)
+        if (clean == "localhost" || clean.startsWith("127.") || clean.startsWith("10.") || clean.startsWith("192.168.") || clean.matches(Regex("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*"))) {
             return true
         }
-        return ' ' !in input && ('.' in input || lower.startsWith("localhost"))
+        return clean.matches(Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}(?::\\d+)?(?:/.*)?$"))
+    }
+
+    private fun shouldDefaultToHttp(input: String): Boolean {
+        val clean = input.trim().lowercase(Locale.US)
+        if (clean.startsWith("ftp://") || clean.startsWith("ftps://") || clean.startsWith("http://") || clean.startsWith("https://")) {
+            return false
+        }
+        if (clean.contains(':') && !clean.contains("://")) {
+            val hostPart = clean.substringBefore(':')
+            return isLocalOrIpv4Address(hostPart) || hostPart.endsWith(".net") || hostPart.endsWith(".local") || hostPart.endsWith(".lan")
+        }
+        return isLocalOrIpv4Address(clean) || clean.endsWith(".net") || clean.endsWith(".local") || clean.endsWith(".lan") || clean.endsWith(".router")
+    }
+
+    private fun looksLikeDirectUrl(input: String): Boolean {
+        val lower = input.lowercase(Locale.US)
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("ftp://") || lower.startsWith("ftps://") || lower.startsWith("file://")) {
+            return true
+        }
+        return ' ' !in input && ('.' in input || lower.startsWith("localhost") || lower.matches(Regex("^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}.*")))
     }
 
     private fun toDirectUrl(input: String): String {
         val lower = input.lowercase(Locale.US)
-        return if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://")) {
-            input
+        if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("ftp://") || lower.startsWith("ftps://") || lower.startsWith("file://")) {
+            return input
+        }
+        return if (shouldDefaultToHttp(input)) {
+            "http://$input"
         } else {
             "https://$input"
         }

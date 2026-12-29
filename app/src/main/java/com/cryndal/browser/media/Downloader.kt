@@ -31,6 +31,7 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLConnection
 import java.net.URLDecoder
 import java.util.Collections
 import java.util.Locale
@@ -353,10 +354,11 @@ object Downloader {
                 if (task.stop) break
 
                 val resumeFrom = task.done
-                var cn: HttpURLConnection? = null
+                var cn: URLConnection? = null
                 var pausedMidStream = false
                 var currentUrl = url
                 var activeCode = -1
+                var activeProto = ""
                 try {
                     val effectiveUa = if (ua.isNullOrEmpty()) {
                         "Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36"
@@ -366,8 +368,22 @@ object Downloader {
                     for (hop in 0..8) {
                         val parsed = try { URL(currentUrl) } catch (_: Exception) { null }
                         val proto = parsed?.protocol?.lowercase(Locale.US).orEmpty()
-                        if (parsed == null || (proto != "http" && proto != "https")) {
+                        activeProto = proto
+                        if (parsed == null || (proto != "http" && proto != "https" && proto != "ftp" && proto != "ftps")) {
                             cn = null
+                            break
+                        }
+                        if (proto == "ftp" || proto == "ftps") {
+                            val nextConn = parsed.openConnection().apply {
+                                connectTimeout = 20000
+                                readTimeout = 30000
+                            }
+                            cn = nextConn
+                            activeCode = 200
+                            val clen = try { nextConn.contentLengthLong } catch (_: Exception) { -1L }
+                            if (clen > 0) {
+                                task.total = clen
+                            }
                             break
                         }
                         val nextConn = (parsed.openConnection() as HttpURLConnection).apply {
@@ -410,20 +426,23 @@ object Downloader {
                     }
 
                     val code = activeCode
-                    if (cn == null || code !in 200..299) {
+                    val isFtp = activeProto == "ftp" || activeProto == "ftps"
+                    if (cn == null || (!isFtp && code !in 200..299)) {
                         fail = if (code > 0) "${Lang.t("সার্ভার ফাইলটা দিচ্ছে না (")}$code)" else Lang.t("নেটওয়ার্ক সমস্যা, ফাইলটা নামানো যায়নি")
                         break
                     }
 
-                    val appendMode = resumeFrom > 0L && code == 206
+                    val appendMode = !isFtp && resumeFrom > 0L && code == 206
                     if (resumeFrom > 0L && code == 200) {
                         // Server rejected Range; restart cleanly into existing target
                         task.done = 0L
                     }
 
-                    cn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()?.let { parsed ->
-                        if (parsed > 0) {
-                            task.total = if (appendMode) resumeFrom + parsed else parsed
+                    if (!isFtp) {
+                        cn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()?.let { parsed ->
+                            if (parsed > 0) {
+                                task.total = if (appendMode) resumeFrom + parsed else parsed
+                            }
                         }
                     }
 
@@ -494,7 +513,7 @@ object Downloader {
                         break
                     }
                 } finally {
-                    try { cn?.disconnect() } catch (_: Exception) {}
+                    try { (cn as? HttpURLConnection)?.disconnect() } catch (_: Exception) {}
                 }
             }
         } catch (_: Exception) {
