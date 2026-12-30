@@ -22,6 +22,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.Spring
@@ -29,14 +31,21 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -155,8 +164,12 @@ import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.media.ActiveDownloadSnapshot
 import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.security.Backup
+import com.cryndal.browser.ui.theme.CryndalMotion
 import com.cryndal.browser.ui.theme.InterFamily
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
+import com.cryndal.browser.ui.theme.ListEndFooter
+import com.cryndal.browser.ui.theme.pressScale
+import com.cryndal.browser.ui.theme.rememberMotionPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -865,7 +878,27 @@ fun MainMenuSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            if (showToolsHub) {
+            val (reducedMotion, lowRamDevice) = rememberMotionPrefs()
+            AnimatedContent(
+                targetState = showToolsHub,
+                transitionSpec = {
+                    if (reducedMotion) {
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                    } else {
+                        val ms = if (lowRamDevice) 140 else 190
+                        if (targetState) {
+                            (slideInHorizontally(tween(ms, easing = CryndalMotion.EmphasizedDecel)) { it / 8 } + fadeIn(tween(ms))) togetherWith
+                                (slideOutHorizontally(tween(ms, easing = CryndalMotion.EmphasizedAccel)) { -it / 10 } + fadeOut(tween(ms - 30)))
+                        } else {
+                            (slideInHorizontally(tween(ms, easing = CryndalMotion.EmphasizedDecel)) { -it / 10 } + fadeIn(tween(ms))) togetherWith
+                                (slideOutHorizontally(tween(ms, easing = CryndalMotion.EmphasizedAccel)) { it / 8 } + fadeOut(tween(ms - 30)))
+                        } using SizeTransform(clip = false)
+                    }
+                },
+                label = "menu_tools_hub_switch"
+            ) { showingTools ->
+            if (showingTools) {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 ToolsHubHeader(
                     onBack = { showToolsHub = false },
                     onClose = onDismiss
@@ -882,7 +915,9 @@ fun MainMenuSheet(
                         onTool(tool)
                     }
                 )
+                }
             } else {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 // Modern Header Card: Profile on left, Quick status / page chips on right
                 Surface(
                     shape = RoundedCornerShape(22.dp),
@@ -1170,6 +1205,8 @@ fun MainMenuSheet(
                         )
                     }
                 }
+                }
+            }
             }
         }
     }
@@ -1692,11 +1729,18 @@ private fun MenuGridTile(
     val tileShape = RoundedCornerShape(17.dp)
     val borderColor = if (active && enabled) cs.primary.copy(alpha = 0.45f) else cs.outlineVariant.copy(alpha = 0.45f)
 
+    val tileInteraction = remember { MutableInteractionSource() }
     Column(
         modifier = modifier
+            .pressScale(tileInteraction, enabled = enabled)
             .clip(RoundedCornerShape(16.dp))
             .testTag(tag)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = tileInteraction,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                onClick = onClick
+            )
             .padding(vertical = 6.dp, horizontal = 2.dp)
             .alpha(if (enabled) 1f else 0.72f),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -1979,6 +2023,11 @@ fun BookmarksSheet(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
                                 .fillMaxWidth()
                                 .clickable { onOpenUrl(rec.url) }
                         ) {
@@ -1995,6 +2044,12 @@ fun BookmarksSheet(
                                 }
                             }
                         }
+                    }
+                    item(key = "bookmarks_end_footer") {
+                        ListEndFooter(
+                            itemCount = filtered.size,
+                            label = "${filtered.size} · ${Lang.t("তালিকার শেষ")}"
+                        )
                     }
                 }
             }
@@ -2071,6 +2126,11 @@ fun HistorySheet(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
                                 .fillMaxWidth()
                                 .clickable { onOpenUrl(rec.url) }
                         ) {
@@ -2087,6 +2147,12 @@ fun HistorySheet(
                                 }
                             }
                         }
+                    }
+                    item(key = "history_end_footer") {
+                        ListEndFooter(
+                            itemCount = filtered.size,
+                            label = "${filtered.size} · ${Lang.t("তালিকার শেষ")}"
+                        )
                     }
                 }
             }
@@ -2219,7 +2285,13 @@ fun DownloadsSheet(
                                 1.dp,
                                 if (task.isPaused) cs.secondary.copy(alpha = 0.35f) else cs.primary.copy(alpha = 0.35f)
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
+                                .fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2432,6 +2504,11 @@ fun DownloadsSheet(
                             color = cs.surfaceContainer,
                             border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.4f)),
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
                                 .fillMaxWidth()
                                 .clickable(onClick = openAction)
                         ) {
@@ -2523,6 +2600,12 @@ fun DownloadsSheet(
                             }
                         }
                     }
+                    item(key = "downloads_end_footer") {
+                        ListEndFooter(
+                            itemCount = showActive.size + showRecords.size,
+                            label = "${showActive.size + showRecords.size} · ${Lang.t("তালিকার শেষ")}"
+                        )
+                    }
                 }
             }
         }
@@ -2584,6 +2667,11 @@ fun SavedPagesSheet(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
                                 .fillMaxWidth()
                                 .clickable { onOpen(p) }
                         ) {
@@ -2607,6 +2695,12 @@ fun SavedPagesSheet(
                                 }
                             }
                         }
+                    }
+                    item(key = "saved_pages_end_footer") {
+                        ListEndFooter(
+                            itemCount = pages.size,
+                            label = "${pages.size} · ${Lang.t("তালিকার শেষ")}"
+                        )
                     }
                 }
             }
@@ -2680,7 +2774,13 @@ fun ResourceSnifferSheet(
                         Surface(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainer,
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
+                                .fillMaxWidth()
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2727,6 +2827,12 @@ fun ResourceSnifferSheet(
                                 }
                             }
                         }
+                    }
+                    item(key = "resources_end_footer") {
+                        ListEndFooter(
+                            itemCount = filtered.size,
+                            label = "${filtered.size} · ${Lang.t("তালিকার শেষ")}"
+                        )
                     }
                 }
             }
@@ -2785,6 +2891,11 @@ fun NetworkLogSheet(
                             shape = RoundedCornerShape(14.dp),
                             color = cs.surfaceContainer,
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
                                 .fillMaxWidth()
                                 .clickable {
                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -2863,6 +2974,12 @@ fun NetworkLogSheet(
                                 )
                             }
                         }
+                    }
+                    item(key = "network_logs_end_footer") {
+                        ListEndFooter(
+                            itemCount = logs.size,
+                            label = "${logs.size} · ${Lang.t("তালিকার শেষ")}"
+                        )
                     }
                 }
             }
@@ -4525,6 +4642,11 @@ fun ExtractedLinksSheet(
                             color = cs.surfaceContainer,
                             border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
                             modifier = Modifier
+                                .animateItem(
+                                    fadeInSpec = null,
+                                    fadeOutSpec = null,
+                                    placementSpec = CryndalMotion.itemPlacementSpec()
+                                )
                                 .fillMaxWidth()
                                 .clickable {
                                     onDismiss()
@@ -4567,6 +4689,12 @@ fun ExtractedLinksSheet(
                                 }
                             }
                         }
+                    }
+                    item(key = "page_links_end_footer") {
+                        ListEndFooter(
+                            itemCount = filtered.size,
+                            label = "${filtered.size} · ${Lang.t("তালিকার শেষ")}"
+                        )
                     }
                 }
             }

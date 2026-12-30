@@ -34,8 +34,8 @@ android {
         applicationId = "com.cryndal.browser"
         minSdk = 21
         targetSdk = 36
-        versionCode = 340
-        versionName = "3.4.0"
+        versionCode = 341
+        versionName = "3.4.1"
         resourceConfigurations += listOf("en", "bn")
         buildConfigField("boolean", "FDROID", fDroidBuild.toString())
     }

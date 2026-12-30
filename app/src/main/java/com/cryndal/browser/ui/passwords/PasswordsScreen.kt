@@ -56,8 +56,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,6 +84,7 @@ import com.cryndal.browser.security.Creds
 import com.cryndal.browser.security.Lock
 import com.cryndal.browser.security.VaultEncryptionException
 import com.cryndal.browser.security.VaultStatus
+import com.cryndal.browser.ui.theme.ListEndFooter
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -94,7 +95,7 @@ fun PasswordsScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
-    val _langCode by Lang.langFlow.collectAsState()
+    val _langCode by Lang.langFlow.collectAsStateWithLifecycle()
 
     var unlocked by remember { mutableStateOf(!Lock.hasLock(context)) }
     var unlockedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -417,6 +418,12 @@ fun PasswordsScreen(
                         ) {
                             items(filtered, key = { it.id }) { entry ->
                                 CredentialRow(entry = entry, onClick = { selectedEntry = entry })
+                            }
+                            item(key = "passwords_end_footer") {
+                                ListEndFooter(
+                                    itemCount = filtered.size,
+                                    label = "${filtered.size} · ${Lang.t("তালিকার শেষ")}"
+                                )
                             }
                             item { Spacer(Modifier.height(84.dp)) }
                         }

@@ -29,6 +29,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -36,6 +37,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -44,6 +47,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -96,8 +100,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -153,13 +157,27 @@ import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.Tube
 import com.cryndal.browser.media.Updater
 import com.cryndal.browser.ui.extensions.PendingUserScriptInstallDialog
+import com.cryndal.browser.ui.theme.CryndalMotion
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
+import com.cryndal.browser.ui.theme.pressScale
+import com.cryndal.browser.ui.theme.rememberMotionPrefs
 import com.cryndal.browser.ui.theme.toBareHex6
 import com.cryndal.browser.watch.WatchInterval
 import com.cryndal.browser.watch.WatchSectionCandidate
 import com.cryndal.browser.watch.WatchStore
 import com.cryndal.browser.watch.WatchUrlGuard
 import java.util.Locale
+
+private val QuickSearchEngines = listOf(
+    "google_ai" to "Google AI",
+    "google" to "Google",
+    "duckduckgo" to "DuckDuckGo",
+    "bing" to "Bing",
+    "startpage" to "Startpage",
+    "brave" to "Brave"
+)
+
+private val AutoScrollSpeeds = listOf(0.5f to "0.5x", 1f to "1x", 2f to "2x", 3f to "3x")
 
 @Composable
 fun BrowserScreen(
@@ -177,114 +195,136 @@ fun BrowserScreen(
     val view = LocalView.current
     val focusManager = LocalFocusManager.current
 
-    val isEn by Lang.isEnFlow.collectAsState()
-    val langCode by Lang.langFlow.collectAsState()
-    val tabs by viewModel.tabs.collectAsState()
-    val activeTabId by viewModel.activeTabId.collectAsState()
-    val addressText by viewModel.addressText.collectAsState()
-    val isUrlFocused by viewModel.isUrlFocused.collectAsState()
-    val overlay by viewModel.overlay.collectAsState()
-    val suggestions by viewModel.suggestions.collectAsState()
-    val bookmarks by viewModel.bookmarks.collectAsState()
-    val history by viewModel.history.collectAsState()
-    val activeDownloads by viewModel.activeDownloads.collectAsState()
-    val downloadHistory by viewModel.downloadHistory.collectAsState()
-    val doneBanner by viewModel.doneBanner.collectAsState()
-    val autofillPrompt by viewModel.autofillPrompt.collectAsState()
-    val saveCredPrompt by viewModel.saveCredPrompt.collectAsState()
-    val pendingSsl by viewModel.pendingSsl.collectAsState()
-    val pendingHttpWarning by viewModel.pendingHttpWarning.collectAsState()
-    val httpAuthPrompt by viewModel.httpAuthPrompt.collectAsState()
-    val linkSheet by viewModel.linkSheet.collectAsState()
-    val mediaPicker by viewModel.mediaPicker.collectAsState()
-    val videoPlayerPicker by viewModel.videoPlayerPicker.collectAsState()
-    val tubePicker by viewModel.tubePicker.collectAsState()
-    val tubeInstallPhase by viewModel.tubeInstallPhase.collectAsState()
-    val downloadPicker by viewModel.downloadPicker.collectAsState()
-    val pendingDownloadPrompt by viewModel.pendingDownloadPrompt.collectAsState()
-    val downloadStartBanner by viewModel.downloadStartBanner.collectAsState()
-    val translateSheet by viewModel.translateSheet.collectAsState()
-    val langPickerSheet by viewModel.langPickerSheet.collectAsState()
-    val siteEditor by viewModel.siteEditor.collectAsState()
-    val updatePrompt by viewModel.updatePrompt.collectAsState()
-    val knownUpdate by viewModel.knownUpdate.collectAsState()
-    val networkCheckText by viewModel.networkCheckText.collectAsState()
-    val aboutDialog by viewModel.aboutDialog.collectAsState()
-    val isDefaultBrowser by viewModel.isDefaultBrowser.collectAsState()
-    val defaultBrowserPromptVisible by viewModel.defaultBrowserPromptVisible.collectAsState()
-    val findVisible by viewModel.findVisible.collectAsState()
-    val findQuery by viewModel.findQuery.collectAsState()
-    val findMatchText by viewModel.findMatchText.collectAsState()
-    val fullscreenView by viewModel.fullscreenView.collectAsState()
-    val desktopMode by viewModel.desktopMode.collectAsState()
-    val forceDark by viewModel.forceDark.collectAsState()
-    val adBlockEnabled by viewModel.adBlockEnabled.collectAsState()
-    val jsEnabled by viewModel.jsEnabled.collectAsState()
-    val imagesEnabled by viewModel.imagesEnabled.collectAsState()
-    val sessionBlockedAds by viewModel.sessionBlockedAds.collectAsState()
-    val closedTabs by viewModel.closedTabs.collectAsState()
-    val siteSecurityVisible by viewModel.siteSecurityVisible.collectAsState()
-    val pageSourceText by viewModel.pageSourceText.collectAsState()
-    val readerData by viewModel.readerData.collectAsState()
-    val pageQrUrl by viewModel.pageQrUrl.collectAsState()
-    val pageStats by viewModel.pageStats.collectAsState()
-    val profileHeader by viewModel.profileHeader.collectAsState()
-    val pullToRefreshEnabled by viewModel.pullToRefreshEnabled.collectAsState()
-    val undoClosedBanner by viewModel.undoClosedBanner.collectAsState()
-    val blockedNavBanner by viewModel.blockedNavBanner.collectAsState()
-    val jsDialogPrompt by viewModel.jsDialogPrompt.collectAsState()
-    val sitePermissionPrompt by viewModel.sitePermissionPrompt.collectAsState()
-    val webNotificationPrompt by viewModel.webNotificationPrompt.collectAsState()
-    val siteNotifVersion by viewModel.siteNotifVersion.collectAsState()
-    val webViewEpoch by viewModel.webViewEpoch.collectAsState()
-    val isFullscreenBrowser by viewModel.isFullscreenBrowser.collectAsState()
-    val hideBarsMode by viewModel.hideBarsMode.collectAsState()
-    val topBarVisible by viewModel.topBarVisible.collectAsState()
-    val bottomBarVisible by viewModel.bottomBarVisible.collectAsState()
-    val hideBottomBarPermanently by viewModel.hideBottomBarPermanently.collectAsState()
-    val bottomBarItems by viewModel.bottomBarItems.collectAsState()
-    val showBottomAiButton by viewModel.showBottomAiButton.collectAsState()
-    val userAgentPreset by viewModel.userAgentPreset.collectAsState()
-    val customUserAgent by viewModel.customUserAgent.collectAsState()
-    val orientationMode by viewModel.orientationMode.collectAsState()
-    val textZoom by viewModel.textZoom.collectAsState()
-    val savedPages by viewModel.savedPages.collectAsState()
-    val sniffedResources by viewModel.sniffedResources.collectAsState()
-    val networkLogs by viewModel.networkLogs.collectAsState()
-    val readAloud by viewModel.readAloud.collectAsState()
-    val markAdActive by viewModel.markAdActive.collectAsState()
-    val pendingAdRule by viewModel.pendingAdRule.collectAsState()
-    val aiChatSessions by viewModel.aiChatSessions.collectAsState()
-    val activeAiChatId by viewModel.activeAiChatId.collectAsState()
-    val aiMessages by viewModel.aiMessages.collectAsState()
-    val aiLoading by viewModel.aiLoading.collectAsState()
-    val aiStreamingText by viewModel.aiStreamingText.collectAsState()
-    val aiConfig by viewModel.aiConfig.collectAsState()
-    val aiAvailableModels by viewModel.aiAvailableModels.collectAsState()
-    val aiModelsLoading by viewModel.aiModelsLoading.collectAsState()
-    val aiModelsStatus by viewModel.aiModelsStatus.collectAsState()
-    val aiAttachments by viewModel.aiAttachments.collectAsState()
-    val aiIncludePageContext by viewModel.aiIncludePageContext.collectAsState()
-    val menuItems by viewModel.menuItems.collectAsState()
-    val userAgentDialog by viewModel.userAgentDialog.collectAsState()
-    val qrScannerDialog by viewModel.qrScannerDialog.collectAsState()
-    val addToHomeDialog by viewModel.addToHomeDialog.collectAsState()
-    val orientationDialog by viewModel.orientationDialog.collectAsState()
-    val textSizeDialog by viewModel.textSizeDialog.collectAsState()
-    val clearDataDialog by viewModel.clearDataDialog.collectAsState()
-    val customizeMenuDialog by viewModel.customizeMenuDialog.collectAsState()
-    val autoScroll by viewModel.autoScroll.collectAsState()
-    val eyeCareEnabled by viewModel.eyeCareEnabled.collectAsState()
-    val extractedLinks by viewModel.extractedLinks.collectAsState()
-    val pageScreenshot by viewModel.pageScreenshot.collectAsState()
-    val pendingScriptInstall by viewModel.pendingScriptInstall.collectAsState()
-    val activeExtensionsCount by viewModel.activeExtensionsCount.collectAsState()
-    val watchPickActive by viewModel.watchPickActive.collectAsState()
-    val pendingWatchSection by viewModel.pendingWatchSection.collectAsState()
-    val watchMonitors by WatchStore.monitors.collectAsState()
+    val isEn by Lang.isEnFlow.collectAsStateWithLifecycle()
+    val langCode by Lang.langFlow.collectAsStateWithLifecycle()
+    val tabs by viewModel.tabs.collectAsStateWithLifecycle()
+    val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
+    val addressText by viewModel.addressText.collectAsStateWithLifecycle()
+    val isUrlFocused by viewModel.isUrlFocused.collectAsStateWithLifecycle()
+    val overlay by viewModel.overlay.collectAsStateWithLifecycle()
+    val suggestions by viewModel.suggestions.collectAsStateWithLifecycle()
+    val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+    val history by viewModel.history.collectAsStateWithLifecycle()
+    val activeDownloads by viewModel.activeDownloads.collectAsStateWithLifecycle()
+    val downloadHistory by viewModel.downloadHistory.collectAsStateWithLifecycle()
+    val doneBanner by viewModel.doneBanner.collectAsStateWithLifecycle()
+    val autofillPrompt by viewModel.autofillPrompt.collectAsStateWithLifecycle()
+    val saveCredPrompt by viewModel.saveCredPrompt.collectAsStateWithLifecycle()
+    val pendingSsl by viewModel.pendingSsl.collectAsStateWithLifecycle()
+    val pendingHttpWarning by viewModel.pendingHttpWarning.collectAsStateWithLifecycle()
+    val httpAuthPrompt by viewModel.httpAuthPrompt.collectAsStateWithLifecycle()
+    val linkSheet by viewModel.linkSheet.collectAsStateWithLifecycle()
+    val mediaPicker by viewModel.mediaPicker.collectAsStateWithLifecycle()
+    val videoPlayerPicker by viewModel.videoPlayerPicker.collectAsStateWithLifecycle()
+    val tubePicker by viewModel.tubePicker.collectAsStateWithLifecycle()
+    val tubeInstallPhase by viewModel.tubeInstallPhase.collectAsStateWithLifecycle()
+    val downloadPicker by viewModel.downloadPicker.collectAsStateWithLifecycle()
+    val pendingDownloadPrompt by viewModel.pendingDownloadPrompt.collectAsStateWithLifecycle()
+    val downloadStartBanner by viewModel.downloadStartBanner.collectAsStateWithLifecycle()
+    val translateSheet by viewModel.translateSheet.collectAsStateWithLifecycle()
+    val langPickerSheet by viewModel.langPickerSheet.collectAsStateWithLifecycle()
+    val siteEditor by viewModel.siteEditor.collectAsStateWithLifecycle()
+    val updatePrompt by viewModel.updatePrompt.collectAsStateWithLifecycle()
+    val knownUpdate by viewModel.knownUpdate.collectAsStateWithLifecycle()
+    val networkCheckText by viewModel.networkCheckText.collectAsStateWithLifecycle()
+    val aboutDialog by viewModel.aboutDialog.collectAsStateWithLifecycle()
+    val isDefaultBrowser by viewModel.isDefaultBrowser.collectAsStateWithLifecycle()
+    val defaultBrowserPromptVisible by viewModel.defaultBrowserPromptVisible.collectAsStateWithLifecycle()
+    val findVisible by viewModel.findVisible.collectAsStateWithLifecycle()
+    val findQuery by viewModel.findQuery.collectAsStateWithLifecycle()
+    val findMatchText by viewModel.findMatchText.collectAsStateWithLifecycle()
+    val fullscreenView by viewModel.fullscreenView.collectAsStateWithLifecycle()
+    val desktopMode by viewModel.desktopMode.collectAsStateWithLifecycle()
+    val forceDark by viewModel.forceDark.collectAsStateWithLifecycle()
+    val adBlockEnabled by viewModel.adBlockEnabled.collectAsStateWithLifecycle()
+    val jsEnabled by viewModel.jsEnabled.collectAsStateWithLifecycle()
+    val imagesEnabled by viewModel.imagesEnabled.collectAsStateWithLifecycle()
+    val sessionBlockedAds by viewModel.sessionBlockedAds.collectAsStateWithLifecycle()
+    val closedTabs by viewModel.closedTabs.collectAsStateWithLifecycle()
+    val siteSecurityVisible by viewModel.siteSecurityVisible.collectAsStateWithLifecycle()
+    val pageSourceText by viewModel.pageSourceText.collectAsStateWithLifecycle()
+    val readerData by viewModel.readerData.collectAsStateWithLifecycle()
+    val pageQrUrl by viewModel.pageQrUrl.collectAsStateWithLifecycle()
+    val pageStats by viewModel.pageStats.collectAsStateWithLifecycle()
+    val profileHeader by viewModel.profileHeader.collectAsStateWithLifecycle()
+    val pullToRefreshEnabled by viewModel.pullToRefreshEnabled.collectAsStateWithLifecycle()
+    val undoClosedBanner by viewModel.undoClosedBanner.collectAsStateWithLifecycle()
+    val blockedNavBanner by viewModel.blockedNavBanner.collectAsStateWithLifecycle()
+    val jsDialogPrompt by viewModel.jsDialogPrompt.collectAsStateWithLifecycle()
+    val sitePermissionPrompt by viewModel.sitePermissionPrompt.collectAsStateWithLifecycle()
+    val webNotificationPrompt by viewModel.webNotificationPrompt.collectAsStateWithLifecycle()
+    val siteNotifVersion by viewModel.siteNotifVersion.collectAsStateWithLifecycle()
+    val webViewEpoch by viewModel.webViewEpoch.collectAsStateWithLifecycle()
+    val isFullscreenBrowser by viewModel.isFullscreenBrowser.collectAsStateWithLifecycle()
+    val hideBarsMode by viewModel.hideBarsMode.collectAsStateWithLifecycle()
+    val topBarVisible by viewModel.topBarVisible.collectAsStateWithLifecycle()
+    val bottomBarVisible by viewModel.bottomBarVisible.collectAsStateWithLifecycle()
+    val hideBottomBarPermanently by viewModel.hideBottomBarPermanently.collectAsStateWithLifecycle()
+    val bottomBarItems by viewModel.bottomBarItems.collectAsStateWithLifecycle()
+    val showBottomAiButton by viewModel.showBottomAiButton.collectAsStateWithLifecycle()
+    val userAgentPreset by viewModel.userAgentPreset.collectAsStateWithLifecycle()
+    val customUserAgent by viewModel.customUserAgent.collectAsStateWithLifecycle()
+    val orientationMode by viewModel.orientationMode.collectAsStateWithLifecycle()
+    val textZoom by viewModel.textZoom.collectAsStateWithLifecycle()
+    val savedPages by viewModel.savedPages.collectAsStateWithLifecycle()
+    val sniffedResources by viewModel.sniffedResources.collectAsStateWithLifecycle()
+    val networkLogs by viewModel.networkLogs.collectAsStateWithLifecycle()
+    val readAloud by viewModel.readAloud.collectAsStateWithLifecycle()
+    val markAdActive by viewModel.markAdActive.collectAsStateWithLifecycle()
+    val pendingAdRule by viewModel.pendingAdRule.collectAsStateWithLifecycle()
+    val aiChatSessions by viewModel.aiChatSessions.collectAsStateWithLifecycle()
+    val activeAiChatId by viewModel.activeAiChatId.collectAsStateWithLifecycle()
+    val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
+    val aiLoading by viewModel.aiLoading.collectAsStateWithLifecycle()
+    val aiStreamingText by viewModel.aiStreamingText.collectAsStateWithLifecycle()
+    val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+    val aiAvailableModels by viewModel.aiAvailableModels.collectAsStateWithLifecycle()
+    val aiModelsLoading by viewModel.aiModelsLoading.collectAsStateWithLifecycle()
+    val aiModelsStatus by viewModel.aiModelsStatus.collectAsStateWithLifecycle()
+    val aiAttachments by viewModel.aiAttachments.collectAsStateWithLifecycle()
+    val aiIncludePageContext by viewModel.aiIncludePageContext.collectAsStateWithLifecycle()
+    val menuItems by viewModel.menuItems.collectAsStateWithLifecycle()
+    val userAgentDialog by viewModel.userAgentDialog.collectAsStateWithLifecycle()
+    val qrScannerDialog by viewModel.qrScannerDialog.collectAsStateWithLifecycle()
+    val addToHomeDialog by viewModel.addToHomeDialog.collectAsStateWithLifecycle()
+    val orientationDialog by viewModel.orientationDialog.collectAsStateWithLifecycle()
+    val textSizeDialog by viewModel.textSizeDialog.collectAsStateWithLifecycle()
+    val clearDataDialog by viewModel.clearDataDialog.collectAsStateWithLifecycle()
+    val customizeMenuDialog by viewModel.customizeMenuDialog.collectAsStateWithLifecycle()
+    val autoScroll by viewModel.autoScroll.collectAsStateWithLifecycle()
+    val eyeCareEnabled by viewModel.eyeCareEnabled.collectAsStateWithLifecycle()
+    val extractedLinks by viewModel.extractedLinks.collectAsStateWithLifecycle()
+    val pageScreenshot by viewModel.pageScreenshot.collectAsStateWithLifecycle()
+    val pendingScriptInstall by viewModel.pendingScriptInstall.collectAsStateWithLifecycle()
+    val activeExtensionsCount by viewModel.activeExtensionsCount.collectAsStateWithLifecycle()
+    val watchPickActive by viewModel.watchPickActive.collectAsStateWithLifecycle()
+    val pendingWatchSection by viewModel.pendingWatchSection.collectAsStateWithLifecycle()
+    val watchMonitors by WatchStore.monitors.collectAsStateWithLifecycle()
     val watchUnreadCount = remember(watchMonitors) { watchMonitors.count { it.hasUnreadChange } }
 
-    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
+    val (reducedMotion, lowRamDevice) = rememberMotionPrefs()
+    val activeTab = remember(tabs, activeTabId) {
+        tabs.firstOrNull { it.id == activeTabId } ?: tabs.firstOrNull()
+    }
+    val smoothProgress by animateFloatAsState(
+        targetValue = if (activeTab?.isLoading == true) (activeTab.progress.coerceIn(5, 100) / 100f) else 1f,
+        animationSpec = if (reducedMotion) spring(stiffness = Spring.StiffnessHigh) else tween(if (lowRamDevice) 90 else 130),
+        label = "page_load_progress"
+    )
+    var lastDoneBanner by remember { mutableStateOf(doneBanner) }
+    if (doneBanner != null) lastDoneBanner = doneBanner
+    var lastUndoBanner by remember { mutableStateOf(undoClosedBanner) }
+    if (undoClosedBanner != null) lastUndoBanner = undoClosedBanner
+    var lastBlockedBanner by remember { mutableStateOf(blockedNavBanner) }
+    if (blockedNavBanner != null) lastBlockedBanner = blockedNavBanner
+    var lastReadAloud by remember { mutableStateOf(readAloud) }
+    if (readAloud.isActive) lastReadAloud = readAloud
+    var lastAutoScroll by remember { mutableStateOf(autoScroll) }
+    if (autoScroll.isActive) lastAutoScroll = autoScroll
+    var lastReaderData by remember { mutableStateOf(readerData) }
+    if (readerData != null) lastReaderData = readerData
+    var lastFullscreenView by remember { mutableStateOf(fullscreenView) }
+    if (fullscreenView != null) lastFullscreenView = fullscreenView
     val cs = MaterialTheme.colorScheme
 
     val defaultBrowserLauncher = rememberLauncherForActivityResult(
@@ -815,13 +855,19 @@ fun BrowserScreen(
                                     watchUnreadCount = watchUnreadCount,
                                     isDefaultBrowser = isDefaultBrowser
                                 )
+                                val btnInteraction = remember { MutableInteractionSource() }
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
+                                        .pressScale(btnInteraction, enabled = visual.enabled)
                                         .clip(RoundedCornerShape(14.dp))
                                         .testTag("nav_menu_action_${action.action.name.lowercase()}")
-                                        .clickable(enabled = visual.enabled) {
+                                        .clickable(
+                                            interactionSource = btnInteraction,
+                                            indication = androidx.compose.foundation.LocalIndication.current,
+                                            enabled = visual.enabled
+                                        ) {
                                             handleMenuAction(action.action)
                                         },
                                     contentAlignment = Alignment.Center
@@ -900,13 +946,17 @@ fun BrowserScreen(
                             color = cs.outlineVariant.copy(alpha = 0.45f),
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
-                        if (activeTab?.isLoading == true) {
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = activeTab?.isLoading == true,
+                            enter = fadeIn(tween(if (reducedMotion) 0 else 100)),
+                            exit = fadeOut(tween(if (reducedMotion) 0 else 220)),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        ) {
                             LinearProgressIndicator(
-                                progress = { (activeTab.progress.coerceIn(5, 100)) / 100f },
+                                progress = { smoothProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(2.dp)
-                                    .align(Alignment.BottomCenter),
+                                    .height(2.dp),
                                 color = cs.primary,
                                 trackColor = cs.surfaceContainerHighest.copy(alpha = 0.5f)
                             )
@@ -951,7 +1001,11 @@ fun BrowserScreen(
                 }
 
                 // Warm Eye-Care Comfort Tint Overlay (non-touch-blocking)
-                if (eyeCareEnabled) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = eyeCareEnabled,
+                    enter = fadeIn(tween(if (reducedMotion) 0 else 220)),
+                    exit = fadeOut(tween(if (reducedMotion) 0 else 180))
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -966,6 +1020,22 @@ fun BrowserScreen(
                 // Live Search Suggestions Dropdown + Current Page Quick Actions + Search Engine Switcher
                 androidx.compose.animation.AnimatedVisibility(
                     visible = isUrlFocused && (suggestions.isNotEmpty() || isRealActivePage),
+                    enter = if (reducedMotion) {
+                        androidx.compose.animation.EnterTransition.None
+                    } else {
+                        expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = tween(if (lowRamDevice) 120 else 170, easing = CryndalMotion.EmphasizedDecel)
+                        ) + fadeIn(tween(if (lowRamDevice) 100 else 140))
+                    },
+                    exit = if (reducedMotion) {
+                        androidx.compose.animation.ExitTransition.None
+                    } else {
+                        shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = tween(if (lowRamDevice) 100 else 130, easing = CryndalMotion.EmphasizedAccel)
+                        ) + fadeOut(tween(if (lowRamDevice) 80 else 110))
+                    },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(
@@ -1092,14 +1162,7 @@ fun BrowserScreen(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                listOf(
-                                    "google_ai" to "Google AI",
-                                    "google" to "Google",
-                                    "duckduckgo" to "DuckDuckGo",
-                                    "bing" to "Bing",
-                                    "startpage" to "Startpage",
-                                    "brave" to "Brave"
-                                ).forEach { (id, label) ->
+                                QuickSearchEngines.forEach { (id, label) ->
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = cs.surfaceContainerLowest,
@@ -1141,8 +1204,8 @@ fun BrowserScreen(
             // Download Start Animation Banner
             androidx.compose.animation.AnimatedVisibility(
                 visible = downloadStartBanner != null && doneBanner == null,
-                enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(200)),
-                exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(180)),
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(horizontal = 14.dp, vertical = 14.dp)
@@ -1160,66 +1223,77 @@ fun BrowserScreen(
             }
 
             // Download Done Banner
-            doneBanner?.let { banner ->
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = cs.secondaryContainer,
-                    shadowElevation = 6.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
-                        .widthIn(max = 540.dp)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            androidx.compose.animation.AnimatedVisibility(
+                visible = doneBanner != null,
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                lastDoneBanner?.let { banner ->
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = cs.secondaryContainer,
+                        shadowElevation = 6.dp,
+                        modifier = Modifier.widthIn(max = 540.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(Lang.t("ডাউনলোড সম্পন্ন"), style = MaterialTheme.typography.labelMedium, color = cs.onSecondaryContainer)
-                            Text(banner.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = cs.onSecondaryContainer)
-                        }
-                        TextButton(
-                            onClick = {
-                                viewModel.dismissDoneBanner()
-                                val m = banner.mime.lowercase(Locale.US)
-                                val isMedia = m.startsWith("video/") || m.startsWith("audio/") ||
-                                    banner.name.endsWith(".mp4", true) || banner.name.endsWith(".mp3", true)
-                                if (isMedia && banner.uriString.isNotEmpty()) {
-                                    viewModel.openPlayer(banner.uriString, banner.name)
-                                } else if (banner.uriString.isNotEmpty()) {
-                                    try {
-                                        val i = Intent(Intent.ACTION_VIEW).apply {
-                                            setDataAndType(Uri.parse(banner.uriString), banner.mime.ifEmpty { "*/*" })
-                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(Lang.t("ডাউনলোড সম্পন্ন"), style = MaterialTheme.typography.labelMedium, color = cs.onSecondaryContainer)
+                                Text(banner.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold, color = cs.onSecondaryContainer)
+                            }
+                            TextButton(
+                                onClick = {
+                                    viewModel.dismissDoneBanner()
+                                    val m = banner.mime.lowercase(Locale.US)
+                                    val isMedia = m.startsWith("video/") || m.startsWith("audio/") ||
+                                        banner.name.endsWith(".mp4", true) || banner.name.endsWith(".mp3", true)
+                                    if (isMedia && banner.uriString.isNotEmpty()) {
+                                        viewModel.openPlayer(banner.uriString, banner.name)
+                                    } else if (banner.uriString.isNotEmpty()) {
+                                        try {
+                                            val i = Intent(Intent.ACTION_VIEW).apply {
+                                                setDataAndType(Uri.parse(banner.uriString), banner.mime.ifEmpty { "*/*" })
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(i)
+                                        } catch (_: Exception) {
+                                            Toast.makeText(context, Lang.t("খোলার মতো অ্যাপ নেই"), Toast.LENGTH_SHORT).show()
                                         }
-                                        context.startActivity(i)
-                                    } catch (_: Exception) {
-                                        Toast.makeText(context, Lang.t("খোলার মতো অ্যাপ নেই"), Toast.LENGTH_SHORT).show()
                                     }
                                 }
+                            ) {
+                                Text(Lang.t("ওপেন"))
                             }
-                        ) {
-                            Text(Lang.t("ওপেন"))
-                        }
-                        IconButton(onClick = viewModel::dismissDoneBanner) {
-                            Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close))
+                            IconButton(onClick = viewModel::dismissDoneBanner) {
+                                Icon(painterResource(R.drawable.ic_close), contentDescription = stringResource(R.string.cd_close))
+                            }
                         }
                     }
                 }
             }
             // Fullscreen Exit Pill
-            if (isFullscreenBrowser) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = isFullscreenBrowser,
+                enter = if (reducedMotion) androidx.compose.animation.EnterTransition.None else fadeIn(tween(160)) + scaleIn(initialScale = 0.9f, animationSpec = tween(160)),
+                exit = if (reducedMotion) androidx.compose.animation.ExitTransition.None else fadeOut(tween(120)) + scaleOut(targetScale = 0.9f, animationSpec = tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(12.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = cs.surfaceContainerHigh.copy(alpha = 0.92f),
                     shadowElevation = 6.dp,
                     border = BorderStroke(1.dp, cs.outlineVariant),
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .statusBarsPadding()
-                        .padding(12.dp)
                         .testTag("exit_fullscreen_pill")
                         .clickable { viewModel.exitFullscreenBrowser() }
                 ) {
@@ -1244,16 +1318,21 @@ fun BrowserScreen(
             }
 
             // Read Aloud Floating Mini-Player
-            if (readAloud.isActive) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = readAloud.isActive,
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                val ra = if (readAloud.isActive) readAloud else lastReadAloud
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cs.surfaceContainerHigh,
                     shadowElevation = 8.dp,
                     border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
-                        .widthIn(max = 560.dp)
+                    modifier = Modifier.widthIn(max = 560.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -1270,13 +1349,13 @@ fun BrowserScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = readAloud.title.ifBlank { "Read aloud" },
+                                text = ra.title.ifBlank { "Read aloud" },
                                 style = MaterialTheme.typography.labelLarge,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Part ${readAloud.currentChunk} of ${readAloud.totalChunks}",
+                                text = "Part ${ra.currentChunk} of ${ra.totalChunks}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant
                             )
@@ -1285,7 +1364,7 @@ fun BrowserScreen(
                             shape = RoundedCornerShape(999.dp),
                             color = cs.primaryContainer,
                             modifier = Modifier.clickable {
-                                val nextSpeed = when (readAloud.speed) {
+                                val nextSpeed = when (ra.speed) {
                                     1.0f -> 1.25f
                                     1.25f -> 1.5f
                                     1.5f -> 2.0f
@@ -1295,7 +1374,7 @@ fun BrowserScreen(
                             }
                         ) {
                             Text(
-                                text = "${readAloud.speed}x",
+                                text = "${ra.speed}x",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = cs.onPrimaryContainer,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -1303,7 +1382,7 @@ fun BrowserScreen(
                         }
                         IconButton(onClick = viewModel::toggleReadAloudPause) {
                             Icon(
-                                painter = painterResource(if (readAloud.isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause),
+                                painter = painterResource(if (ra.isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause),
                                 contentDescription = stringResource(R.string.cd_play_pause)
                             )
                         }
@@ -1318,16 +1397,21 @@ fun BrowserScreen(
             }
 
             // Auto-Scroll Hands-Free Floating Controller
-            if (autoScroll.isActive && !readAloud.isActive) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = autoScroll.isActive && !readAloud.isActive,
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                val asc = if (autoScroll.isActive) autoScroll else lastAutoScroll
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = cs.surfaceContainerHigh,
                     shadowElevation = 8.dp,
                     border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.75f)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
-                        .testTag("auto_scroll_bar")
+                    modifier = Modifier.testTag("auto_scroll_bar")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1340,8 +1424,8 @@ fun BrowserScreen(
                             tint = cs.primary,
                             modifier = Modifier.size(18.dp)
                         )
-                        listOf(0.5f to "0.5x", 1f to "1x", 2f to "2x", 3f to "3x").forEach { (spd, lbl) ->
-                            val selected = kotlin.math.abs(autoScroll.speedMultiplier - spd) < 0.05f
+                        AutoScrollSpeeds.forEach { (spd, lbl) ->
+                            val selected = kotlin.math.abs(asc.speedMultiplier - spd) < 0.05f
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = if (selected) cs.primary else cs.surfaceContainer,
@@ -1364,7 +1448,7 @@ fun BrowserScreen(
                         ) {
                             Icon(
                                 painter = painterResource(
-                                    if (autoScroll.isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause
+                                    if (asc.isPaused) R.drawable.ic_play_arrow else R.drawable.ic_pause
                                 ),
                                 contentDescription = stringResource(R.string.cd_play_pause),
                                 modifier = Modifier.size(18.dp)
@@ -1385,15 +1469,21 @@ fun BrowserScreen(
             }
 
             // Mark as Ad Floating Banner / Selector Confirmation
-            if (markAdActive) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = markAdActive,
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cs.errorContainer,
                     shadowElevation = 8.dp,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
                         .widthIn(max = 560.dp)
+                        .then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(150)))
                 ) {
                     val rule = pendingAdRule
                     if (rule != null) {
@@ -1459,14 +1549,19 @@ fun BrowserScreen(
             }
 
             // Cryndal Watch Section Picker Banner
-            if (watchPickActive && pendingWatchSection == null) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = watchPickActive && pendingWatchSection == null,
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cs.primaryContainer,
                     shadowElevation = 8.dp,
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(horizontal = 14.dp, vertical = 14.dp)
                         .widthIn(max = 560.dp)
                         .testTag("watch_picker_banner")
                 ) {
@@ -1515,17 +1610,23 @@ fun BrowserScreen(
             }
 
             // Floating Undo Closed Tab Banner (Chrome-style)
-            undoClosedBanner?.let { banner ->
-                if (!findVisible && !isFullscreenBrowser && overlay == BrowserOverlay.NONE &&
-                    !readAloud.isActive && !autoScroll.isActive && !markAdActive && !watchPickActive && doneBanner == null
-                ) {
+            val showUndoClosed = undoClosedBanner != null && !findVisible && !isFullscreenBrowser &&
+                overlay == BrowserOverlay.NONE && !readAloud.isActive && !autoScroll.isActive &&
+                !markAdActive && !watchPickActive && doneBanner == null
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showUndoClosed,
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                lastUndoBanner?.let { banner ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = cs.inverseSurface,
                         shadowElevation = 6.dp,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 14.dp, vertical = 14.dp)
                             .widthIn(max = 520.dp)
                             .testTag("undo_closed_tab_banner")
                     ) {
@@ -1574,18 +1675,23 @@ fun BrowserScreen(
             }
 
             // Floating Blocked Popup / Redirect Banner with "Open anyway"
-            blockedNavBanner?.let { banner ->
-                if (!findVisible && !isFullscreenBrowser && overlay == BrowserOverlay.NONE &&
-                    !readAloud.isActive && !autoScroll.isActive && !markAdActive && !watchPickActive &&
-                    doneBanner == null && undoClosedBanner == null
-                ) {
+            val showBlockedNav = blockedNavBanner != null && !findVisible && !isFullscreenBrowser &&
+                overlay == BrowserOverlay.NONE && !readAloud.isActive && !autoScroll.isActive &&
+                !markAdActive && !watchPickActive && doneBanner == null && undoClosedBanner == null
+            androidx.compose.animation.AnimatedVisibility(
+                visible = showBlockedNav,
+                enter = CryndalMotion.bannerEnter(reducedMotion, lowRamDevice),
+                exit = CryndalMotion.bannerExit(reducedMotion, lowRamDevice),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            ) {
+                lastBlockedBanner?.let { banner ->
                     Surface(
                         shape = RoundedCornerShape(16.dp),
                         color = cs.inverseSurface,
                         shadowElevation = 6.dp,
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 14.dp, vertical = 14.dp)
                             .widthIn(max = 520.dp)
                             .testTag("blocked_nav_banner")
                     ) {
@@ -1715,14 +1821,18 @@ fun BrowserScreen(
                             .height(52.dp)
                     ) {
                         topBarBody()
-                        if (activeTab?.isLoading == true) {
+                        AnimatedVisibility(
+                            visible = activeTab?.isLoading == true,
+                            enter = fadeIn(tween(if (reducedMotion) 0 else 100)),
+                            exit = fadeOut(tween(if (reducedMotion) 0 else 220)),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        ) {
                             LinearProgressIndicator(
-                                progress = { (activeTab.progress.coerceIn(5, 100)) / 100f },
+                                progress = { smoothProgress },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 18.dp)
-                                    .height(2.dp)
-                                    .align(Alignment.BottomCenter),
+                                    .height(2.dp),
                                 color = cs.primary,
                                 trackColor = Color.Transparent
                             )
@@ -1733,9 +1843,13 @@ fun BrowserScreen(
         }
     }
 
-    // Overlays
-    when (overlay) {
-        BrowserOverlay.TABS -> TabSwitcherOverlay(
+    // Smoothly animated full-screen overlays (Tab Switcher & Reader Mode)
+    AnimatedVisibility(
+        visible = overlay == BrowserOverlay.TABS,
+        enter = CryndalMotion.overlayScaleEnter(reducedMotion, lowRamDevice),
+        exit = CryndalMotion.overlayScaleExit(reducedMotion, lowRamDevice)
+    ) {
+        TabSwitcherOverlay(
             tabs = tabs,
             activeTabId = activeTabId,
             canReopenClosedTab = closedTabs.isNotEmpty(),
@@ -1747,6 +1861,24 @@ fun BrowserScreen(
             onCloseAll = viewModel::closeAllTabs,
             onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
         )
+    }
+
+    AnimatedVisibility(
+        visible = overlay == BrowserOverlay.READER && readerData != null,
+        enter = CryndalMotion.modalSlideEnter(reducedMotion, lowRamDevice),
+        exit = CryndalMotion.modalSlideExit(reducedMotion, lowRamDevice)
+    ) {
+        lastReaderData?.let { reader ->
+            ReaderOverlay(
+                data = reader,
+                onShare = { viewModel.shareCurrentPage(context, reader.url) },
+                onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+            )
+        }
+    }
+
+    // Overlays
+    when (overlay) {
 
         BrowserOverlay.MENU -> {
             val isRealPage = activeTab?.url?.let { it.startsWith("http://") || it.startsWith("https://") } == true
@@ -1782,13 +1914,7 @@ fun BrowserScreen(
             )
         }
 
-        BrowserOverlay.READER -> readerData?.let { reader ->
-            ReaderOverlay(
-                data = reader,
-                onShare = { viewModel.shareCurrentPage(context, reader.url) },
-                onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
-            )
-        }
+
 
         BrowserOverlay.BOOKMARKS -> BookmarksSheet(
             items = bookmarks,
@@ -1887,27 +2013,33 @@ fun BrowserScreen(
     }
 
     // Fullscreen HTML5 Video
-    fullscreenView?.let { custom ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black)
-        ) {
-            AndroidView(
-                factory = {
-                    FrameLayout(context).apply {
-                        (custom.parent as? ViewGroup)?.removeView(custom)
-                        addView(
-                            custom,
-                            FrameLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
+    AnimatedVisibility(
+        visible = fullscreenView != null,
+        enter = fadeIn(tween(if (reducedMotion) 0 else 180)),
+        exit = fadeOut(tween(if (reducedMotion) 0 else 140))
+    ) {
+        lastFullscreenView?.let { custom ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = {
+                        FrameLayout(context).apply {
+                            (custom.parent as? ViewGroup)?.removeView(custom)
+                            addView(
+                                custom,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
                             )
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
 
@@ -1917,7 +2049,7 @@ fun BrowserScreen(
         val activeHost = remember(activeUrl) {
             try { Uri.parse(activeUrl).host } catch (_: Exception) { null }
         }
-        val adStats by AdBlock.statsFlow.collectAsState()
+        val adStats by AdBlock.statsFlow.collectAsStateWithLifecycle()
         val siteAllowlisted = remember(activeHost, adStats.allowlistedHosts) {
             AdBlock.isSiteAllowlisted(activeHost)
         }

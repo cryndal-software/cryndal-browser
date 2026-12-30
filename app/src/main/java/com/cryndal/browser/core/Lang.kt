@@ -809,6 +809,7 @@ object Lang {
         "নোটিফিকেশনের অনুমতি দেওয়া হয়নি" to "Notification permission not granted",
         "ট্যাব ধরে রেখে সাজান · ডানে স্লাইড করে বন্ধ করুন" to "Hold to reorder · Swipe right to close",
         "ট্যাব ধরে রেখে সাজান · দুই দিকে স্লাইড করে বন্ধ করুন" to "Hold to reorder · Swipe left or right to close",
+        "তালিকার শেষ" to "End of list",
         "অনিরাপদ HTTP সংযোগ" to "Unencrypted HTTP connection",
         "এই সাইটটি HTTPS ছাড়া সাধারণ HTTP ব্যবহার করছে। নেটওয়ার্কে থাকা অন্য কেউ আপনার তথ্য দেখতে পারে। চালিয়ে যেতে চান?" to "This site uses plain HTTP without HTTPS. Others on the network may see your data. Continue anyway?",
         "এই সাইটে HTTPS কাজ করছে না। সাধারণ HTTP দিয়ে খুলতে চাইলে চালিয়ে যান (এনক্রিপ্টেড নয়)।" to "HTTPS is unavailable for this site. Continue to open it over plain HTTP (not encrypted).",

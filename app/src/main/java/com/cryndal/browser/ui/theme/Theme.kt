@@ -20,6 +20,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
@@ -548,22 +549,24 @@ fun resolveCryndalColors(
         else -> systemDark
     }
     val context = LocalContext.current
-    val scheme = if (materialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val raw = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        polishDynamicScheme(raw, isDark)
-    } else {
-        when (effectiveMode) {
-            ThemeMode.SATA -> if (isDark) SataDarkColors else SataLightColors
-            ThemeMode.AMOLED -> AmoledDarkColors
-            ThemeMode.DARK -> CryndalDarkColors
-            ThemeMode.BLUE -> if (isDark) BlueDarkColors else BlueLightColors
-            ThemeMode.RED -> if (isDark) RedDarkColors else RedLightColors
-            ThemeMode.ORANGE -> if (isDark) OrangeDarkColors else OrangeLightColors
-            ThemeMode.GREEN -> if (isDark) GreenDarkColors else GreenLightColors
-            ThemeMode.PURPLE -> if (isDark) PurpleDarkColors else PurpleLightColors
-            ThemeMode.LIGHT -> CryndalLightColors
-            ThemeMode.FORCE -> CryndalDarkColors
-            else -> if (isDark) CryndalDarkColors else CryndalLightColors
+    val scheme = remember(context, effectiveMode, materialYou, isDark) {
+        if (materialYou && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val raw = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            polishDynamicScheme(raw, isDark)
+        } else {
+            when (effectiveMode) {
+                ThemeMode.SATA -> if (isDark) SataDarkColors else SataLightColors
+                ThemeMode.AMOLED -> AmoledDarkColors
+                ThemeMode.DARK -> CryndalDarkColors
+                ThemeMode.BLUE -> if (isDark) BlueDarkColors else BlueLightColors
+                ThemeMode.RED -> if (isDark) RedDarkColors else RedLightColors
+                ThemeMode.ORANGE -> if (isDark) OrangeDarkColors else OrangeLightColors
+                ThemeMode.GREEN -> if (isDark) GreenDarkColors else GreenLightColors
+                ThemeMode.PURPLE -> if (isDark) PurpleDarkColors else PurpleLightColors
+                ThemeMode.LIGHT -> CryndalLightColors
+                ThemeMode.FORCE -> CryndalDarkColors
+                else -> if (isDark) CryndalDarkColors else CryndalLightColors
+            }
         }
     }
     return scheme to isDark

@@ -23,18 +23,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
@@ -67,7 +62,9 @@ import com.cryndal.browser.ui.passwords.PasswordsScreen
 import com.cryndal.browser.ui.player.PlayerActivity
 import com.cryndal.browser.ui.profile.ProfileScreen
 import com.cryndal.browser.ui.settings.SettingsScreen
+import com.cryndal.browser.ui.theme.CryndalMotion
 import com.cryndal.browser.ui.theme.CryndalTheme
+import com.cryndal.browser.ui.theme.rememberMotionPrefs
 import com.cryndal.browser.ui.theme.resolveCryndalColors
 import com.cryndal.browser.ui.watch.WatchScreen
 import com.cryndal.browser.watch.WatchUrlGuard
@@ -110,9 +107,9 @@ class MainActivity : ComponentActivity() {
     @androidx.compose.runtime.Composable
     private fun StartupContent() {
         run {
-            val themeMode by viewModel.themeMode.collectAsState()
-            val materialYou by viewModel.materialYou.collectAsState()
-            val langCode by Lang.langFlow.collectAsState()
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val materialYou by viewModel.materialYou.collectAsStateWithLifecycle()
+            val langCode by Lang.langFlow.collectAsStateWithLifecycle()
             val (_, isDark) = resolveCryndalColors(themeMode, materialYou)
 
             var pendingPermDownload by remember { mutableStateOf<PendingDownloadPerm?>(null) }
@@ -266,7 +263,7 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     val navController = rememberNavController()
-                    val pendingWatchFocus by viewModel.pendingWatchMonitorFocus.collectAsState()
+                    val pendingWatchFocus by viewModel.pendingWatchMonitorFocus.collectAsStateWithLifecycle()
                     LaunchedEffect(pendingWatchFocus) {
                         val focusId = pendingWatchFocus
                         if (!focusId.isNullOrBlank()) {
@@ -276,7 +273,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    val pendingBannerRoute by viewModel.pendingBannerRoute.collectAsState()
+                    val pendingBannerRoute by viewModel.pendingBannerRoute.collectAsStateWithLifecycle()
                     LaunchedEffect(pendingBannerRoute) {
                         val target = pendingBannerRoute
                         if (!target.isNullOrBlank()) {
@@ -296,17 +293,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    val (reducedMotion, lowRamDevice) = rememberMotionPrefs()
                     NavHost(
                         navController = navController,
                         startDestination = BrowserRoute,
-                        enterTransition = {
-                            slideInHorizontally(tween(160)) { it / 6 } + fadeIn(tween(140))
-                        },
-                        exitTransition = { fadeOut(tween(120)) },
-                        popEnterTransition = { fadeIn(tween(140)) },
-                        popExitTransition = {
-                            slideOutHorizontally(tween(150)) { it / 6 } + fadeOut(tween(130))
-                        }
+                        enterTransition = { CryndalMotion.navEnter(reducedMotion, lowRamDevice) },
+                        exitTransition = { CryndalMotion.navExit(reducedMotion, lowRamDevice) },
+                        popEnterTransition = { CryndalMotion.navPopEnter(reducedMotion, lowRamDevice) },
+                        popExitTransition = { CryndalMotion.navPopExit(reducedMotion, lowRamDevice) }
                     ) {
                         composable<BrowserRoute> {
                             BrowserScreen(
@@ -376,8 +370,8 @@ class MainActivity : ComponentActivity() {
 
                         composable<WatchRoute> { backStackEntry ->
                             val route = backStackEntry.toRoute<WatchRoute>()
-                            val tabs by viewModel.tabs.collectAsState()
-                            val activeTabId by viewModel.activeTabId.collectAsState()
+                            val tabs by viewModel.tabs.collectAsStateWithLifecycle()
+                            val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
                             val activeTab = tabs.firstOrNull { it.id == activeTabId }
                             val prefillUrl = if (activeTab != null && !activeTab.isIncognito) {
                                 WatchUrlGuard.sanitizeUrl(activeTab.url).orEmpty()
