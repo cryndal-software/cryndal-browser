@@ -676,7 +676,8 @@ fun MediaPickerSheet(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 180.dp, max = 380.dp),
+                                .heightIn(min = 180.dp, max = 380.dp)
+                                .blockSheetDismissOnScroll(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(videos, key = { it.url }) { m ->
@@ -706,7 +707,8 @@ fun MediaPickerSheet(
                             columns = GridCells.Fixed(2),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 200.dp, max = 400.dp),
+                                .heightIn(min = 200.dp, max = 400.dp)
+                                .blockSheetDismissOnScroll(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
@@ -736,7 +738,8 @@ fun MediaPickerSheet(
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 180.dp, max = 320.dp),
+                                .heightIn(min = 180.dp, max = 320.dp)
+                                .blockSheetDismissOnScroll(),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             itemsIndexed(audios, key = { idx, item -> "${item.url}_$idx" }) { idx, m ->
@@ -773,7 +776,8 @@ fun MediaPickerSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 160.dp, max = 380.dp),
+                            .heightIn(min = 160.dp, max = 380.dp)
+                            .blockSheetDismissOnScroll(),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         items(files, key = { it.url }) { m ->
@@ -2506,6 +2510,7 @@ fun SiteSecuritySheet(
                 .fillMaxWidth()
                 .widthIn(max = 600.dp)
                 .align(Alignment.CenterHorizontally)
+                .blockSheetDismissOnScroll()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),

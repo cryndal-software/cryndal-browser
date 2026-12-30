@@ -119,6 +119,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -135,6 +138,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -1373,6 +1377,7 @@ private fun ToolsHubContent(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(max = 420.dp)
+            .blockSheetDismissOnScroll()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1382,6 +1387,28 @@ private fun ToolsHubContent(
         ToolsHubSection(Lang.t("ট্যাব ও সাইট ইউটিলিটি"), tabAndSiteTools, onPick)
         Spacer(Modifier.height(4.dp))
     }
+}
+
+/**
+ * Consumes leftover vertical scroll and fling velocity from scrollable lists
+ * inside a [ModalBottomSheet] so scrolling back up to the top (or overscrolling)
+ * never accidentally dismisses the sheet. Dragging the handle/header, tapping the
+ * scrim, or pressing Back still dismisses the sheet normally.
+ */
+internal fun Modifier.blockSheetDismissOnScroll(): Modifier =
+    this.nestedScroll(SheetScrollBlockerConnection)
+
+private val SheetScrollBlockerConnection = object : NestedScrollConnection {
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource
+    ): Offset = Offset(0f, available.y)
+
+    override suspend fun onPostFling(
+        consumed: Velocity,
+        available: Velocity
+    ): Velocity = Velocity(0f, available.y)
 }
 
 @Composable
@@ -1908,7 +1935,8 @@ fun BookmarksSheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1941,7 +1969,9 @@ fun BookmarksSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.height(360.dp),
+                    modifier = Modifier
+                        .blockSheetDismissOnScroll()
+                        .height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.url }) { rec ->
@@ -1989,7 +2019,8 @@ fun HistorySheet(
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2030,7 +2061,9 @@ fun HistorySheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.height(360.dp),
+                    modifier = Modifier
+                        .blockSheetDismissOnScroll()
+                        .height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.url }) { rec ->
@@ -2173,7 +2206,9 @@ fun DownloadsSheet(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 430.dp),
+                    modifier = Modifier
+                        .blockSheetDismissOnScroll()
+                        .heightIn(max = 430.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(showActive, key = { it.id }) { task ->
@@ -2518,7 +2553,8 @@ fun SavedPagesSheet(
     onDismiss: () -> Unit
 ) {
     val fmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.US) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2538,7 +2574,9 @@ fun SavedPagesSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.height(360.dp),
+                    modifier = Modifier
+                        .blockSheetDismissOnScroll()
+                        .height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(pages, key = { it.id }) { p ->
@@ -2590,7 +2628,8 @@ fun ResourceSnifferSheet(
         if (filter == "all") items else items.filter { it.kind == filter }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2632,7 +2671,9 @@ fun ResourceSnifferSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.height(360.dp),
+                    modifier = Modifier
+                        .blockSheetDismissOnScroll()
+                        .height(360.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.url }) { res ->
@@ -2702,7 +2743,8 @@ fun NetworkLogSheet(
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2733,7 +2775,9 @@ fun NetworkLogSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.height(380.dp),
+                    modifier = Modifier
+                        .blockSheetDismissOnScroll()
+                        .height(380.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(logs, key = { it.id }) { entry ->
@@ -3269,7 +3313,8 @@ fun AiAssistantSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 380.dp),
+                            .heightIn(max = 380.dp)
+                            .blockSheetDismissOnScroll(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(savedChats, key = { it.id }) { session ->
@@ -3346,7 +3391,8 @@ fun AiAssistantSheet(
                 state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f, fill = false),
+                    .weight(1f, fill = false)
+                    .blockSheetDismissOnScroll(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
             // Expandable Custom API Provider Configure Card
@@ -4468,7 +4514,9 @@ fun ExtractedLinksSheet(
                 )
             } else {
                 LazyColumn(
-                    modifier = Modifier.heightIn(max = 400.dp),
+                    modifier = Modifier
+                        .blockSheetDismissOnScroll()
+                        .heightIn(max = 400.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filtered, key = { it.url }) { item ->

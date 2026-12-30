@@ -558,7 +558,8 @@ private fun AutofillPickerSheet(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 380.dp),
+                        .heightIn(max = 380.dp)
+                        .blockSheetDismissOnScroll(),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(
