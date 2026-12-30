@@ -349,12 +349,18 @@ object Notify {
         } else {
             ""
         }
-        val speedPart = if (!task.paused && task.speed > 0) " · ${Downloader.sizeText(task.speed)}/s" else ""
-        val etaPart = if (!task.paused && task.etaText().isNotEmpty()) " · ${task.etaText()}" else ""
+        val isWaiting = task.waitingForNetwork && !task.paused
+        val speedPart = if (!task.paused && !isWaiting && task.speed > 0) " · ${Downloader.sizeText(task.speed)}/s" else ""
+        val etaPart = if (!task.paused && !isWaiting && task.etaText().isNotEmpty()) " · ${task.etaText()}" else ""
 
         val content = when {
             task.paused -> buildString {
                 append(Lang.t("বিরতি দেওয়া হয়েছে"))
+                if (percent >= 0) append(" · $percent%")
+                if (sizeProgress.isNotEmpty()) append(" · $sizeProgress")
+            }
+            isWaiting -> buildString {
+                append(Lang.t("নেটওয়ার্কের অপেক্ষায়…"))
                 if (percent >= 0) append(" · $percent%")
                 if (sizeProgress.isNotEmpty()) append(" · $sizeProgress")
             }
@@ -386,14 +392,14 @@ object Notify {
 
         return builder(context)
             .setSmallIcon(
-                if (task.paused) android.R.drawable.ic_media_pause else android.R.drawable.stat_sys_download
+                if (task.paused || isWaiting) android.R.drawable.ic_media_pause else android.R.drawable.stat_sys_download
             )
             .setContentTitle(title)
             .setContentText(content)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
-            .setProgress(100, percent.coerceAtLeast(0), !task.paused && percent < 0)
+            .setProgress(100, percent.coerceAtLeast(0), !task.paused && !isWaiting && percent < 0)
             .setContentIntent(openIntent(context))
             .addAction(pauseIcon, pauseLabel, pausePi)
             .addAction(android.R.drawable.ic_menu_close_clear_cancel, Lang.t("বাতিল"), cancelPi)

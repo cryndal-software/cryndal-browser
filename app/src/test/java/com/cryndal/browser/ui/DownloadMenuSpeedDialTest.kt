@@ -179,4 +179,83 @@ class DownloadMenuSpeedDialTest {
         assertNotNull("Tokenized query should find older visited URL among 500 history entries", matched)
         assertEquals("github.com/org/repo-499/blob/main/File499.kt", matched!!.subtitle)
     }
+
+    @Test
+    fun downloader_normalizesGitHubCodeUrls_andPreservesCodeFileFormats() {
+        assertEquals(
+            "https://raw.githubusercontent.com/user/repo/main/src/MainActivity.kt",
+            Downloader.normalizeGitHubRawUrl("https://github.com/user/repo/blob/main/src/MainActivity.kt")
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/user/repo/main/script.py",
+            Downloader.normalizeGitHubRawUrl("https://github.com/user/repo/blob/main/script.py?raw=true#L10-L20")
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/user/repo/main/Makefile",
+            Downloader.normalizeGitHubRawUrl("https://github.com/user/repo/raw/main/Makefile")
+        )
+        assertEquals(
+            "https://raw.githubusercontent.com/user/repo/main/my%20file.ts?token=abc",
+            Downloader.normalizeGitHubRawUrl("https://github.com/user/repo/blob/main/my%20file.ts?token=abc&plain=1")
+        )
+        assertEquals(
+            "https://github.com/user/repo/releases/download/v1.0/app.apk",
+            Downloader.normalizeGitHubRawUrl("https://github.com/user/repo/releases/download/v1.0/app.apk")
+        )
+
+        // Prevent Android MediaStore from appending .txt to code files served as text/plain
+        assertEquals(
+            "application/octet-stream",
+            Downloader.resolveMediaStoreMime("MainActivity.kt", "text/plain; charset=utf-8")
+        )
+        assertEquals(
+            "application/octet-stream",
+            Downloader.resolveMediaStoreMime("script.py", "text/plain; charset=utf-8")
+        )
+        assertEquals(
+            "application/octet-stream",
+            Downloader.resolveMediaStoreMime("Makefile", "text/plain; charset=utf-8")
+        )
+        assertEquals(
+            "application/octet-stream",
+            Downloader.resolveMediaStoreMime("index.ts", "text/html")
+        )
+        assertEquals("text/plain", Downloader.resolveMediaStoreMime("notes.txt", "text/plain; charset=utf-8"))
+        assertEquals("image/png", Downloader.resolveMediaStoreMime("photo.png", "image/png"))
+
+        // Extensionless code filenames stay intact
+        assertEquals(
+            "Makefile",
+            Downloader.fileName("https://github.com/user/repo/blob/main/Makefile", null, "text/plain")
+        )
+        assertEquals(
+            "App.kt",
+            Downloader.fileName("https://github.com/user/repo/blob/main/App.kt", null, "text/plain; charset=utf-8")
+        )
+
+        // Build download prompt from a GitHub blob URL should target raw file with exact name
+        val prompt = BrowserViewModel.buildPendingDownloadPrompt(
+            url = "https://github.com/user/repo/blob/main/src/Helper.rs#L1",
+            ua = null,
+            cd = null,
+            mime = "text/plain; charset=utf-8",
+            length = 0L,
+            isIncognito = false
+        )
+        assertEquals("https://raw.githubusercontent.com/user/repo/main/src/Helper.rs", prompt.url)
+        assertEquals("Helper.rs", prompt.suggestedFileName)
+        assertEquals("raw.githubusercontent.com", prompt.host)
+    }
+
+    @Test
+    fun downloader_parsesContentRangeHeadersForExactResume() {
+        assertEquals(1024L, Downloader.parseContentRangeStart("bytes 1024-4095/8192"))
+        assertEquals(8192L, Downloader.parseContentRangeTotal("bytes 1024-4095/8192"))
+        assertEquals(null, Downloader.parseContentRangeStart("bytes */8192"))
+        assertEquals(8192L, Downloader.parseContentRangeTotal("bytes */8192"))
+        assertEquals(0L, Downloader.parseContentRangeStart("bytes 0-99/*"))
+        assertEquals(null, Downloader.parseContentRangeTotal("bytes 0-99/*"))
+        assertEquals(null, Downloader.parseContentRangeStart("invalid"))
+        assertEquals(null, Downloader.parseContentRangeTotal("invalid"))
+    }
 }

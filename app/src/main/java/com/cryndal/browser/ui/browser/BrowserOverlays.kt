@@ -2278,13 +2278,41 @@ fun DownloadsSheet(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(showActive, key = { it.id }) { task ->
+                        val isWaiting = task.waitingForNetwork && !task.isPaused
+                        val cardContainer = when {
+                            task.isPaused -> cs.secondaryContainer.copy(alpha = 0.45f)
+                            isWaiting -> cs.tertiaryContainer.copy(alpha = 0.48f)
+                            else -> cs.primaryContainer.copy(alpha = 0.42f)
+                        }
+                        val cardBorder = when {
+                            task.isPaused -> cs.secondary.copy(alpha = 0.35f)
+                            isWaiting -> cs.tertiary.copy(alpha = 0.42f)
+                            else -> cs.primary.copy(alpha = 0.35f)
+                        }
+                        val iconBg = when {
+                            task.isPaused -> cs.secondaryContainer
+                            isWaiting -> cs.tertiaryContainer
+                            else -> cs.primaryContainer
+                        }
+                        val iconTint = when {
+                            task.isPaused -> cs.onSecondaryContainer
+                            isWaiting -> cs.onTertiaryContainer
+                            else -> cs.onPrimaryContainer
+                        }
+                        val badgeBg = when {
+                            task.isPaused -> cs.secondaryContainer
+                            isWaiting -> cs.tertiaryContainer
+                            else -> cs.primary
+                        }
+                        val badgeFg = when {
+                            task.isPaused -> cs.onSecondaryContainer
+                            isWaiting -> cs.onTertiaryContainer
+                            else -> cs.onPrimary
+                        }
                         Surface(
                             shape = RoundedCornerShape(18.dp),
-                            color = if (task.isPaused) cs.secondaryContainer.copy(alpha = 0.45f) else cs.primaryContainer.copy(alpha = 0.42f),
-                            border = BorderStroke(
-                                1.dp,
-                                if (task.isPaused) cs.secondary.copy(alpha = 0.35f) else cs.primary.copy(alpha = 0.35f)
-                            ),
+                            color = cardContainer,
+                            border = BorderStroke(1.dp, cardBorder),
                             modifier = Modifier
                                 .animateItem(
                                     fadeInSpec = null,
@@ -2297,14 +2325,14 @@ fun DownloadsSheet(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Surface(
                                         shape = RoundedCornerShape(12.dp),
-                                        color = if (task.isPaused) cs.secondaryContainer else cs.primaryContainer,
+                                        color = iconBg,
                                         modifier = Modifier.size(40.dp)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
                                                 painter = painterResource(fileIconFor(task.name, task.mime)),
                                                 contentDescription = null,
-                                                tint = if (task.isPaused) cs.onSecondaryContainer else cs.onPrimaryContainer,
+                                                tint = iconTint,
                                                 modifier = Modifier.size(20.dp)
                                             )
                                         }
@@ -2318,9 +2346,13 @@ fun DownloadsSheet(
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = if (task.isPaused) Lang.t("বিরতি দেওয়া হয়েছে") else task.phase,
+                                            text = when {
+                                                task.isPaused -> Lang.t("বিরতি দেওয়া হয়েছে")
+                                                isWaiting -> Lang.t("নেটওয়ার্কের অপেক্ষায়…")
+                                                else -> task.phase
+                                            },
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = cs.onSurfaceVariant,
+                                            color = if (isWaiting) cs.onTertiaryContainer else cs.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -2328,13 +2360,13 @@ fun DownloadsSheet(
                                     Spacer(Modifier.width(8.dp))
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
-                                        color = if (task.isPaused) cs.secondaryContainer else cs.primary
+                                        color = badgeBg
                                     ) {
                                         Text(
                                             text = if (task.total > 0) "${task.percent}%" else "···",
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (task.isPaused) cs.onSecondaryContainer else cs.onPrimary,
+                                            color = badgeFg,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                         )
                                     }
@@ -2344,14 +2376,18 @@ fun DownloadsSheet(
                                 if (task.total > 0) {
                                     LinearProgressIndicator(
                                         progress = { task.percent / 100f },
-                                        color = if (task.isPaused) cs.secondary else cs.primary,
+                                        color = when {
+                                            task.isPaused -> cs.secondary
+                                            isWaiting -> cs.tertiary
+                                            else -> cs.primary
+                                        },
                                         trackColor = cs.surfaceContainerHighest,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(7.dp)
                                             .clip(CircleShape)
                                     )
-                                } else if (!task.isPaused) {
+                                } else if (!task.isPaused && !isWaiting) {
                                     LinearProgressIndicator(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -2364,9 +2400,10 @@ fun DownloadsSheet(
 
                                 val totalText = if (task.total > 0) Downloader.sizeText(task.total) else Lang.t("অজানা")
                                 val doneText = Downloader.sizeText(task.done)
-                                val speedText = if (task.isPaused) "0 B/s" else "${Downloader.sizeText(task.speed)}/s"
+                                val speedText = if (task.isPaused || isWaiting) "0 B/s" else "${Downloader.sizeText(task.speed)}/s"
                                 val remainText = when {
                                     task.isPaused -> Lang.t("বিরতি দেওয়া হয়েছে")
+                                    isWaiting -> Lang.t("অপেক্ষায়")
                                     task.etaText.isNotEmpty() -> task.etaText
                                     task.total > 0L -> Lang.t("হিসাব হচ্ছে…")
                                     else -> Lang.t("অজানা")

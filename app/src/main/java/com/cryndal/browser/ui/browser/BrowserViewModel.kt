@@ -346,6 +346,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             explicitName: String? = null
         ): PendingDownloadPrompt {
             val isData = dataUrlPayload != null || url.startsWith("data:", ignoreCase = true)
+            val effectiveUrl = if (isData) url else Downloader.normalizeGitHubRawUrl(url).ifEmpty { url }
             val effectivePayload = dataUrlPayload ?: if (url.startsWith("data:", ignoreCase = true)) url else null
             val resolvedMime = when {
                 !mime.isNullOrBlank() -> mime.trim()
@@ -361,7 +362,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             val suggested = explicitName?.takeIf { it.isNotBlank() }
                 ?.let { Downloader.sanitizeFileName(it) }
                 ?: Downloader.fileName(
-                    if (isData) "download" else url,
+                    if (isData) "download" else effectiveUrl,
                     cd,
                     resolvedMime.ifEmpty { null }
                 )
@@ -374,13 +375,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 ""
             } else {
                 try {
-                    Uri.parse(url).host.orEmpty()
+                    Uri.parse(effectiveUrl).host.orEmpty()
                 } catch (_: Exception) {
                     ""
                 }
             }
             return PendingDownloadPrompt(
-                url = if (isData) "data:${resolvedMime.ifEmpty { "file" }}" else url,
+                url = if (isData) "data:${resolvedMime.ifEmpty { "file" }}" else effectiveUrl,
                 ua = ua,
                 cd = cd,
                 mime = resolvedMime.ifEmpty { null },
@@ -7328,9 +7329,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     ) {
         val tab = activeHolder()
         val isIncog = tab?.isIncognito == true
+        val effectiveUrl = if (dataUrlPayload != null || url.startsWith("data:", ignoreCase = true)) {
+            url
+        } else {
+            Downloader.normalizeGitHubRawUrl(url).ifEmpty { url }
+        }
         val finalName = customFileName?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { Downloader.sanitizeFileName(it) }
-            ?: Downloader.fileName(url, cd, mime)
+            ?: Downloader.fileName(effectiveUrl, cd, mime)
 
         if (dataUrlPayload != null || url.startsWith("data:", ignoreCase = true)) {
             val payload = dataUrlPayload ?: url
@@ -7339,14 +7345,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return
         }
 
-        val cookieOverride = if (isIncog) cookieForTab(tab, url) else null
+        val cookieOverride = if (isIncog) cookieForTab(tab, effectiveUrl) else null
         val pref = prefs.getString("dlmgr", "builtin") ?: "builtin"
-        val apps = DownloadApps.list(appCtx, url, mime)
+        val apps = DownloadApps.list(appCtx, effectiveUrl, mime)
         if (pref == "builtin" || pref == "internal" || apps.isEmpty()) {
             showDownloadStartBanner(finalName, length)
             Downloader.start(
                 appCtx,
-                url,
+                effectiveUrl,
                 ua,
                 cd,
                 mime,
@@ -7359,13 +7365,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         if (pref != "ask") {
-            if (DownloadApps.open(appCtx, pref, url, mime)) {
+            if (DownloadApps.open(appCtx, pref, effectiveUrl, mime)) {
                 showDownloadStartBanner(finalName, length)
                 return
             }
         }
         _downloadPicker.value = DownloadPickerData(
-            url = url,
+            url = effectiveUrl,
             ua = ua,
             cd = cd,
             mime = mime,
@@ -7389,16 +7395,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun chooseDownloadTarget(data: DownloadPickerData, pkg: String?) {
         _downloadPicker.value = null
+        val effectiveUrl = Downloader.normalizeGitHubRawUrl(data.url).ifEmpty { data.url }
         val finalName = data.customFileName?.takeIf { it.isNotBlank() }
-            ?: Downloader.fileName(data.url, data.cd, data.mime)
+            ?: Downloader.fileName(effectiveUrl, data.cd, data.mime)
         if (pkg == null) {
             val tab = activeHolder()
             val isIncog = tab?.isIncognito == true
-            val cookieOverride = if (isIncog) cookieForTab(tab, data.url) else null
+            val cookieOverride = if (isIncog) cookieForTab(tab, effectiveUrl) else null
             showDownloadStartBanner(finalName, data.length)
             Downloader.start(
                 appCtx,
-                data.url,
+                effectiveUrl,
                 data.ua,
                 data.cd,
                 data.mime,
@@ -7409,7 +7416,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 customFileName = finalName
             )
         } else {
-            if (DownloadApps.open(appCtx, pkg, data.url, data.mime)) {
+            if (DownloadApps.open(appCtx, pkg, effectiveUrl, data.mime)) {
                 showDownloadStartBanner(finalName, data.length)
             }
         }
