@@ -93,3 +93,7 @@ usually approved quickly.
 ---
 
 This document is a project policy, not legal advice.
+
+---
+
+Central brand policy: https://github.com/cryndal-software/brand

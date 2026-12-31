@@ -255,7 +255,7 @@ For security vulnerabilities, please follow [`SECURITY.md`](SECURITY.md) instead
 - **Main Application (`app/`)**: Licensed under the [**Mozilla Public License 2.0 (MPL-2.0)**](LICENSE). Under Section 3.3, the code is also compatible with Secondary Licenses (GPL, LGPL, AGPL).
 - **Optional Helper Plugin (`plugin/`)**: Licensed separately under [**GPL-3.0-or-later**](plugin/LICENSE) because it bundles NewPipeExtractor; see [`plugin/README.md`](plugin/README.md) and [`plugin/NOTICE`](plugin/NOTICE).
 - **Copyright & Attribution**: See [`NOTICE`](NOTICE) for copyright ownership and third-party open-source notices.
-- **Trademarks & Brand Assets**: The **Cryndal** and **Cryndal Browser** names, logos, icons, banners, and the `com.cryndal.browser` application ID are **not** licensed under MPL-2.0 — all rights are reserved by **Cryndal Software**. Redistribution of modified forks must follow [`TRADEMARK.md`](TRADEMARK.md).
+- **Trademarks & Brand Assets**: The **Cryndal** and **Cryndal Browser** names, logos, icons, banners, and the `com.cryndal.browser` application ID are **not** licensed under MPL-2.0 — all rights are reserved by **Cryndal Software**. Redistribution of modified forks must follow [`TRADEMARK.md`](TRADEMARK.md). The central brand policy is maintained at the [Cryndal brand repository](https://github.com/cryndal-software/brand).
 
 ---
 
