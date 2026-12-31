@@ -1,0 +1,10 @@
+- Research Desk: pick up to 8 open tabs and compare them with comparison tables, key differences, pros and cons, executive summaries, fact checks, and clickable [S1] citations.
+- Knowledge Vault: save pages offline with highlights, notes, folders, tags, favorites, search, Markdown/PDF export, and ask Vault AI about saved pages.
+- Cryndal Shield: local protection from phishing, scams and lookalike domains, with a clear warning screen and safe-back option.
+- FormFill: encrypted profiles for name, email, phone and address, one-tap form filling on trusted HTTPS sites, blocked on risky or broken-SSL pages.
+- Proxy & VPN: custom HTTP, HTTPS and SOCKS5 proxies, Orbot (Tor) support, proxy authentication, bypass list, download routing, status checks and quick tests.
+- Web Apps: install any site as a standalone web app with PWA manifest detection, custom name and icon, home screen shortcut and speed dial entry.
+- Link previews and a redesigned home page.
+- Search engines: choose Google, Google AI Mode, DuckDuckGo, Brave, Startpage, Qwant, Ecosia, Mojeek, Swisscows, MetaGer or Bing.
+- Video player preload/buffer options from off to full-video preload, with a low-memory warning.
+- New Home page banner engine with compact hero layout and updated strings in both languages.
