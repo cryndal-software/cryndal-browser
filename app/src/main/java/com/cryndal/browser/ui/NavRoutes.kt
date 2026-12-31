@@ -38,3 +38,15 @@ data class WatchRoute(val focusMonitorId: String? = null)
 
 @Serializable
 data object SiteNotificationsRoute
+
+@Serializable
+data object ProxyVpnRoute
+
+@Serializable
+data object KnowledgeVaultRoute
+
+@Serializable
+data object FormFillRoute
+
+@Serializable
+data object WebAppsRoute

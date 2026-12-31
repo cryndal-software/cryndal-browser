@@ -35,6 +35,7 @@
         <package android:name="com.downloadmanager.android" />
         <package android:name="com.android.chrome" />
         <package android:name="com.google.android.webview" />
+        <package android:name="org.torproject.android" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="https" android:mimeType="*/*" />

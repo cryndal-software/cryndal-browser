@@ -688,7 +688,9 @@ data class AiMessage(
     val modelLabel: String = "",
     val thinkingText: String = "",
     val attachmentNames: List<String> = emptyList(),
-    val isError: Boolean = false
+    val isError: Boolean = false,
+    val citations: List<ResearchCitation> = emptyList(),
+    val isResearchMode: Boolean = false
 )
 
 data class AiChatSession(
@@ -722,6 +724,27 @@ interface AiRepository {
         includePageContext: Boolean = true,
         onStreamChunk: (String) -> Unit
     ): AiResponse
+
+    suspend fun askResearchDesk(
+        config: AiConfigState,
+        researchContext: ResearchContextResult,
+        history: List<AiMessage>,
+        prompt: String,
+        taskType: ResearchTaskType = ResearchTaskType.CUSTOM,
+        onStreamChunk: (String) -> Unit = {}
+    ): AiResponse {
+        val payload = ResearchDeskEngine.buildUntrustedResearchPrompt(researchContext, prompt, taskType)
+        return askPageAssistant(
+            config = config,
+            title = "Cryndal Research Desk",
+            url = "",
+            pageText = "",
+            history = history,
+            prompt = payload,
+            includePageContext = false,
+            onStreamChunk = onStreamChunk
+        )
+    }
 
     suspend fun fetchAvailableModels(config: AiConfigState): ModelFetchResult
 }
@@ -1212,6 +1235,28 @@ class CryndalAiRepository : AiRepository {
         )
     }
 
+    override suspend fun askResearchDesk(
+        config: AiConfigState,
+        researchContext: ResearchContextResult,
+        history: List<AiMessage>,
+        prompt: String,
+        taskType: ResearchTaskType,
+        onStreamChunk: (String) -> Unit
+    ): AiResponse {
+        val textPayload = ResearchDeskEngine.buildUntrustedResearchPrompt(researchContext, prompt, taskType)
+        val recentHistory = history
+            .filter { !it.isError && it.text.isNotBlank() }
+            .takeLast(6)
+
+        return askViaApi(
+            config = config,
+            history = recentHistory,
+            userTextPayload = textPayload,
+            attachments = emptyList(),
+            systemPromptOverride = ResearchDeskEngine.RESEARCH_SYSTEM_PROMPT
+        )
+    }
+
     private fun buildUserPromptWithContext(
         title: String,
         url: String,
@@ -1251,7 +1296,8 @@ class CryndalAiRepository : AiRepository {
         config: AiConfigState,
         history: List<AiMessage>,
         userTextPayload: String,
-        attachments: List<AiAttachment>
+        attachments: List<AiAttachment>,
+        systemPromptOverride: String? = null
     ): AiResponse = withContext(Dispatchers.IO) {
         val apiKey = config.customApiKey.trim()
         if (config.customProvider.requiresApiKey) {
@@ -1261,7 +1307,7 @@ class CryndalAiRepository : AiRepository {
         val modelId = config.customModelId.trim().ifEmpty { config.customProvider.defaultModel }
         require(modelId.isNotEmpty()) { "Select or enter a valid model name." }
 
-        val effectiveSystem = systemPromptFor(config.thinkingLevel)
+        val effectiveSystem = systemPromptOverride ?: systemPromptFor(config.thinkingLevel)
 
         when (config.customProvider) {
             CustomApiProvider.GEMINI_KEY -> callGeminiRest(

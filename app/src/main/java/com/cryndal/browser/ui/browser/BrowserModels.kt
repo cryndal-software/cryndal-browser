@@ -300,6 +300,7 @@ enum class MenuActionId(val defaultTitle: String) {
     // Page 1
     AI_ASSISTANT("AI"),
     CRYNDAL_WATCH("Cryndal Watch"),
+    VPN("VPN"),
     NIGHT_MODE("Night mode"),
     BOOKMARKS("Bookmarks"),
     HISTORY("History"),
@@ -373,7 +374,8 @@ data class TabHolder(
     @Volatile var notifyToken: String? = null,
     @Volatile var shieldToken: String? = null,
     @Volatile var adMarkToken: String? = null,
-    @Volatile var watchPickToken: String? = null
+    @Volatile var watchPickToken: String? = null,
+    @Volatile var autoProxyAuthAttempted: Boolean = false
 )
 
 enum class BrowserToolId {

@@ -47,27 +47,36 @@ import com.cryndal.browser.security.Creds
 import com.cryndal.browser.ui.AdBlockRoute
 import com.cryndal.browser.ui.BrowserRoute
 import com.cryndal.browser.ui.ExtensionsRoute
+import com.cryndal.browser.ui.FormFillRoute
 import com.cryndal.browser.ui.PasswordsRoute
 import com.cryndal.browser.ui.ProfileRoute
+import com.cryndal.browser.ui.ProxyVpnRoute
 import com.cryndal.browser.ui.SettingsRoute
 import com.cryndal.browser.ui.SiteNotificationsRoute
+import com.cryndal.browser.ui.KnowledgeVaultRoute
 import com.cryndal.browser.ui.WatchRoute
+import com.cryndal.browser.ui.WebAppsRoute
 import com.cryndal.browser.ui.adblock.AdBlockScreen
 import com.cryndal.browser.ui.browser.BrowserScreen
 import com.cryndal.browser.ui.browser.BrowserViewModel
 import com.cryndal.browser.ui.browser.PendingDownloadPerm
 import com.cryndal.browser.ui.extensions.ExtensionsScreen
+import com.cryndal.browser.ui.formfill.FormFillScreen
 import com.cryndal.browser.ui.notifications.SiteNotificationsScreen
 import com.cryndal.browser.ui.passwords.PasswordsScreen
 import com.cryndal.browser.ui.player.PlayerActivity
 import com.cryndal.browser.ui.profile.ProfileScreen
+import com.cryndal.browser.ui.settings.ProxyVpnScreen
 import com.cryndal.browser.ui.settings.SettingsScreen
 import com.cryndal.browser.ui.theme.CryndalMotion
 import com.cryndal.browser.ui.theme.CryndalTheme
 import com.cryndal.browser.ui.theme.rememberMotionPrefs
 import com.cryndal.browser.ui.theme.resolveCryndalColors
+import com.cryndal.browser.ui.vault.KnowledgeVaultScreen
 import com.cryndal.browser.ui.watch.WatchScreen
+import com.cryndal.browser.ui.webapps.WebAppsScreen
 import com.cryndal.browser.watch.WatchUrlGuard
+import com.cryndal.browser.webapps.WebAppManifestExtractor
 
 class MainActivity : ComponentActivity() {
 
@@ -286,6 +295,10 @@ class MainActivity : ComponentActivity() {
                                 "adblock" -> AdBlockRoute
                                 "profile" -> ProfileRoute
                                 "passwords" -> PasswordsRoute
+                                "proxy", "vpn" -> ProxyVpnRoute
+                                "vault", "knowledge_vault" -> KnowledgeVaultRoute
+                                "formfill" -> FormFillRoute
+                                "webapps" -> WebAppsRoute
                                 else -> null
                             }
                             if (dest != null) {
@@ -311,7 +324,10 @@ class MainActivity : ComponentActivity() {
                                 onOpenPasswords = { navController.navigate(PasswordsRoute) },
                                 onOpenExtensions = { navController.navigate(ExtensionsRoute) },
                                 onOpenAdBlock = { navController.navigate(AdBlockRoute) },
-                                onOpenWatch = { focusId -> navController.navigate(WatchRoute(focusId)) }
+                                onOpenWatch = { focusId -> navController.navigate(WatchRoute(focusId)) },
+                                onOpenVault = { navController.navigate(KnowledgeVaultRoute) },
+                                onOpenFormFill = { navController.navigate(FormFillRoute) },
+                                onOpenWebApps = { navController.navigate(WebAppsRoute) }
                             )
                         }
 
@@ -325,7 +341,17 @@ class MainActivity : ComponentActivity() {
                                 onOpenExtensions = { navController.navigate(ExtensionsRoute) },
                                 onOpenAdBlock = { navController.navigate(AdBlockRoute) },
                                 onOpenWatch = { navController.navigate(WatchRoute()) },
-                                onOpenSiteNotifications = { navController.navigate(SiteNotificationsRoute) }
+                                onOpenSiteNotifications = { navController.navigate(SiteNotificationsRoute) },
+                                onOpenProxyVpn = { navController.navigate(ProxyVpnRoute) },
+                                onOpenFormFill = { navController.navigate(FormFillRoute) },
+                                onOpenWebApps = { navController.navigate(WebAppsRoute) }
+                            )
+                        }
+
+                        composable<ProxyVpnRoute> {
+                            ProxyVpnScreen(
+                                onBack = { navController.popBackStack() },
+                                onSettingsChanged = { viewModel.onSettingsUpdated() }
                             )
                         }
 
@@ -396,6 +422,49 @@ class MainActivity : ComponentActivity() {
                                 } else null
                             )
                         }
+
+                        composable<KnowledgeVaultRoute> {
+                            val bookmarks by viewModel.bookmarks.collectAsStateWithLifecycle()
+                            val savedPages by viewModel.savedPages.collectAsStateWithLifecycle()
+                            val aiConfig by viewModel.aiConfig.collectAsStateWithLifecycle()
+                            val tabs by viewModel.tabs.collectAsStateWithLifecycle()
+                            val activeTabId by viewModel.activeTabId.collectAsStateWithLifecycle()
+                            val activeTab = tabs.firstOrNull { it.id == activeTabId }
+                            KnowledgeVaultScreen(
+                                bookmarks = bookmarks,
+                                offlinePages = savedPages,
+                                aiConfig = aiConfig,
+                                currentPageTitle = activeTab?.title.orEmpty(),
+                                currentPageUrl = activeTab?.url.orEmpty(),
+                                isCurrentPageIncognito = activeTab?.isIncognito == true,
+                                onSaveCurrentPage = { viewModel.saveCurrentPageToVault() },
+                                onOpenUrl = { url ->
+                                    navController.popBackStack(BrowserRoute, inclusive = false)
+                                    viewModel.openTab(url, incognito = false)
+                                },
+                                onOpenOfflineFile = { path ->
+                                    navController.popBackStack(BrowserRoute, inclusive = false)
+                                    viewModel.openVaultOfflineFile(path)
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable<FormFillRoute> {
+                            FormFillScreen(
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable<WebAppsRoute> {
+                            WebAppsScreen(
+                                onLaunchWebApp = { app ->
+                                    navController.popBackStack(BrowserRoute, inclusive = false)
+                                    viewModel.launchWebApp(app)
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
                     }
                 }
             }
@@ -458,6 +527,11 @@ class MainActivity : ComponentActivity() {
         if (scheme != "http" && scheme != "https") return
         val url = data.toString()
         if (!isSafeHttpUrl(url)) return
+        val webAppId = intent.getStringExtra(WebAppManifestExtractor.EXTRA_WEB_APP_ID)
+        if (!webAppId.isNullOrBlank()) {
+            viewModel.launchWebAppById(webAppId, url)
+            return
+        }
         val prefs = PrefsStore.prefs(this)
         if (!isLaunch && !prefs.getBoolean("newtab", true)) {
             viewModel.go(url)

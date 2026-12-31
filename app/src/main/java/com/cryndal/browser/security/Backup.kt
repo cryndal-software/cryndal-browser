@@ -19,8 +19,10 @@ import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
 import com.cryndal.browser.extensions.ExtensionsEngine
+import com.cryndal.browser.vault.KnowledgeVaultStore
 import com.cryndal.browser.watch.WatchScheduler
 import com.cryndal.browser.watch.WatchStore
+import com.cryndal.browser.webapps.WebAppStore
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -147,6 +149,31 @@ object Backup {
             }
         }
 
+        if (options.bookmarksAndSites || options.tabsAndAi) {
+            val vaultArr = KnowledgeVaultStore.exportBackupJson(context)
+            if (vaultArr.length() > 0) {
+                payload.put("knowledge_vault", vaultArr)
+            }
+        }
+
+        if (options.settings) {
+            payload.put("cryndal_shield", CryndalShield.exportBackupJson(context))
+        }
+
+        if (options.passwords || options.profile) {
+            val ffArr = FormFillStore.exportBackupJson(context)
+            if (ffArr.length() > 0) {
+                payload.put("formfill_profiles", ffArr)
+            }
+        }
+
+        if (options.bookmarksAndSites || options.settings) {
+            val webAppsArr = WebAppStore.exportBackupJson(context)
+            if (webAppsArr.length() > 0) {
+                payload.put("web_apps", webAppsArr)
+            }
+        }
+
         Creds.writeWrapped(out, "full", payload, passphrase)
     }
 
@@ -263,6 +290,22 @@ object Backup {
         o.optJSONArray("watch_monitors")?.let { watchArr ->
             WatchStore.restoreBackupJson(context, watchArr)
             WatchScheduler.sync(context)
+        }
+
+        o.optJSONArray("knowledge_vault")?.let { kvArr ->
+            KnowledgeVaultStore.restoreBackupJson(context, kvArr, savedPagesDir)
+        }
+
+        o.optJSONObject("cryndal_shield")?.let { shieldObj ->
+            CryndalShield.restoreBackupJson(context, shieldObj)
+        }
+
+        o.optJSONArray("formfill_profiles")?.let { ffArr ->
+            FormFillStore.restoreBackupJson(context, ffArr)
+        }
+
+        o.optJSONArray("web_apps")?.let { waArr ->
+            WebAppStore.restoreBackupJson(context, waArr)
         }
 
         return intArrayOf(

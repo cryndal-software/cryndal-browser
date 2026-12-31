@@ -40,7 +40,9 @@ internal object PinnedHttpClient {
         val etag: String? = null,
         val lastModified: String? = null,
         val retryAfter: String? = null,
-        val xRobotsTag: String? = null
+        val xRobotsTag: String? = null,
+        val contentType: String? = null,
+        val rawBytes: ByteArray = ByteArray(0)
     )
 
     private val FORBIDDEN_REQUEST_HEADERS = setOf(
@@ -62,7 +64,8 @@ internal object PinnedHttpClient {
         body: String = "",
         maxResponseBytes: Int,
         connectTimeoutMs: Int = 10_000,
-        readTimeoutMs: Int = 12_000
+        readTimeoutMs: Int = 12_000,
+        allowHttpsDowngrade: Boolean = false
     ): Response {
         var currentUrl = urlStr.trim()
         var currentHeaders = headers
@@ -85,7 +88,7 @@ internal object PinnedHttpClient {
             if (nextProto != "http" && nextProto != "https") {
                 throw SecurityException("Blocked redirect scheme")
             }
-            if (curProto == "https" && nextProto == "http") {
+            if (!allowHttpsDowngrade && curProto == "https" && nextProto == "http") {
                 throw SecurityException("Blocked HTTPS downgrade redirect")
             }
             val nextUrl = nextParsed.toString()
@@ -213,6 +216,7 @@ internal object PinnedHttpClient {
             var lastModifiedHeader: String? = null
             var retryAfterHeader: String? = null
             var xRobotsHeader: String? = null
+            var contentTypeHeader: String? = null
             for (i in 1 until lines.size) {
                 val line = lines[i]
                 val colon = line.indexOf(':')
@@ -227,15 +231,17 @@ internal object PinnedHttpClient {
                     "last-modified" -> lastModifiedHeader = value
                     "retry-after" -> retryAfterHeader = value
                     "x-robots-tag" -> xRobotsHeader = value
+                    "content-type" -> contentTypeHeader = value
                 }
             }
 
-            val respBody = when {
-                safeMethod == "HEAD" || status == 204 || status == 304 || status in 300..399 -> ""
-                isChunked -> readChunkedBounded(input, maxResponseBytes)
-                contentLength >= 0L -> readFixedBounded(input, minOf(contentLength, maxResponseBytes.toLong()).toInt())
-                else -> readUntilEofBounded(input, maxResponseBytes)
+            val respBytes = when {
+                safeMethod == "HEAD" || status == 204 || status == 304 || status in 300..399 -> ByteArray(0)
+                isChunked -> readChunkedBytesBounded(input, maxResponseBytes)
+                contentLength >= 0L -> readFixedBytesBounded(input, minOf(contentLength, maxResponseBytes.toLong()).toInt())
+                else -> readUntilEofBytesBounded(input, maxResponseBytes)
             }
+            val respBody = if (respBytes.isEmpty()) "" else String(respBytes, StandardCharsets.UTF_8)
 
             return Response(
                 status = status,
@@ -246,7 +252,9 @@ internal object PinnedHttpClient {
                 etag = etagHeader,
                 lastModified = lastModifiedHeader,
                 retryAfter = retryAfterHeader,
-                xRobotsTag = xRobotsHeader
+                xRobotsTag = xRobotsHeader,
+                contentType = contentTypeHeader,
+                rawBytes = respBytes
             )
         } finally {
             try { activeSocket.close() } catch (_: Exception) {}
@@ -292,7 +300,7 @@ internal object PinnedHttpClient {
         throw IllegalStateException("Response headers missing or too large")
     }
 
-    private fun readFixedBounded(input: InputStream, maxBytes: Int): String {
+    private fun readFixedBytesBounded(input: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)
         var remaining = maxBytes
@@ -302,10 +310,10 @@ internal object PinnedHttpClient {
             out.write(buf, 0, n)
             remaining -= n
         }
-        return out.toString(StandardCharsets.UTF_8.name())
+        return out.toByteArray()
     }
 
-    private fun readUntilEofBounded(input: InputStream, maxBytes: Int): String {
+    private fun readUntilEofBytesBounded(input: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)
         var total = 0
@@ -315,7 +323,7 @@ internal object PinnedHttpClient {
             out.write(buf, 0, n)
             total += n
         }
-        return out.toString(StandardCharsets.UTF_8.name())
+        return out.toByteArray()
     }
 
     private fun readLineAscii(input: InputStream): String? {
@@ -332,7 +340,7 @@ internal object PinnedHttpClient {
         return null
     }
 
-    private fun readChunkedBounded(input: InputStream, maxBytes: Int): String {
+    private fun readChunkedBytesBounded(input: InputStream, maxBytes: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buf = ByteArray(8192)
         var total = 0
@@ -344,7 +352,7 @@ internal object PinnedHttpClient {
             while (remaining > 0) {
                 val toRead = minOf(buf.size, remaining)
                 val n = input.read(buf, 0, toRead)
-                if (n <= 0) return out.toString(StandardCharsets.UTF_8.name())
+                if (n <= 0) return out.toByteArray()
                 val keep = minOf(n, maxBytes - total)
                 if (keep > 0) {
                     out.write(buf, 0, keep)
@@ -354,6 +362,6 @@ internal object PinnedHttpClient {
             }
             readLineAscii(input) // trailing CRLF after chunk
         }
-        return out.toString(StandardCharsets.UTF_8.name())
+        return out.toByteArray()
     }
 }

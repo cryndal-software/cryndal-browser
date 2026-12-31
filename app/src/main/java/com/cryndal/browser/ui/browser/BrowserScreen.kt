@@ -153,10 +153,16 @@ import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.core.ProxyApplyState
+import com.cryndal.browser.core.ProxyManager
 import com.cryndal.browser.media.Downloader
 import com.cryndal.browser.media.Tube
 import com.cryndal.browser.media.Updater
+import com.cryndal.browser.security.Creds
+import com.cryndal.browser.security.FormFillStore
 import com.cryndal.browser.ui.extensions.PendingUserScriptInstallDialog
+import com.cryndal.browser.ui.formfill.FormFillPickerSheet
+import com.cryndal.browser.ui.webapps.InstallWebAppDialog
 import com.cryndal.browser.ui.theme.CryndalMotion
 import com.cryndal.browser.ui.theme.JetBrainsMonoFamily
 import com.cryndal.browser.ui.theme.pressScale
@@ -188,7 +194,10 @@ fun BrowserScreen(
     onOpenPasswords: () -> Unit,
     onOpenExtensions: () -> Unit = {},
     onOpenAdBlock: () -> Unit = {},
-    onOpenWatch: (String?) -> Unit = {}
+    onOpenWatch: (String?) -> Unit = {},
+    onOpenVault: () -> Unit = {},
+    onOpenFormFill: () -> Unit = {},
+    onOpenWebApps: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -212,6 +221,12 @@ fun BrowserScreen(
     val saveCredPrompt by viewModel.saveCredPrompt.collectAsStateWithLifecycle()
     val pendingSsl by viewModel.pendingSsl.collectAsStateWithLifecycle()
     val pendingHttpWarning by viewModel.pendingHttpWarning.collectAsStateWithLifecycle()
+    val pendingShieldWarning by viewModel.pendingShieldWarning.collectAsStateWithLifecycle()
+    val formFillSheetVisible by viewModel.formFillSheetVisible.collectAsStateWithLifecycle()
+    val formFillProfiles by FormFillStore.profiles.collectAsStateWithLifecycle()
+    val linkPreview by viewModel.linkPreview.collectAsStateWithLifecycle()
+    val pendingWebAppInstall by viewModel.pendingWebAppInstall.collectAsStateWithLifecycle()
+    val activeStandaloneWebApp by viewModel.activeStandaloneWebApp.collectAsStateWithLifecycle()
     val httpAuthPrompt by viewModel.httpAuthPrompt.collectAsStateWithLifecycle()
     val linkSheet by viewModel.linkSheet.collectAsStateWithLifecycle()
     val mediaPicker by viewModel.mediaPicker.collectAsStateWithLifecycle()
@@ -283,6 +298,14 @@ fun BrowserScreen(
     val aiModelsStatus by viewModel.aiModelsStatus.collectAsStateWithLifecycle()
     val aiAttachments by viewModel.aiAttachments.collectAsStateWithLifecycle()
     val aiIncludePageContext by viewModel.aiIncludePageContext.collectAsStateWithLifecycle()
+    val aiMode by viewModel.aiMode.collectAsStateWithLifecycle()
+    val researchTabCandidates by viewModel.researchTabCandidates.collectAsStateWithLifecycle()
+    val researchSelectedTabIds by viewModel.researchSelectedTabIds.collectAsStateWithLifecycle()
+    val researchConsentedPrivateIds by viewModel.researchConsentedPrivateIds.collectAsStateWithLifecycle()
+    val researchSources by viewModel.researchSources.collectAsStateWithLifecycle()
+    val researchBudgetPreset by viewModel.researchBudgetPreset.collectAsStateWithLifecycle()
+    val researchMessages by viewModel.researchMessages.collectAsStateWithLifecycle()
+    val researchLoading by viewModel.researchLoading.collectAsStateWithLifecycle()
     val menuItems by viewModel.menuItems.collectAsStateWithLifecycle()
     val userAgentDialog by viewModel.userAgentDialog.collectAsStateWithLifecycle()
     val qrScannerDialog by viewModel.qrScannerDialog.collectAsStateWithLifecycle()
@@ -301,6 +324,9 @@ fun BrowserScreen(
     val pendingWatchSection by viewModel.pendingWatchSection.collectAsStateWithLifecycle()
     val watchMonitors by WatchStore.monitors.collectAsStateWithLifecycle()
     val watchUnreadCount = remember(watchMonitors) { watchMonitors.count { it.hasUnreadChange } }
+    val proxyConfig by ProxyManager.configFlow.collectAsStateWithLifecycle()
+    val vpnConfigured = remember(proxyConfig) { ProxyManager.isServerConfigured(proxyConfig) }
+    val vpnActive = remember(proxyConfig) { ProxyManager.isActive(proxyConfig) }
 
     val (reducedMotion, lowRamDevice) = rememberMotionPrefs()
     val activeTab = remember(tabs, activeTabId) {
@@ -469,6 +495,7 @@ fun BrowserScreen(
             }
             overlay != BrowserOverlay.NONE -> viewModel.setOverlay(BrowserOverlay.NONE)
             viewModel.goBack() -> Unit
+            activeStandaloneWebApp != null -> viewModel.exitStandaloneWebApp()
             else -> {
                 val now = System.currentTimeMillis()
                 if (now - lastBackAt < 2000L) {
@@ -498,9 +525,10 @@ fun BrowserScreen(
     val topDocked = !topAutoHides || onHomePage
     val bottomDocked = !bottomAutoHides || onHomePage
 
-    val effectiveTopVisible = !isFullscreenBrowser &&
+    val inStandaloneWebApp = activeStandaloneWebApp != null
+    val effectiveTopVisible = !isFullscreenBrowser && !inStandaloneWebApp &&
         (onHomePage || topBarVisible || findVisible || isUrlFocused || activeTab?.isLoading == true)
-    val effectiveBottomVisible = !isFullscreenBrowser && !findVisible && !isImeVisible && (onHomePage || bottomBarVisible)
+    val effectiveBottomVisible = !isFullscreenBrowser && !inStandaloneWebApp && !findVisible && !isImeVisible && (onHomePage || bottomBarVisible)
 
     val topFractionState = animateFloatAsState(
         targetValue = if (effectiveTopVisible) 1f else 0f,
@@ -552,6 +580,26 @@ fun BrowserScreen(
                 if (markAdActive) viewModel.stopMarkAsAd() else viewModel.startMarkAsAd()
             }
             MenuActionId.CRYNDAL_WATCH -> onOpenWatch(null)
+            MenuActionId.VPN -> {
+                val result = ProxyManager.toggleQuickVpn(context)
+                if (!result.configured) {
+                    Toast.makeText(
+                        context,
+                        Lang.t("আগে সেটিংস থেকে VPN / প্রক্সি সার্ভার সেট করুন"),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    onOpenSettings()
+                } else {
+                    val msg = when {
+                        result.enabled -> "${Lang.t("VPN চালু হয়েছে")} · ${result.endpoint}"
+                        result.state is ProxyApplyState.Unsupported -> result.state.reason
+                        result.state is ProxyApplyState.Error -> result.state.reason
+                        else -> Lang.t("VPN বন্ধ করা হয়েছে")
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    viewModel.onSettingsUpdated()
+                }
+            }
             MenuActionId.TEXT_SIZE -> viewModel.setTextSizeDialog(true)
             MenuActionId.CLEAR_DATA -> viewModel.setClearDataDialog(true)
             MenuActionId.DEFAULT_BROWSER -> launchDefaultBrowserSetup()
@@ -853,6 +901,7 @@ fun BrowserScreen(
                                     activeDownloadCount = activeDownloads.size,
                                     activeExtensionsCount = activeExtensionsCount,
                                     watchUnreadCount = watchUnreadCount,
+                                    vpnActive = vpnActive,
                                     isDefaultBrowser = isDefaultBrowser
                                 )
                                 val btnInteraction = remember { MutableInteractionSource() }
@@ -927,8 +976,105 @@ fun BrowserScreen(
                     }
                 )
         ) {
-            // Docked Top Bar (flush Chrome Android 56dp toolbar directly above WebView)
-            if (!isFullscreenBrowser && topDocked) {
+            // Standalone Web App compact header bar
+            if (!isFullscreenBrowser && activeStandaloneWebApp != null) {
+                val app = activeStandaloneWebApp!!
+                val hostLabel = Creds.hostOf(activeTab?.url ?: app.startUrl) ?: app.startUrl
+                Surface(
+                    shape = RectangleShape,
+                    color = cs.surfaceContainerLowest,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .height(52.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = { viewModel.exitStandaloneWebApp() },
+                                modifier = Modifier.testTag("webapp_exit_button")
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_close),
+                                    contentDescription = Lang.t("ব্রাউজারে খুলুন"),
+                                    tint = cs.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 4.dp)
+                            ) {
+                                Text(
+                                    text = app.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = cs.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = hostLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = cs.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.refreshActivePage() },
+                                modifier = Modifier.testTag("webapp_refresh_button")
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_refresh),
+                                    contentDescription = Lang.t("রিলোড"),
+                                    tint = cs.onSurface,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = { viewModel.exitStandaloneWebApp() },
+                                modifier = Modifier.testTag("webapp_open_in_browser_button")
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_open_in_new),
+                                    contentDescription = Lang.t("ব্রাউজারে খুলুন"),
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = cs.outlineVariant.copy(alpha = 0.45f),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = activeTab?.isLoading == true,
+                            enter = fadeIn(tween(if (reducedMotion) 0 else 100)),
+                            exit = fadeOut(tween(if (reducedMotion) 0 else 220)),
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { smoothProgress },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(2.dp),
+                                color = cs.primary,
+                                trackColor = cs.surfaceContainerHighest.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
+                }
+            } else if (!isFullscreenBrowser && topDocked) {
                 Surface(
                     shape = RectangleShape,
                     color = cs.surfaceContainerLowest,
@@ -978,7 +1124,7 @@ fun BrowserScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .then(if (!isFullscreenBrowser && !topDocked) Modifier.statusBarsPadding() else Modifier)
+                    .then(if (!isFullscreenBrowser && !topDocked && !inStandaloneWebApp) Modifier.statusBarsPadding() else Modifier)
                     .consumeWindowInsets(consumedWebViewInsets)
             ) {
                 // Active WebView Host (isolated so progress/badge updates never recompose WebView)
@@ -1761,7 +1907,7 @@ fun BrowserScreen(
             }
 
             // Bottom Bar in Column flow so it never overlaps website bottom/login buttons
-            if (!hideBottomBarPermanently && !isFullscreenBrowser && !findVisible) {
+            if (!hideBottomBarPermanently && !isFullscreenBrowser && !inStandaloneWebApp && !findVisible) {
                 if (bottomDocked) {
                     if (!isImeVisible) {
                         Surface(
@@ -1797,7 +1943,7 @@ fun BrowserScreen(
         }
 
         // Floating Top Bar (only when top auto-hide is enabled on web pages)
-        if (!isFullscreenBrowser && !topDocked) {
+        if (!isFullscreenBrowser && !inStandaloneWebApp && !topDocked) {
             AnimatedTopBarContainer(
                 visible = true,
                 fractionState = topFractionState,
@@ -1902,6 +2048,8 @@ fun BrowserScreen(
                 activeDownloadCount = activeDownloads.size,
                 activeExtensionsCount = activeExtensionsCount,
                 watchUnreadCount = watchUnreadCount,
+                vpnConfigured = vpnConfigured,
+                vpnActive = vpnActive,
                 isDefaultBrowser = isDefaultBrowser,
                 onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
                 onOpenProfile = onOpenProfile,
@@ -1923,7 +2071,12 @@ fun BrowserScreen(
                 viewModel.go(u)
             },
             onDelete = viewModel::removeBookmark,
-            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
+            onOpenVault = {
+                viewModel.setOverlay(BrowserOverlay.NONE)
+                onOpenVault()
+            },
+            onSaveToVault = { rec -> viewModel.addBookmarkToVault(rec) }
         )
 
         BrowserOverlay.HISTORY -> HistorySheet(
@@ -1956,7 +2109,12 @@ fun BrowserScreen(
             onOpen = viewModel::openSavedOfflinePage,
             onShare = { page -> viewModel.shareSavedOfflinePage(context, page) },
             onDelete = viewModel::deleteSavedOfflinePage,
-            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
+            onOpenVault = {
+                viewModel.setOverlay(BrowserOverlay.NONE)
+                onOpenVault()
+            },
+            onSaveToVault = { page -> viewModel.addOfflinePageToVault(page) }
         )
 
         BrowserOverlay.RESOURCE_SNIFFER -> ResourceSnifferSheet(
@@ -2006,7 +2164,25 @@ fun BrowserScreen(
             onOpenFreeApiProvider = viewModel::openFreeApiProviderPage,
             onSendPrompt = viewModel::sendAiPrompt,
             onClear = viewModel::clearAiMessages,
-            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) }
+            onDismiss = { viewModel.setOverlay(BrowserOverlay.NONE) },
+            aiMode = aiMode,
+            researchTabCandidates = researchTabCandidates,
+            researchSelectedTabIds = researchSelectedTabIds,
+            researchConsentedPrivateIds = researchConsentedPrivateIds,
+            researchSources = researchSources,
+            researchBudgetPreset = researchBudgetPreset,
+            researchMessages = researchMessages,
+            researchLoading = researchLoading,
+            onSelectAiMode = viewModel::setAiMode,
+            onToggleResearchSource = viewModel::toggleResearchSource,
+            onConsentPrivateResearchSource = viewModel::consentAndAddPrivateResearchSource,
+            onRemoveResearchSource = viewModel::removeResearchSource,
+            onRefreshResearchSources = viewModel::refreshResearchSources,
+            onChangeResearchBudget = viewModel::setResearchBudgetPreset,
+            onSendResearchPrompt = viewModel::sendResearchPrompt,
+            onClearResearchMessages = viewModel::clearResearchMessages,
+            onResearchCitationClick = viewModel::openResearchCitation,
+            onSwitchToTabFromResearch = viewModel::switchToTabFromResearch
         )
 
         else -> Unit
@@ -2096,7 +2272,11 @@ fun BrowserScreen(
             onOpenSource = viewModel::openPageSource,
             onSaveOffline = { viewModel.savePageOffline(context) },
             onClearSiteCookies = { viewModel.clearSiteCookies(activeUrl) },
-            onDismiss = { viewModel.setSiteSecurityVisible(false) }
+            onDismiss = { viewModel.setSiteSecurityVisible(false) },
+            onOpenFormFill = {
+                viewModel.setSiteSecurityVisible(false)
+                viewModel.openFormFillSheet()
+            }
         )
     }
 
@@ -2126,6 +2306,63 @@ fun BrowserScreen(
         )
     }
 
+    pendingShieldWarning?.let { (_, verdict) ->
+        CryndalShieldWarningDialog(
+            verdict = verdict,
+            onGoBack = { viewModel.resolveShieldWarning(proceed = false) },
+            onContinue = { rememberHost ->
+                viewModel.resolveShieldWarning(proceed = true, rememberHost = rememberHost)
+            }
+        )
+    }
+
+    if (formFillSheetVisible) {
+        val trustDecision = remember(activeTab?.url, pendingSsl, pendingShieldWarning) {
+            viewModel.currentFormFillTrustDecision()
+        }
+        FormFillPickerSheet(
+            trustDecision = trustDecision,
+            profiles = formFillProfiles,
+            onFillProfile = { profile ->
+                viewModel.dismissFormFillSheet()
+                viewModel.fillFormWithProfile(profile)
+            },
+            onManageProfiles = {
+                viewModel.dismissFormFillSheet()
+                onOpenFormFill()
+            },
+            onDismiss = viewModel::dismissFormFillSheet
+        )
+    }
+
+    linkPreview?.let { preview ->
+        LinkPreviewSheet(
+            preview = preview,
+            onOpen = { target ->
+                viewModel.dismissLinkPreview()
+                viewModel.go(target)
+            },
+            onOpenNewTab = { target ->
+                viewModel.dismissLinkPreview()
+                viewModel.openTab(target, false)
+            },
+            onDismiss = viewModel::dismissLinkPreview
+        )
+    }
+
+    pendingWebAppInstall?.let { (url, manifest, fav) ->
+        InstallWebAppDialog(
+            initialName = manifest.name,
+            url = url,
+            manifestInfo = manifest,
+            favicon = fav,
+            onConfirm = { name, iconStyle, colorHex, standalone, pinToLauncher ->
+                viewModel.confirmInstallWebApp(name, iconStyle, colorHex, standalone, pinToLauncher)
+            },
+            onDismiss = viewModel::dismissInstallWebAppDialog
+        )
+    }
+
     httpAuthPrompt?.let { auth ->
         HttpAuthDialog(
             prompt = auth,
@@ -2140,7 +2377,8 @@ fun BrowserScreen(
             onOpenNewTab = { url, priv -> viewModel.openTab(url, priv) },
             onDownload = { url -> viewModel.askDownload(url, null, null, viewModel.mediaMime(url, null), 0L) },
             onShare = { url -> viewModel.shareCurrentPage(context, url) },
-            onDismiss = viewModel::dismissLinkSheet
+            onDismiss = viewModel::dismissLinkSheet,
+            onPreviewLink = viewModel::previewLink
         )
     }
 
@@ -2289,7 +2527,9 @@ fun BrowserScreen(
         AddToHomeChoiceDialog(
             onPinToLauncher = viewModel::pinToAndroidHomeScreen,
             onAddToCryndalGrid = viewModel::addCurrentToHome,
-            onDismiss = { viewModel.setAddToHomeDialog(false) }
+            onDismiss = { viewModel.setAddToHomeDialog(false) },
+            onInstallWebApp = viewModel::openInstallWebAppDialog,
+            onManageWebApps = onOpenWebApps
         )
     }
 

@@ -21,10 +21,15 @@ import androidx.work.Configuration
 import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.core.ProxyManager
 import com.cryndal.browser.core.Trace
 import com.cryndal.browser.security.Backup
+import com.cryndal.browser.security.CryndalShield
+import com.cryndal.browser.security.FormFillStore
+import com.cryndal.browser.vault.KnowledgeVaultStore
 import com.cryndal.browser.watch.WatchScheduler
 import com.cryndal.browser.watch.WatchStore
+import com.cryndal.browser.webapps.WebAppStore
 
 class CryndalApp : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration
@@ -44,9 +49,14 @@ class CryndalApp : Application(), Configuration.Provider {
         runSafe("Backup.applyPendingWebViewRestore") { Backup.applyPendingWebViewRestore(this) }
         runSafe("Trace.init") { Trace.init(this) }
         runSafe("Lang.init") { Lang.init(this, PrefsStore.prefs(this)) }
+        runSafe("ProxyManager.init") { ProxyManager.init(this) }
         Thread {
             runSafe("AdBlock.init") { AdBlock.init(this) }
+            runSafe("CryndalShield.init") { CryndalShield.init(this) }
+            runSafe("FormFillStore.init") { FormFillStore.init(this) }
+            runSafe("WebAppStore.init") { WebAppStore.init(this) }
             runSafe("WatchStore.init") { WatchStore.init(this) }
+            runSafe("KnowledgeVaultStore.init") { KnowledgeVaultStore.init(this) }
             runSafe("WatchScheduler.sync") { WatchScheduler.sync(this) }
         }.start()
     }

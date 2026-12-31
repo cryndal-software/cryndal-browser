@@ -89,6 +89,7 @@ import androidx.webkit.WebViewFeature
 import com.cryndal.browser.BuildConfig
 import com.cryndal.browser.MainActivity
 import com.cryndal.browser.R
+import com.cryndal.browser.ai.AiAssistantMode
 import com.cryndal.browser.ai.AiAttachment
 import com.cryndal.browser.ai.AiAttachmentHelper
 import com.cryndal.browser.ai.AiChatSession
@@ -96,8 +97,16 @@ import com.cryndal.browser.ai.AiConfigState
 import com.cryndal.browser.ai.AiMessage
 import com.cryndal.browser.ai.AiRepository
 import com.cryndal.browser.ai.AiThinkingLevel
+import com.cryndal.browser.ai.CitationAction
 import com.cryndal.browser.ai.CryndalAiRepository
 import com.cryndal.browser.ai.CustomApiProvider
+import com.cryndal.browser.ai.ResearchBudgetPreset
+import com.cryndal.browser.ai.ResearchCitation
+import com.cryndal.browser.ai.ResearchDeskEngine
+import com.cryndal.browser.ai.ResearchSource
+import com.cryndal.browser.ai.ResearchSourceStatus
+import com.cryndal.browser.ai.ResearchTabCandidate
+import com.cryndal.browser.ai.ResearchTaskType
 import com.cryndal.browser.core.AdBlock
 import com.cryndal.browser.core.AdBlockDecision
 import com.cryndal.browser.core.ApkProvider
@@ -112,6 +121,7 @@ import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
 import com.cryndal.browser.core.LiveHomeBanner
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.core.ProxyManager
 import com.cryndal.browser.core.WebEngine
 import com.cryndal.browser.extensions.ExtensionsEngine
 import com.cryndal.browser.extensions.PendingScriptInstall
@@ -134,9 +144,23 @@ import com.cryndal.browser.watch.WatchScheduler
 import com.cryndal.browser.watch.WatchSectionCandidate
 import com.cryndal.browser.watch.WatchStore
 import com.cryndal.browser.watch.WatchUrlGuard
+import com.cryndal.browser.preview.LinkPreviewData
+import com.cryndal.browser.preview.LinkPreviewFetcher
+import com.cryndal.browser.security.CryndalShield
+import com.cryndal.browser.security.FormFillEngine
+import com.cryndal.browser.security.FormFillProfile
+import com.cryndal.browser.security.FormFillStore
+import com.cryndal.browser.security.FormFillTrustDecision
 import com.cryndal.browser.security.PinnedHttpClient
+import com.cryndal.browser.security.ShieldVerdict
 import com.cryndal.browser.security.WebSecurity
 import com.cryndal.browser.ui.theme.ThemeMode
+import com.cryndal.browser.vault.KnowledgeVaultEngine
+import com.cryndal.browser.vault.KnowledgeVaultStore
+import com.cryndal.browser.webapps.SavedWebApp
+import com.cryndal.browser.webapps.WebAppManifestExtractor
+import com.cryndal.browser.webapps.WebAppManifestInfo
+import com.cryndal.browser.webapps.WebAppStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -482,6 +506,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _pendingHttpWarning = MutableStateFlow<PendingHttpWarning?>(null)
     val pendingHttpWarning: StateFlow<PendingHttpWarning?> = _pendingHttpWarning.asStateFlow()
 
+    private val _pendingShieldWarning = MutableStateFlow<Pair<String, ShieldVerdict>?>(null)
+    val pendingShieldWarning: StateFlow<Pair<String, ShieldVerdict>?> = _pendingShieldWarning.asStateFlow()
+
+    private val _formFillSheetVisible = MutableStateFlow(false)
+    val formFillSheetVisible: StateFlow<Boolean> = _formFillSheetVisible.asStateFlow()
+
+    private val _linkPreview = MutableStateFlow<LinkPreviewData?>(null)
+    val linkPreview: StateFlow<LinkPreviewData?> = _linkPreview.asStateFlow()
+
+    private val _pendingWebAppInstall = MutableStateFlow<Triple<String, WebAppManifestInfo, Bitmap?>?>(null)
+    val pendingWebAppInstall: StateFlow<Triple<String, WebAppManifestInfo, Bitmap?>?> = _pendingWebAppInstall.asStateFlow()
+
+    private val _activeStandaloneWebApp = MutableStateFlow<SavedWebApp?>(null)
+    val activeStandaloneWebApp: StateFlow<SavedWebApp?> = _activeStandaloneWebApp.asStateFlow()
+
     private val allowedHttpHostsSession = Collections.synchronizedSet(HashSet<String>())
     private val allowedHttpHostsIncognito = Collections.synchronizedSet(HashSet<String>())
     private val httpFallbackOffered = Collections.synchronizedMap(HashMap<String, MutableSet<String>>())
@@ -751,6 +790,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _aiIncludePageContext = MutableStateFlow(true)
     val aiIncludePageContext: StateFlow<Boolean> = _aiIncludePageContext.asStateFlow()
 
+    private val _aiMode = MutableStateFlow(AiAssistantMode.CHAT)
+    val aiMode: StateFlow<AiAssistantMode> = _aiMode.asStateFlow()
+
+    private val _researchSelectedTabIds = MutableStateFlow<Set<String>>(emptySet())
+    val researchSelectedTabIds: StateFlow<Set<String>> = _researchSelectedTabIds.asStateFlow()
+
+    private val _researchConsentedPrivateIds = MutableStateFlow<Set<String>>(emptySet())
+    val researchConsentedPrivateIds: StateFlow<Set<String>> = _researchConsentedPrivateIds.asStateFlow()
+
+    private val _researchSources = MutableStateFlow<List<ResearchSource>>(emptyList())
+    val researchSources: StateFlow<List<ResearchSource>> = _researchSources.asStateFlow()
+
+    private val _researchTabCandidates = MutableStateFlow<List<ResearchTabCandidate>>(emptyList())
+    val researchTabCandidates: StateFlow<List<ResearchTabCandidate>> = _researchTabCandidates.asStateFlow()
+
+    private val _researchBudgetPreset = MutableStateFlow(
+        ResearchBudgetPreset.fromId(prefs.getString("ai_research_budget", ResearchBudgetPreset.BALANCED.id))
+    )
+    val researchBudgetPreset: StateFlow<ResearchBudgetPreset> = _researchBudgetPreset.asStateFlow()
+
+    private val _researchMessages = MutableStateFlow<List<AiMessage>>(emptyList())
+    val researchMessages: StateFlow<List<AiMessage>> = _researchMessages.asStateFlow()
+
+    private val _researchLoading = MutableStateFlow(false)
+    val researchLoading: StateFlow<Boolean> = _researchLoading.asStateFlow()
+
     private val _menuItems = MutableStateFlow<List<MenuConfigItem>>(emptyList())
     val menuItems: StateFlow<List<MenuConfigItem>> = _menuItems.asStateFlow()
 
@@ -856,6 +921,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         syncYouTubeTheme()
         ExtensionsEngine.init(appCtx)
         _activeExtensionsCount.value = ExtensionsEngine.activeCount(appCtx)
+        ProxyManager.applyToWebView(appCtx)
 
         viewModelScope.launch(Dispatchers.IO) {
             AdBlock.init(appCtx)
@@ -1057,7 +1123,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         reloadPrefsLists()
         syncYouTubeTheme()
         refreshExtensionsState()
+        ProxyManager.applyToWebView(appCtx)
         holders.forEach { h ->
+            h.autoProxyAuthAttempted = false
             if (isHomeUrl(h.url)) {
                 h.url = homeUrl()
                 h.title = Lang.t("হোম")
@@ -1375,6 +1443,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 handler?.cancel()
                 return
             }
+            val proxyCreds = ProxyManager.getProxyCredentialsIfMatches(host)
+            if (proxyCreds != null && !tab.autoProxyAuthAttempted) {
+                tab.autoProxyAuthAttempted = true
+                handler.proceed(proxyCreds.first, proxyCreds.second)
+                return
+            }
             _httpAuthPrompt.value = HttpAuthPrompt(
                 host = host,
                 realm = realm.orEmpty(),
@@ -1467,6 +1541,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 if (isMain && isRealPage(u) && isRealPage(tab.url) && !isHomeUrl(tab.url) && shouldBlockTapRedirect(tab, u, uri.host)) {
                     return true
                 }
+                if (isMain && (scheme == "http" || scheme == "https") && CryndalShield.isEnabled(appCtx)) {
+                    val shield = CryndalShield.inspectRedirect(tab.url, u, appCtx)
+                    if (shield.shouldWarn && !CryndalShield.isBypassed(shield.host, tab.isIncognito)) {
+                        _pendingShieldWarning.value = tab.id to shield
+                        return true
+                    }
+                }
                 if (isMain && scheme == "http" && !isHttpHostAllowed(u, tab.isIncognito)) {
                     val host = extractHttpHost(u)
                     if (host.isNotEmpty()) {
@@ -1551,6 +1632,19 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
             val u = url ?: return
+            if ((u.startsWith("http://") || u.startsWith("https://")) && CryndalShield.isEnabled(appCtx)) {
+                val shield = CryndalShield.inspectUrl(u, appCtx)
+                if (shield.shouldWarn && !CryndalShield.isBypassed(shield.host, tab.isIncognito)) {
+                    view?.stopLoading()
+                    tab.isLoading = false
+                    tab.progress = 0
+                    if (_pendingShieldWarning.value?.second?.url != u) {
+                        _pendingShieldWarning.value = tab.id to shield
+                    }
+                    publishTabs()
+                    return
+                }
+            }
             if (u.startsWith("http://") && !isHttpHostAllowed(u, tab.isIncognito)) {
                 val host = extractHttpHost(u)
                 if (host.isNotEmpty()) {
@@ -2252,6 +2346,162 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         tab.webView?.loadUrl(pending.url)
     }
 
+    fun resolveShieldWarning(proceed: Boolean, rememberHost: Boolean = false) {
+        val pending = _pendingShieldWarning.value ?: return
+        _pendingShieldWarning.value = null
+        val (tabId, verdict) = pending
+        if (!proceed) return
+        val tab = holders.firstOrNull { it.id == tabId } ?: activeHolder() ?: return
+        CryndalShield.allowHost(appCtx, verdict.host, tab.isIncognito, rememberHost)
+        _isUrlFocused.value = false
+        _suggestions.value = emptyList()
+        _addressText.value = verdict.url
+        showBars()
+        tab.webView?.loadUrl(verdict.url)
+    }
+
+    fun openFormFillSheet() {
+        FormFillStore.init(appCtx)
+        _formFillSheetVisible.value = true
+    }
+
+    fun dismissFormFillSheet() {
+        _formFillSheetVisible.value = false
+    }
+
+    fun currentFormFillTrustDecision(): FormFillTrustDecision {
+        val tab = activeHolder()
+        val url = tab?.url
+        val shield = url?.let { CryndalShield.inspectUrl(it, appCtx) }
+        return FormFillEngine.checkTrust(url, tab?.sslErrorOrigin, shield)
+    }
+
+    fun fillFormWithProfile(profile: FormFillProfile) {
+        val tab = activeHolder()
+        val wv = activeWebView()
+        if (tab == null || wv == null) return
+        val trust = currentFormFillTrustDecision()
+        if (trust !is FormFillTrustDecision.Allowed) {
+            val reason = (trust as? FormFillTrustDecision.Blocked)?.reasonKey
+                ?: "তথ্য পূরণ করা যায়নি।"
+            _toastEvents.tryEmit(Lang.t(reason))
+            return
+        }
+        val script = FormFillEngine.buildFillScript(trust.origin, profile)
+        wv.evaluateJavascript(script) { raw ->
+            val result = decodeJsString(raw)
+            val count = result.toIntOrNull() ?: 0
+            val msg = when {
+                result == "blocked" -> Lang.t("নিরাপত্তার জন্য এই ফর্মে তথ্য পূরণ বন্ধ রাখা হয়েছে।")
+                count > 0 -> "${Lang.t("পূরণ হয়েছে")}: $count"
+                else -> Lang.t("এই পেজে পূরণ করার মতো ব্যক্তিগত তথ্যের ঘর পাওয়া যায়নি।")
+            }
+            _toastEvents.tryEmit(msg)
+        }
+    }
+
+    fun previewLink(url: String) {
+        val trimmed = url.trim()
+        val domain = Creds.hostOf(trimmed).orEmpty()
+        _linkPreview.value = LinkPreviewData(
+            originalUrl = trimmed,
+            finalUrl = trimmed,
+            domain = domain,
+            title = domain.ifBlank { trimmed },
+            isLoading = true
+        )
+        viewModelScope.launch {
+            val fetched = LinkPreviewFetcher.fetch(appCtx, trimmed)
+            // Only update if user didn't dismiss or start another preview
+            if (_linkPreview.value?.originalUrl == trimmed) {
+                _linkPreview.value = fetched
+            }
+        }
+    }
+
+    fun dismissLinkPreview() {
+        _linkPreview.value = null
+    }
+
+    fun openInstallWebAppDialog() {
+        val h = activeHolder()
+        val wv = activeWebView()
+        val u = h?.url
+        if (h == null || u == null || !isRealPage(u)) {
+            _toastEvents.tryEmit(Lang.t("এই পেজটা হোমে যোগ করা যায় না"))
+            return
+        }
+        val fallbackTitle = h.title.ifBlank { prettyUrl(u) }.take(36)
+        val fav = try { wv?.favicon } catch (_: Exception) { null }
+        if (wv == null) {
+            _pendingWebAppInstall.value = Triple(u, WebAppManifestInfo(name = fallbackTitle, startUrl = u), fav)
+            return
+        }
+        wv.evaluateJavascript(WebAppManifestExtractor.SYNC_METADATA_JS) { raw ->
+            val json = decodeJsString(raw)
+            val manifest = WebAppManifestExtractor.parseManifestJson(json, u, fallbackTitle)
+            _pendingWebAppInstall.value = Triple(u, manifest, fav)
+        }
+    }
+
+    fun dismissInstallWebAppDialog() {
+        _pendingWebAppInstall.value = null
+    }
+
+    fun confirmInstallWebApp(
+        name: String,
+        iconStyle: String,
+        colorHex: String,
+        standalone: Boolean,
+        pinToLauncher: Boolean
+    ) {
+        val pending = _pendingWebAppInstall.value ?: return
+        _pendingWebAppInstall.value = null
+        val (url, manifest, fav) = pending
+        val app = WebAppStore.saveOrUpdate(
+            appCtx,
+            SavedWebApp(
+                name = name,
+                startUrl = manifest.startUrl.ifBlank { url },
+                iconStyle = iconStyle,
+                themeColorHex = colorHex,
+                standalone = standalone,
+                hasManifest = manifest.hasManifest
+            )
+        )
+        if (app == null) {
+            _toastEvents.tryEmit(Lang.t("এই পেজটা হোমে যোগ করা যায় না"))
+            return
+        }
+        if (pinToLauncher) {
+            val pinned = WebAppManifestExtractor.pinShortcutToHome(appCtx, app, fav)
+            _toastEvents.tryEmit(
+                if (pinned) Lang.t("ওয়েব অ্যাপ যোগ হয়েছে") else Lang.t("সেভ হয়েছে — এই লঞ্চারে শর্টকাট পিন সমর্থিত নয়")
+            )
+        } else {
+            _toastEvents.tryEmit(Lang.t("ওয়েব অ্যাপ যোগ হয়েছে"))
+        }
+    }
+
+    fun launchWebAppById(id: String?, fallbackUrl: String?) {
+        val app = WebAppStore.get(appCtx, id)
+        if (app != null) {
+            launchWebApp(app)
+        } else if (!fallbackUrl.isNullOrBlank() && WebSecurity.isSafeHttpUrl(fallbackUrl)) {
+            openTab(fallbackUrl, incognito = false)
+        }
+    }
+
+    fun launchWebApp(app: SavedWebApp) {
+        if (!WebSecurity.isSafeHttpUrl(app.startUrl)) return
+        _activeStandaloneWebApp.value = if (app.standalone) app else null
+        openTab(app.startUrl, incognito = false)
+    }
+
+    fun exitStandaloneWebApp() {
+        _activeStandaloneWebApp.value = null
+    }
+
     private fun extractHttpHost(url: String): String {
         return try {
             Uri.parse(url).host?.trim()?.lowercase(Locale.US).orEmpty()
@@ -2661,6 +2911,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             } catch (_: Exception) {}
         }
         _pendingHttpWarning.value = null
+        _pendingShieldWarning.value = null
         _jsDialogPrompt.value?.let { pending ->
             _jsDialogPrompt.value = null
             try {
@@ -2815,11 +3066,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (_pendingHttpWarning.value?.tabId == id) {
             _pendingHttpWarning.value = null
         }
+        if (_pendingShieldWarning.value?.first == id) {
+            _pendingShieldWarning.value = null
+        }
         httpFallbackOffered.remove(id)
         if (!wasIncognito) {
             deleteThumbFileAsync(id)
         }
         tabNetworkLogs.remove(id)
+        pruneClosedResearchTab(id)
         if (holders.isEmpty()) {
             openTab(null, false)
             if (removedWv != null) {
@@ -2881,6 +3136,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val hadIncognito = holders.any { it.isIncognito }
         holders.forEach { destroyWebView(it.webView, it.isIncognito) }
         holders.clear()
+        clearAllResearchState()
         clearAllThumbFilesAsync()
         if (hadIncognito) clearIncognitoFootprint()
         syncWebNotificationService()
@@ -3214,6 +3470,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 synchronized(httpFallbackOffered) {
                     httpFallbackOffered[active.id]?.remove(navHost)
                 }
+            }
+        }
+        if (active != null && (url.startsWith("http://") || url.startsWith("https://")) && CryndalShield.isEnabled(appCtx)) {
+            val shield = CryndalShield.inspectUrl(url, appCtx)
+            if (shield.shouldWarn && !CryndalShield.isBypassed(shield.host, active.isIncognito)) {
+                _isUrlFocused.value = false
+                _suggestions.value = emptyList()
+                showBars()
+                _pendingShieldWarning.value = active.id to shield
+                return
             }
         }
         if (url.startsWith("http://") && active != null && !isHttpHostAllowed(url, active.isIncognito)) {
@@ -4928,6 +5194,155 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _savedPages.value = list
     }
 
+    // ---- Cryndal Knowledge Vault ----
+
+    /**
+     * Saves the active non-private webpage into Cryndal Knowledge Vault with an offline
+     * archive, extracted readable text, and any currently selected text as an initial highlight.
+     */
+    fun saveCurrentPageToVault() {
+        val wv = activeWebView()
+        val h = activeHolder()
+        if (wv == null || h == null || h.isIncognito || KnowledgeVaultEngine.sanitizeUrl(h.url) == null) {
+            _toastEvents.tryEmit(
+                if (h?.isIncognito == true) {
+                    Lang.t("প্রাইভেট ট্যাব স্বয়ংক্রিয়ভাবে ভল্টে সেভ করা হয় না।")
+                } else {
+                    Lang.t("পেজ ভল্টে সেভ করা যায়নি")
+                }
+            )
+            return
+        }
+        val pageUrl = h.url
+        val pageTitle = h.title.ifBlank { prettyUrl(pageUrl) }
+        val cleanTitle = pageTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim()
+        val fileName = (if (cleanTitle.isEmpty()) "page" else cleanTitle.take(50)) + ".mht"
+        val savedDir = File(appCtx.filesDir, "saved_pages").apply { mkdirs() }
+        val archiveFile = File(savedDir, "page_${System.currentTimeMillis()}.mht")
+
+        wv.evaluateJavascript(KnowledgeVaultEngine.SELECTION_JS) { rawSel ->
+            val selectedQuote = decodeJsString(rawSel)
+            wv.evaluateJavascript(KnowledgeVaultEngine.PAGE_TEXT_EXTRACT_JS) { rawText ->
+                val extractedText = decodeJsString(rawText)
+                wv.saveWebArchive(archiveFile.absolutePath, false) { savedPath ->
+                    viewModelScope.launch(Dispatchers.IO) {
+                        val src = savedPath?.let { File(it) }
+                        val hasArchive = src != null && src.exists() && src.length() > 0L
+                        if (hasArchive && src != null) {
+                            val rec = SavedOfflinePage(
+                                id = UUID.randomUUID().toString(),
+                                title = pageTitle,
+                                url = pageUrl,
+                                fileName = fileName,
+                                filePath = src.absolutePath,
+                                sizeBytes = src.length(),
+                                savedAt = System.currentTimeMillis()
+                            )
+                            val updatedSaved = listOf(rec) + _savedPages.value
+                            saveSavedPages(updatedSaved)
+                        }
+                        val saved = KnowledgeVaultStore.saveOrUpdatePage(
+                            context = appCtx,
+                            title = pageTitle,
+                            url = pageUrl,
+                            extractedText = extractedText,
+                            offlineFileName = if (hasArchive) fileName else null,
+                            offlineFilePath = if (hasArchive) src?.absolutePath else null,
+                            offlineSizeBytes = if (hasArchive) src?.length() else null,
+                            initialHighlightQuote = selectedQuote.takeIf { it.isNotBlank() }
+                        )
+                        withContext(Dispatchers.Main) {
+                            if (saved != null) {
+                                _toastEvents.tryEmit(Lang.t("নলেজ ভল্টে সেভ হয়েছে"))
+                            } else {
+                                _toastEvents.tryEmit(Lang.t("পেজ ভল্টে সেভ করা যায়নি"))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun addBookmarkToVault(rec: PageRecord) {
+        if (KnowledgeVaultEngine.sanitizeUrl(rec.url) == null) {
+            _toastEvents.tryEmit(Lang.t("পেজ ভল্টে সেভ করা যায়নি"))
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = KnowledgeVaultStore.saveOrUpdatePage(
+                context = appCtx,
+                title = rec.title,
+                url = rec.url,
+                folder = "Bookmarks"
+            )
+            withContext(Dispatchers.Main) {
+                if (saved != null) {
+                    _toastEvents.tryEmit(Lang.t("নলেজ ভল্টে সেভ হয়েছে"))
+                } else {
+                    _toastEvents.tryEmit(Lang.t("পেজ ভল্টে সেভ করা যায়নি"))
+                }
+            }
+        }
+    }
+
+    fun addOfflinePageToVault(page: SavedOfflinePage) {
+        if (KnowledgeVaultEngine.sanitizeUrl(page.url) == null) {
+            _toastEvents.tryEmit(Lang.t("পেজ ভল্টে সেভ করা যায়নি"))
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val saved = KnowledgeVaultStore.saveOrUpdatePage(
+                context = appCtx,
+                title = page.title,
+                url = page.url,
+                folder = "Offline",
+                offlineFileName = page.fileName,
+                offlineFilePath = page.filePath,
+                offlineSizeBytes = page.sizeBytes
+            )
+            withContext(Dispatchers.Main) {
+                if (saved != null) {
+                    _toastEvents.tryEmit(Lang.t("নলেজ ভল্টে সেভ হয়েছে"))
+                } else {
+                    _toastEvents.tryEmit(Lang.t("পেজ ভল্টে সেভ করা যায়নি"))
+                }
+            }
+        }
+    }
+
+    /**
+     * Opens a saved offline archive strictly confined inside filesDir/saved_pages.
+     */
+    fun openVaultOfflineFile(filePath: String) {
+        if (filePath.isBlank()) {
+            _toastEvents.tryEmit(Lang.t("ফাইলটা পাওয়া যায়নি"))
+            return
+        }
+        try {
+            val allowedDir = File(appCtx.filesDir, "saved_pages").canonicalFile
+            val target = File(filePath).canonicalFile
+            if (!target.path.startsWith(allowedDir.path + File.separator) || !target.exists() || !target.isFile) {
+                _toastEvents.tryEmit(Lang.t("ফাইলটা পাওয়া যায়নি"))
+                return
+            }
+            _overlay.value = BrowserOverlay.NONE
+            val wv = activeWebView() ?: return
+            wv.loadUrl(Uri.fromFile(target).toString())
+        } catch (_: Exception) {
+            _toastEvents.tryEmit(Lang.t("ফাইলটা পাওয়া যায়নি"))
+        }
+    }
+
+    private fun decodeJsString(raw: String?): String {
+        if (raw.isNullOrEmpty() || raw == "null") return ""
+        return try {
+            JSONArray("[$raw]").optString(0, "")
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     fun toggleFullscreenBrowser() {
         _isFullscreenBrowser.value = !_isFullscreenBrowser.value
     }
@@ -5400,6 +5815,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun openAiAssistant() {
         _overlay.value = BrowserOverlay.AI_ASSISTANT
+        refreshResearchTabCandidates()
         val cfg = _aiConfig.value
         if (cfg.customApiKey.isNotBlank() ||
             !cfg.customProvider.requiresApiKey ||
@@ -5410,6 +5826,309 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         } else {
             _aiAvailableModels.value = cfg.customProvider.quickModels
         }
+    }
+
+    fun setAiMode(mode: AiAssistantMode) {
+        _aiMode.value = mode
+        if (mode == AiAssistantMode.RESEARCH_DESK) {
+            refreshResearchTabCandidates()
+        }
+    }
+
+    fun setResearchBudgetPreset(preset: ResearchBudgetPreset) {
+        _researchBudgetPreset.value = preset
+        prefs.edit().putString("ai_research_budget", preset.id).apply()
+    }
+
+    fun refreshResearchTabCandidates() {
+        val candidates = holders
+            .filter { isRealPage(it.url) }
+            .map { h ->
+                ResearchTabCandidate(
+                    id = h.id,
+                    title = h.title.ifBlank { prettyUrl(h.url) },
+                    url = h.url,
+                    domain = ResearchDeskEngine.extractDomain(h.url),
+                    isIncognito = h.isIncognito,
+                    hasLiveWebView = h.webView != null
+                )
+            }
+        _researchTabCandidates.value = candidates
+
+        // Keep only open, still-real tabs in selection; drop consent if tab vanished
+        val openIds = candidates.map { it.id }.toSet()
+        _researchSelectedTabIds.update { it.intersect(openIds) }
+        _researchConsentedPrivateIds.update { it.intersect(openIds) }
+        _researchSources.update { list ->
+            ResearchDeskEngine.assignSourceLabels(list.filter { it.tabId in openIds })
+        }
+    }
+
+    fun toggleResearchSource(tabId: String) {
+        val currentSelected = _researchSelectedTabIds.value
+        if (tabId in currentSelected) {
+            removeResearchSource(tabId)
+            return
+        }
+        if (currentSelected.size >= ResearchDeskEngine.MAX_SELECTED_SOURCES) {
+            _toastEvents.tryEmit(Lang.t("সর্বোচ্চ ৮টি সোর্স যোগ করা যাবে"))
+            return
+        }
+        val holder = holders.firstOrNull { it.id == tabId } ?: return
+        if (!isRealPage(holder.url)) return
+        // Enforce explicit user consent for private/incognito tabs
+        if (holder.isIncognito && tabId !in _researchConsentedPrivateIds.value) {
+            return
+        }
+        addAndExtractResearchSource(holder)
+    }
+
+    fun consentAndAddPrivateResearchSource(tabId: String) {
+        val holder = holders.firstOrNull { it.id == tabId } ?: return
+        if (!isRealPage(holder.url)) return
+        if (_researchSelectedTabIds.value.size >= ResearchDeskEngine.MAX_SELECTED_SOURCES &&
+            tabId !in _researchSelectedTabIds.value
+        ) {
+            _toastEvents.tryEmit(Lang.t("সর্বোচ্চ ৮টি সোর্স যোগ করা যাবে"))
+            return
+        }
+        _researchConsentedPrivateIds.update { it + tabId }
+        addAndExtractResearchSource(holder)
+    }
+
+    fun removeResearchSource(tabId: String) {
+        _researchSelectedTabIds.update { it - tabId }
+        _researchConsentedPrivateIds.update { it - tabId }
+        _researchSources.update { list ->
+            ResearchDeskEngine.assignSourceLabels(list.filterNot { it.tabId == tabId })
+        }
+    }
+
+    fun refreshResearchSources() {
+        refreshResearchTabCandidates()
+        val selected = _researchSelectedTabIds.value
+        val consented = _researchConsentedPrivateIds.value
+        selected.forEach { tabId ->
+            val h = holders.firstOrNull { it.id == tabId } ?: return@forEach
+            if (!isRealPage(h.url)) return@forEach
+            if (h.isIncognito && tabId !in consented) return@forEach
+            addAndExtractResearchSource(h)
+        }
+    }
+
+    private fun addAndExtractResearchSource(holder: TabHolder) {
+        val tabId = holder.id
+        // Double-check private tab consent invariant
+        if (holder.isIncognito && tabId !in _researchConsentedPrivateIds.value) return
+
+        val url = holder.url
+        val title = holder.title.ifBlank { prettyUrl(url) }
+        val domain = ResearchDeskEngine.extractDomain(url)
+        val wv = holder.webView
+
+        _researchSelectedTabIds.update { it + tabId }
+        val initialStatus = if (wv != null) ResearchSourceStatus.EXTRACTING else ResearchSourceStatus.NOT_LOADED
+        val newEntry = ResearchSource(
+            tabId = tabId,
+            label = "S1",
+            title = title,
+            url = url,
+            domain = domain,
+            isIncognito = holder.isIncognito,
+            rawText = "",
+            status = initialStatus
+        )
+        _researchSources.update { existing ->
+            val updated = existing.filterNot { it.tabId == tabId } + newEntry
+            ResearchDeskEngine.assignSourceLabels(updated)
+        }
+
+        if (wv == null) return
+
+        wv.evaluateJavascript(ResearchDeskEngine.EXTRACTION_JS) { raw ->
+            // Verify tab is still selected and consent wasn't revoked
+            if (tabId !in _researchSelectedTabIds.value) return@evaluateJavascript
+            if (holder.isIncognito && tabId !in _researchConsentedPrivateIds.value) return@evaluateJavascript
+
+            val extracted = try {
+                if (raw.isNullOrEmpty() || raw == "null") "" else JSONArray("[$raw]").optString(0, "")
+            } catch (_: Exception) {
+                ""
+            }
+            val cleaned = ResearchDeskEngine.sanitizeUntrustedText(extracted)
+            _researchSources.update { existing ->
+                val updated = existing.map { src ->
+                    if (src.tabId != tabId) {
+                        src
+                    } else {
+                        src.copy(
+                            title = holder.title.ifBlank { src.title },
+                            url = holder.url.ifBlank { src.url },
+                            domain = ResearchDeskEngine.extractDomain(holder.url.ifBlank { src.url }),
+                            rawText = cleaned,
+                            status = if (cleaned.isBlank()) ResearchSourceStatus.EMPTY else ResearchSourceStatus.READY,
+                            extractedAt = System.currentTimeMillis()
+                        )
+                    }
+                }
+                ResearchDeskEngine.assignSourceLabels(updated)
+            }
+        }
+    }
+
+    fun sendResearchPrompt(prompt: String, taskType: ResearchTaskType = ResearchTaskType.CUSTOM) {
+        val rawPrompt = prompt.trim()
+        if (rawPrompt.isEmpty() || _researchLoading.value) return
+
+        // Enforce private tab consent invariant right before sending
+        val consented = _researchConsentedPrivateIds.value
+        val validSources = ResearchDeskEngine.assignSourceLabels(
+            _researchSources.value.filter { src ->
+                src.tabId in _researchSelectedTabIds.value &&
+                    (!src.isIncognito || src.tabId in consented)
+            }
+        )
+        val readySources = validSources.filter {
+            it.status == ResearchSourceStatus.READY && it.rawText.isNotBlank()
+        }
+        if (readySources.isEmpty()) {
+            _toastEvents.tryEmit(Lang.t("আগে কমপক্ষে একটি প্রস্তুত সোর্স যোগ করুন"))
+            return
+        }
+
+        val cfg = _aiConfig.value
+        if (cfg.customProvider.requiresApiKey && cfg.customApiKey.isBlank()) {
+            _researchMessages.update {
+                it + AiMessage(isUser = true, text = rawPrompt, isResearchMode = true) + AiMessage(
+                    isUser = false,
+                    text = Lang.t("API কী দিয়ে মডেল চালাতে উপরে আপনার Provider ও API Key দিন।"),
+                    isError = true,
+                    isResearchMode = true
+                )
+            }
+            return
+        }
+
+        val budgetTokens = ResearchDeskEngine.effectiveBudgetTokens(
+            preset = _researchBudgetPreset.value,
+            modelId = cfg.customModelId.ifBlank { cfg.customProvider.defaultModel },
+            provider = cfg.customProvider
+        )
+        val contextResult = ResearchDeskEngine.buildResearchContext(
+            sources = validSources,
+            query = rawPrompt,
+            budgetTokens = budgetTokens
+        )
+        val availableCitations = contextResult.preparedSources
+            .filter { it.relevantExcerpt.isNotBlank() && ResearchDeskEngine.sanitizeCitationUrl(it.source.url) != null }
+            .map { prep ->
+                ResearchCitation(
+                    id = prep.source.label,
+                    title = prep.source.title,
+                    url = prep.source.url,
+                    domain = prep.source.domain,
+                    tabId = prep.source.tabId,
+                    isIncognito = prep.source.isIncognito
+                )
+            }
+
+        val priorHistory = _researchMessages.value
+        val userMsg = AiMessage(
+            isUser = true,
+            text = rawPrompt,
+            attachmentNames = availableCitations.map { "${it.id} ${it.domain}" },
+            isResearchMode = true
+        )
+        _researchMessages.update { it + userMsg }
+        _researchLoading.value = true
+
+        viewModelScope.launch {
+            try {
+                val reply = aiRepository.askResearchDesk(
+                    config = cfg,
+                    researchContext = contextResult,
+                    history = priorHistory,
+                    prompt = rawPrompt,
+                    taskType = taskType
+                )
+                val cited = ResearchDeskEngine.extractCitedSources(reply.text, availableCitations)
+                    .ifEmpty { availableCitations }
+                _researchMessages.update {
+                    it + AiMessage(
+                        isUser = false,
+                        text = reply.text,
+                        modelLabel = reply.modelLabel,
+                        thinkingText = reply.thinkingText,
+                        citations = cited,
+                        isResearchMode = true
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e("CryndalAi", "Research Desk request timed out", e)
+                _researchMessages.update {
+                    it + AiMessage(
+                        isUser = false,
+                        text = Lang.t("সময় শেষ হয়ে গেছে, আবার চেষ্টা করুন।"),
+                        isError = true,
+                        isResearchMode = true
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e("CryndalAi", "Research Desk request failed", e)
+                _researchMessages.update {
+                    it + AiMessage(
+                        isUser = false,
+                        text = e.localizedMessage ?: Lang.t("এআই উত্তর পাওয়া যায়নি"),
+                        isError = true,
+                        isResearchMode = true
+                    )
+                }
+            } finally {
+                _researchLoading.value = false
+            }
+        }
+    }
+
+    fun clearResearchMessages() {
+        if (_researchLoading.value) return
+        _researchMessages.value = emptyList()
+    }
+
+    fun openResearchCitation(citation: ResearchCitation) {
+        when (val action = ResearchDeskEngine.resolveCitationAction(citation, _tabs.value)) {
+            is CitationAction.SwitchToTab -> {
+                selectTab(action.tabId)
+            }
+            is CitationAction.OpenNewTab -> {
+                openTab(action.url, incognito = false)
+            }
+            CitationAction.Ignored -> Unit
+        }
+    }
+
+    fun switchToTabFromResearch(tabId: String) {
+        if (holders.any { it.id == tabId }) {
+            selectTab(tabId)
+        }
+    }
+
+    private fun pruneClosedResearchTab(tabId: String) {
+        _researchSelectedTabIds.update { it - tabId }
+        _researchConsentedPrivateIds.update { it - tabId }
+        _researchSources.update { list ->
+            ResearchDeskEngine.assignSourceLabels(list.filterNot { it.tabId == tabId })
+        }
+        _researchTabCandidates.update { list -> list.filterNot { it.id == tabId } }
+    }
+
+    private fun clearAllResearchState() {
+        _researchSelectedTabIds.value = emptySet()
+        _researchConsentedPrivateIds.value = emptySet()
+        _researchSources.value = emptyList()
+        _researchTabCandidates.value = emptyList()
+        _researchMessages.value = emptyList()
     }
 
     fun sendAiPrompt(prompt: String) {

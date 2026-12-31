@@ -152,12 +152,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.cryndal.browser.R
+import com.cryndal.browser.ai.AiAssistantMode
 import com.cryndal.browser.ai.AiAttachment
 import com.cryndal.browser.ai.AiChatSession
 import com.cryndal.browser.ai.AiConfigState
 import com.cryndal.browser.ai.AiMessage
 import com.cryndal.browser.ai.AiThinkingLevel
 import com.cryndal.browser.ai.CustomApiProvider
+import com.cryndal.browser.ai.ResearchBudgetPreset
+import com.cryndal.browser.ai.ResearchCitation
+import com.cryndal.browser.ai.ResearchDeskEngine
+import com.cryndal.browser.ai.ResearchSource
+import com.cryndal.browser.ai.ResearchSourceStatus
+import com.cryndal.browser.ai.ResearchTabCandidate
+import com.cryndal.browser.ai.ResearchTaskType
 import com.cryndal.browser.core.DownloadRecord
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
@@ -823,6 +831,8 @@ fun MainMenuSheet(
     activeDownloadCount: Int,
     activeExtensionsCount: Int = 0,
     watchUnreadCount: Int = 0,
+    vpnConfigured: Boolean = false,
+    vpnActive: Boolean = false,
     isDefaultBrowser: Boolean,
     onDismiss: () -> Unit,
     onOpenProfile: () -> Unit,
@@ -838,11 +848,27 @@ fun MainMenuSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showToolsHub by remember { mutableStateOf(false) }
 
-    val visibleActions = remember(menuItems) {
+    val visibleActions = remember(menuItems, vpnConfigured) {
         val visible = menuItems
             .filter { it.visible && it.id != MenuActionId.SETTINGS }
             .map { it.id }
-        if (visible.isEmpty()) MenuActionId.entries.filter { it != MenuActionId.SETTINGS } else visible
+            .toMutableList()
+        if (!vpnConfigured) {
+            visible.removeAll { it == MenuActionId.VPN }
+        } else {
+            val vpnIdx = visible.indexOf(MenuActionId.VPN)
+            if (vpnIdx >= 10) {
+                visible.removeAt(vpnIdx)
+                visible.add(2.coerceAtMost(visible.size), MenuActionId.VPN)
+            }
+        }
+        if (visible.isEmpty()) {
+            MenuActionId.entries.filter {
+                it != MenuActionId.SETTINGS && (vpnConfigured || it != MenuActionId.VPN)
+            }
+        } else {
+            visible
+        }
     }
     val pages = remember(visibleActions) { visibleActions.chunked(10) }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { pages.size.coerceAtLeast(1) })
@@ -1058,6 +1084,7 @@ fun MainMenuSheet(
                             activeDownloadCount = activeDownloadCount,
                             activeExtensionsCount = activeExtensionsCount,
                             watchUnreadCount = watchUnreadCount,
+                            vpnActive = vpnActive,
                             isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
@@ -1081,6 +1108,7 @@ fun MainMenuSheet(
                             activeDownloadCount = activeDownloadCount,
                             activeExtensionsCount = activeExtensionsCount,
                             watchUnreadCount = watchUnreadCount,
+                            vpnActive = vpnActive,
                             isDefaultBrowser = isDefaultBrowser,
                             modifier = Modifier.weight(1f),
                             onTileClick = { id ->
@@ -1562,6 +1590,7 @@ private fun MenuGridRow(
     isDefaultBrowser: Boolean,
     modifier: Modifier = Modifier,
     watchUnreadCount: Int = 0,
+    vpnActive: Boolean = false,
     onTileClick: (MenuActionId) -> Unit
 ) {
     Row(
@@ -1589,6 +1618,7 @@ private fun MenuGridRow(
                     activeDownloadCount = activeDownloadCount,
                     activeExtensionsCount = activeExtensionsCount,
                     watchUnreadCount = watchUnreadCount,
+                    vpnActive = vpnActive,
                     isDefaultBrowser = isDefaultBrowser
                 )
                 MenuGridTile(
@@ -1632,8 +1662,16 @@ internal fun menuVisualFor(
     activeDownloadCount: Int,
     activeExtensionsCount: Int,
     watchUnreadCount: Int = 0,
+    vpnActive: Boolean = false,
     isDefaultBrowser: Boolean
 ): MenuTileVisual = when (id) {
+    MenuActionId.VPN -> MenuTileVisual(
+        iconRes = R.drawable.ic_shield,
+        label = "VPN",
+        active = vpnActive,
+        enabled = true,
+        badge = if (vpnActive) "ON" else null
+    )
     MenuActionId.NIGHT_MODE -> MenuTileVisual(R.drawable.ic_dark_mode, Lang.t("Night mode"), isDarkTheme, true)
     MenuActionId.BOOKMARKS -> MenuTileVisual(R.drawable.ic_star_border, Lang.t("বুকমার্ক"), false, true)
     MenuActionId.HISTORY -> MenuTileVisual(R.drawable.ic_history, Lang.t("ইতিহাস"), false, true)
@@ -1969,7 +2007,9 @@ fun BookmarksSheet(
     items: List<PageRecord>,
     onOpenUrl: (String) -> Unit,
     onDelete: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenVault: () -> Unit = {},
+    onSaveToVault: (PageRecord) -> Unit = {}
 ) {
     var query by remember { mutableStateOf("") }
     val filtered = remember(items, query) {
@@ -1989,10 +2029,31 @@ fun BookmarksSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
-            Text(
-                text = "${Lang.t("বুকমার্ক")} (${items.size})",
-                style = MaterialTheme.typography.titleLarge
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "${Lang.t("বুকমার্ক")} (${items.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                FilledTonalButton(
+                    onClick = onOpenVault,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("bookmarks_open_vault_button")
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_layers),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(Lang.t("নলেজ ভল্ট"), maxLines = 1)
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             OutlinedTextField(
                 value = query,
@@ -2038,6 +2099,17 @@ fun BookmarksSheet(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(rec.title.ifBlank { rec.url }, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
                                     Text(rec.url, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(
+                                    onClick = { onSaveToVault(rec) },
+                                    modifier = Modifier.testTag("bookmark_save_vault_button")
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_bookmark_add),
+                                        contentDescription = Lang.t("ভল্টে যোগ করুন"),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
                                 IconButton(onClick = { onDelete(rec.url) }) {
                                     Icon(painterResource(R.drawable.ic_delete), contentDescription = Lang.t("মুছে ফেলুন"), modifier = Modifier.size(20.dp))
@@ -2670,7 +2742,9 @@ fun SavedPagesSheet(
     onOpen: (SavedOfflinePage) -> Unit,
     onShare: (SavedOfflinePage) -> Unit,
     onDelete: (SavedOfflinePage) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenVault: () -> Unit = {},
+    onSaveToVault: (SavedOfflinePage) -> Unit = {}
 ) {
     val fmt = remember { SimpleDateFormat("MMM d, HH:mm", Locale.US) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -2683,7 +2757,31 @@ fun SavedPagesSheet(
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
         ) {
-            Text("${Lang.t("Saved pages")} (${pages.size})", style = MaterialTheme.typography.titleLarge)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "${Lang.t("Saved pages")} (${pages.size})",
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f)
+                )
+                FilledTonalButton(
+                    onClick = onOpenVault,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("saved_pages_open_vault_button")
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_layers),
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(Lang.t("নলেজ ভল্ট"), maxLines = 1)
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
             if (pages.isEmpty()) {
                 Text(
@@ -2722,6 +2820,17 @@ fun SavedPagesSheet(
                                         text = "${Downloader.sizeText(p.sizeBytes)} · ${fmt.format(Date(p.savedAt))}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onSaveToVault(p) },
+                                    modifier = Modifier.testTag("saved_page_save_vault_button")
+                                ) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_bookmark_add),
+                                        contentDescription = Lang.t("ভল্টে যোগ করুন"),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(19.dp)
                                     )
                                 }
                                 IconButton(onClick = { onShare(p) }) {
@@ -3054,7 +3163,25 @@ fun AiAssistantSheet(
     onOpenFreeApiProvider: (CustomApiProvider) -> Unit,
     onSendPrompt: (String) -> Unit,
     onClear: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    aiMode: AiAssistantMode = AiAssistantMode.CHAT,
+    researchTabCandidates: List<ResearchTabCandidate> = emptyList(),
+    researchSelectedTabIds: Set<String> = emptySet(),
+    researchConsentedPrivateIds: Set<String> = emptySet(),
+    researchSources: List<ResearchSource> = emptyList(),
+    researchBudgetPreset: ResearchBudgetPreset = ResearchBudgetPreset.BALANCED,
+    researchMessages: List<AiMessage> = emptyList(),
+    researchLoading: Boolean = false,
+    onSelectAiMode: (AiAssistantMode) -> Unit = {},
+    onToggleResearchSource: (String) -> Unit = {},
+    onConsentPrivateResearchSource: (String) -> Unit = {},
+    onRemoveResearchSource: (String) -> Unit = {},
+    onRefreshResearchSources: () -> Unit = {},
+    onChangeResearchBudget: (ResearchBudgetPreset) -> Unit = {},
+    onSendResearchPrompt: (String, ResearchTaskType) -> Unit = { _, _ -> },
+    onClearResearchMessages: () -> Unit = {},
+    onResearchCitationClick: (ResearchCitation) -> Unit = {},
+    onSwitchToTabFromResearch: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -3068,6 +3195,7 @@ fun AiAssistantSheet(
     }
 
     var input by remember { mutableStateOf("") }
+    var researchInput by remember { mutableStateOf("") }
     var showApiSetup by remember(aiConfig.customProvider, aiConfig.customApiKey) {
         mutableStateOf(aiConfig.customProvider.requiresApiKey && aiConfig.customApiKey.isBlank())
     }
@@ -3076,6 +3204,31 @@ fun AiAssistantSheet(
     var showProviderPickerDialog by remember { mutableStateOf(false) }
     var showFreeProvidersDialog by remember { mutableStateOf(false) }
     var showThinkingMenu by remember { mutableStateOf(false) }
+    var showResearchPickerDialog by remember { mutableStateOf(false) }
+
+    val modelSafeMaxTokens = remember(aiConfig.customModelId, aiConfig.customProvider) {
+        ResearchDeskEngine.maxSafeContextTokens(
+            aiConfig.customModelId.ifBlank { aiConfig.customProvider.defaultModel },
+            aiConfig.customProvider
+        )
+    }
+    val effectiveResearchBudget = remember(researchBudgetPreset, aiConfig.customModelId, aiConfig.customProvider) {
+        ResearchDeskEngine.effectiveBudgetTokens(
+            preset = researchBudgetPreset,
+            modelId = aiConfig.customModelId.ifBlank { aiConfig.customProvider.defaultModel },
+            provider = aiConfig.customProvider
+        )
+    }
+    val researchContextPreview = remember(researchSources, researchInput, effectiveResearchBudget) {
+        ResearchDeskEngine.buildResearchContext(
+            sources = researchSources,
+            query = researchInput,
+            budgetTokens = effectiveResearchBudget
+        )
+    }
+    val hasReadyResearchSource = remember(researchSources) {
+        researchSources.any { it.status == ResearchSourceStatus.READY && it.rawText.isNotBlank() }
+    }
 
     var draftProvider by remember(aiConfig.customProvider) { mutableStateOf(aiConfig.customProvider) }
     var draftApiKey by remember(aiConfig.customApiKey) { mutableStateOf(aiConfig.customApiKey) }
@@ -3103,8 +3256,21 @@ fun AiAssistantSheet(
         }
     }
 
-    LaunchedEffect(messages.size, streamingText.length, isLoading, showChatList) {
-        if (!showChatList && (messages.isNotEmpty() || streamingText.isNotBlank() || isLoading)) {
+    LaunchedEffect(
+        aiMode,
+        messages.size,
+        streamingText.length,
+        isLoading,
+        researchMessages.size,
+        researchLoading,
+        showChatList
+    ) {
+        val activeHasItems = if (aiMode == AiAssistantMode.RESEARCH_DESK) {
+            researchMessages.isNotEmpty() || researchLoading
+        } else {
+            messages.isNotEmpty() || streamingText.isNotBlank() || isLoading
+        }
+        if (!showChatList && activeHasItems) {
             val lastIdx = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
             listState.animateScrollToItem(lastIdx)
         }
@@ -3168,29 +3334,45 @@ fun AiAssistantSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
-                    onClick = { showChatList = !showChatList },
-                    modifier = Modifier.testTag("ai_chat_list_button")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_history),
-                        contentDescription = Lang.t("চ্যাট তালিকা"),
-                        tint = if (showChatList) cs.primary else cs.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        showChatList = false
-                        onNewChat()
-                    },
-                    enabled = !isLoading,
-                    modifier = Modifier.testTag("ai_new_chat_button")
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_add),
-                        contentDescription = Lang.t("নতুন চ্যাট"),
-                        tint = cs.primary
-                    )
+                if (aiMode == AiAssistantMode.RESEARCH_DESK) {
+                    if (researchMessages.isNotEmpty()) {
+                        IconButton(
+                            onClick = onClearResearchMessages,
+                            enabled = !researchLoading,
+                            modifier = Modifier.testTag("research_clear_button")
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_delete),
+                                contentDescription = Lang.t("রিসার্চ ইতিহাস মুছুন"),
+                                tint = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    IconButton(
+                        onClick = { showChatList = !showChatList },
+                        modifier = Modifier.testTag("ai_chat_list_button")
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_history),
+                            contentDescription = Lang.t("চ্যাট তালিকা"),
+                            tint = if (showChatList) cs.primary else cs.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            showChatList = false
+                            onNewChat()
+                        },
+                        enabled = !isLoading,
+                        modifier = Modifier.testTag("ai_new_chat_button")
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_add),
+                            contentDescription = Lang.t("নতুন চ্যাট"),
+                            tint = cs.primary
+                        )
+                    }
                 }
                 IconButton(
                     onClick = {
@@ -3404,7 +3586,19 @@ fun AiAssistantSheet(
                 }
             }
 
-            if (showChatList) {
+            if (!showChatList) {
+                AiModeSwitcher(
+                    mode = aiMode,
+                    sourceCount = researchSources.size,
+                    onSelectMode = { next ->
+                        showChatList = false
+                        onSelectAiMode(next)
+                    },
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
+
+            if (showChatList && aiMode == AiAssistantMode.CHAT) {
                 val timeFmt = remember { SimpleDateFormat("MMM d, h:mm a", Locale.getDefault()) }
                 val savedChats = remember(chatSessions) {
                     chatSessions.sortedByDescending { it.updatedAt }
@@ -3706,6 +3900,61 @@ fun AiAssistantSheet(
                 }
             }
 
+            if (aiMode == AiAssistantMode.RESEARCH_DESK) {
+                item(key = "research_header_card") {
+                    ResearchDeskHeaderCard(
+                        sources = researchSources,
+                        contextResult = researchContextPreview,
+                        budgetPreset = researchBudgetPreset,
+                        modelSafeMaxTokens = modelSafeMaxTokens,
+                        onOpenPicker = { showResearchPickerDialog = true },
+                        onRemoveSource = onRemoveResearchSource,
+                        onRefreshSources = onRefreshResearchSources,
+                        onChangeBudgetPreset = onChangeResearchBudget,
+                        onOpenTabForSource = onSwitchToTabFromResearch
+                    )
+                }
+                if (hasReadyResearchSource) {
+                    item(key = "research_quick_actions") {
+                        ResearchQuickActionsRow(
+                            enabled = !researchLoading,
+                            onRunTask = { taskType, taskPrompt ->
+                                onSendResearchPrompt(taskPrompt, taskType)
+                            }
+                        )
+                    }
+                }
+                if (researchMessages.isEmpty() && !researchLoading) {
+                    item(key = "research_empty_state") {
+                        ResearchEmptyState(
+                            hasOpenRealTabs = researchTabCandidates.isNotEmpty(),
+                            onOpenPicker = { showResearchPickerDialog = true }
+                        )
+                    }
+                }
+                items(researchMessages, key = { "rd_${it.id}" }) { rMsg ->
+                    ResearchMessageBubble(
+                        message = rMsg,
+                        onCitationClick = onResearchCitationClick
+                    )
+                }
+                if (researchLoading) {
+                    item(key = "research_loading_indicator") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = Lang.t("চিন্তা করছে…"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
             // Active Website Context Bar & Website Shortcuts (when a real webpage is open)
             if (isRealPage) {
                 item(key = "website_context_bar") {
@@ -3982,11 +4231,63 @@ fun AiAssistantSheet(
                         }
                     }
                 }
-            }
+            } // end if (aiMode == RESEARCH_DESK) else
+            } // end LazyColumn
 
             Spacer(modifier = Modifier.height(6.dp))
 
             // Fixed Bottom Typing Area (Unweighted so it ALWAYS preserves full 54dp+ height under IME)
+            if (aiMode == AiAssistantMode.RESEARCH_DESK) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 54.dp)
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = researchInput,
+                        onValueChange = { researchInput = it },
+                        placeholder = {
+                            Text(
+                                text = if (hasReadyResearchSource) {
+                                    Lang.t("সোর্সগুলো নিয়ে প্রশ্ন বা তুলনা লিখুন...")
+                                } else {
+                                    Lang.t("তুলনা করতে একাধিক ট্যাব যোগ করুন")
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        singleLine = false,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .testTag("research_prompt_input")
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            val txt = researchInput.trim()
+                            if (txt.isNotEmpty() && hasReadyResearchSource) {
+                                researchInput = ""
+                                onSendResearchPrompt(txt, ResearchTaskType.CUSTOM)
+                            }
+                        },
+                        enabled = researchInput.trim().isNotEmpty() && hasReadyResearchSource && !researchLoading,
+                        shape = RoundedCornerShape(16.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(52.dp)
+                            .defaultMinSize(minWidth = 64.dp)
+                            .testTag("research_send_button")
+                    ) {
+                        Text(Lang.t("জিজ্ঞাসা"), fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            } else {
             Column(modifier = Modifier.fillMaxWidth()) {
                 // Attachments preview strip
                 if (attachments.isNotEmpty()) {
@@ -4139,8 +4440,21 @@ fun AiAssistantSheet(
                     }
                 }
             }
+            } // end if (aiMode == RESEARCH_DESK) else bottom bar
             } // end if (!showChatList)
         }
+    }
+
+    if (showResearchPickerDialog) {
+        ResearchSourcePickerDialog(
+            candidates = researchTabCandidates,
+            selectedTabIds = researchSelectedTabIds,
+            consentedPrivateIds = researchConsentedPrivateIds,
+            providerLabel = aiConfig.customProvider.label,
+            onToggleTab = { tab -> onToggleResearchSource(tab.id) },
+            onConsentPrivateTab = onConsentPrivateResearchSource,
+            onDismiss = { showResearchPickerDialog = false }
+        )
     }
 
     // Searchable Live Model Picker Dialog

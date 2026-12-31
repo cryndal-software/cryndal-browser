@@ -24,6 +24,7 @@ import android.webkit.MimeTypeMap
 import android.widget.Toast
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.core.ProxyManager
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -36,6 +37,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.net.URLConnection
@@ -555,11 +557,17 @@ object Downloader {
                         }
                         break
                     }
-                    val nextConn = (parsed.openConnection() as HttpURLConnection).apply {
+                    val javaProxy = ProxyManager.toJavaProxy(currentUrl)
+                    val nextConn = (parsed.openConnection(javaProxy) as HttpURLConnection).apply {
                         instanceFollowRedirects = false
                         connectTimeout = 20000
                         readTimeout = 30000
                         setRequestProperty("User-Agent", effectiveUa)
+                        if (javaProxy != Proxy.NO_PROXY) {
+                            ProxyManager.proxyAuthHeaderFor(currentUrl)?.let { auth ->
+                                setRequestProperty("Proxy-Authorization", auth)
+                            }
+                        }
                         val cookie = if (isIncognito) {
                             if (hop == 0) cookieOverride.orEmpty() else ""
                         } else {

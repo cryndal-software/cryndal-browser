@@ -129,9 +129,9 @@
 
   /* ---- v2 Banner Engine ---- */
   .hero.bb-replaced{display:none}
-  .bb-mount{display:none;margin-bottom:20px;position:relative}
+  .bb-mount{display:none;margin-bottom:14px;position:relative}
   .bb-mount.show{display:block;animation:bbFadeIn .22s ease both}
-  .bb-mount.inside-hero{margin:12px 0 0}
+  .bb-mount.inside-hero{margin:10px 0 0}
   @keyframes bbFadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
 
   .bb-track{
@@ -270,22 +270,22 @@
     z-index:1;pointer-events:none;display:block;border-radius:inherit;
   }
   .bb-fx-lights{
-    position:absolute;top:0;left:0;right:0;height:24px;
+    position:absolute;top:0;left:0;right:0;height:18px;
     z-index:1;pointer-events:none;overflow:hidden;border-radius:inherit;
   }
   .bb-fx-lights-wire{
-    position:absolute;top:0;left:0;width:100%;height:14px;display:block;
+    position:absolute;top:0;left:0;width:100%;height:11px;display:block;
   }
   .bb-fx-bulb-wrap{
     position:absolute;top:0;transform:translateX(-50%);
     display:flex;flex-direction:column;align-items:center;pointer-events:none;
   }
   .bb-fx-socket{
-    width:4px;height:3px;border-radius:1px 1px 0 0;
+    width:3.5px;height:2.5px;border-radius:1px 1px 0 0;
     background:#64748B;display:block;
   }
   .bb-fx-bulb{
-    width:6px;height:8.5px;border-radius:50% 50% 60% 60%;
+    width:5px;height:7px;border-radius:50% 50% 60% 60%;
     display:block;transform-origin:top center;
     animation:bbBulbTwinkle 2.8s ease-in-out infinite;
   }
@@ -303,7 +303,7 @@
   }
 
   .bb-fx-tree{
-    position:absolute;left:6px;bottom:0;width:68px;height:98px;
+    position:absolute;left:5px;bottom:0;width:60px;height:84px;
     z-index:1;pointer-events:none;overflow:hidden;
   }
   .bb-fx-tree svg{width:100%;height:100%;display:block}
@@ -343,9 +343,9 @@
     background:rgba(186,230,253,.13);
     border-color:rgba(186,230,253,.28);
   }
-  .bb-card.layout-hero.bb-fx-has-lights .bb-inner{padding-top:21px}
-  .bb-card.layout-split.bb-fx-has-lights .bb-inner{padding-top:22px}
-  .bb-card.layout-hero.bb-fx-has-tree .bb-inner{padding-left:82px}
+  .bb-card.layout-hero.bb-fx-has-lights .bb-inner{padding-top:18px}
+  .bb-card.layout-split.bb-fx-has-lights .bb-inner{padding-top:18px}
+  .bb-card.layout-hero.bb-fx-has-tree .bb-inner{padding-left:68px}
 
   .bb-inner{position:relative;z-index:2}
 
@@ -416,59 +416,70 @@
   .bb-split-media img{width:100%;height:100%;object-fit:cover;display:block}
   .bb-split-body{flex:1;min-width:0}
 
-  /* Layout 4: Hero (full-bleed poster) */
-  .bb-card.layout-hero .bb-inner{padding:12px 14px 13px}
+  /* Layout 4: Hero (compact full-bleed poster) */
+  .bb-card.layout-hero .bb-inner{padding:12px 14px 12px}
   .bb-top-row{
     display:flex;align-items:center;justify-content:space-between;gap:6px;
     margin-bottom:6px;
   }
   .bb-meta{
-    display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;flex:1;
+    display:flex;align-items:center;gap:5px;flex-wrap:wrap;min-width:0;flex:1;
   }
   .bb-icon-chip{
-    flex:none;width:26px;height:26px;border-radius:9px;
+    flex:none;width:24px;height:24px;border-radius:8px;
     display:flex;align-items:center;justify-content:center;
     background:var(--c-tint);border:1px solid var(--c-border);
-    font-size:14px;line-height:1;
+    font-size:13px;line-height:1;
   }
   .bb-badge{
     display:inline-flex;align-items:center;
-    font-size:9.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase;
+    font-size:9.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;
     padding:2px 7px;border-radius:999px;
     background:var(--c-accent);color:var(--c-on-accent);line-height:1.2;
   }
   .bb-countdown{
-    display:inline-flex;align-items:center;gap:4px;
+    display:inline-flex;align-items:center;gap:3px;
     font-size:10px;font-weight:700;font-variant-numeric:tabular-nums;
     padding:2px 7px;border-radius:999px;
     background:var(--c-tint);border:1px solid var(--c-border);color:var(--c-fg);
     white-space:nowrap;
   }
   .bb-mini-clock{
-    display:inline-flex;align-items:center;gap:5px;
-    padding:3px 7px;border-radius:999px;
+    display:inline-flex;align-items:center;gap:4px;
+    padding:2px 7px;border-radius:999px;
     background:rgba(255,255,255,.18);border:1px solid var(--c-border);
     font-size:10px;font-weight:700;color:var(--c-fg);
-    font-variant-numeric:tabular-nums;white-space:nowrap;
+    font-variant-numeric:tabular-nums;white-space:nowrap;flex:none;
+  }
+  .bb-hero-main{
+    display:flex;align-items:flex-end;justify-content:space-between;gap:10px;
+  }
+  .bb-hero-copy{flex:1;min-width:0}
+  .bb-card.align-center .bb-hero-main{
+    flex-direction:column;align-items:center;
   }
   .bb-title{
-    margin:0;font-size:18px;font-weight:800;line-height:1.2;
+    margin:0;font-size:16.5px;font-weight:800;line-height:1.18;
     letter-spacing:-.02em;color:var(--c-fg);word-break:break-word;
   }
-  .bb-card.layout-split .bb-title{font-size:15.5px;margin-top:3px}
+  .bb-card.layout-split .bb-title{font-size:15px;margin-top:2px}
   .bb-msg{
-    margin:4px 0 0;font-size:12.5px;line-height:1.4;color:var(--c-muted);
+    margin:3px 0 0;font-size:11.5px;line-height:1.34;color:var(--c-muted);
     word-break:break-word;
   }
-  .bb-card.layout-split .bb-msg{font-size:12.5px;margin-top:3px}
+  .bb-card.layout-split .bb-msg{font-size:12px;margin-top:2px}
   .bb-actions{
-    display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:8px;
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:9px;
   }
-  .bb-card.layout-split .bb-actions{margin-top:9px}
+  .bb-hero-main .bb-actions{
+    flex:none;flex-wrap:nowrap;margin-top:0;
+  }
+  .bb-card.align-center .bb-hero-main .bb-actions{margin-top:8px}
+  .bb-card.layout-split .bb-actions{margin-top:8px}
   .bb-btn{
-    display:inline-flex;align-items:center;justify-content:center;gap:5px;
-    padding:7px 14px;min-height:36px;border-radius:999px;border:0;
-    text-decoration:none;font-size:12.5px;font-weight:700;
+    display:inline-flex;align-items:center;justify-content:center;gap:4px;
+    padding:6px 13px;min-height:32px;border-radius:999px;border:0;
+    text-decoration:none;font-size:11.5px;font-weight:700;
     font-family:inherit;cursor:pointer;
     transition:transform .16s ease,opacity .16s ease;
     white-space:nowrap;
@@ -495,15 +506,17 @@
   }
   .bb-dot.active{width:20px;background:var(--accent)}
 
+  @media (max-width:420px){
+    .bb-mini-clock{display:none}
+  }
   @media (max-width:360px){
     .hero{padding:14px}
     .glance-icon{width:38px;height:38px;border-radius:12px}
     .glance-greet{font-size:15px}
     .clock-time{font-size:20px}
-    .bb-title{font-size:17px}
-    .bb-mini-clock{display:none}
-    .bb-fx-tree{left:4px;width:58px;height:84px}
-    .bb-card.layout-hero.bb-fx-has-tree .bb-inner{padding-left:68px}
+    .bb-title{font-size:15.5px}
+    .bb-fx-tree{left:4px;width:52px;height:74px}
+    .bb-card.layout-hero.bb-fx-has-tree .bb-inner{padding-left:60px}
   }
   form{
     display:flex;align-items:center;gap:8px;
@@ -2160,18 +2173,24 @@
 
       inner.appendChild(topRow);
 
+      var heroMain = document.createElement("div");
+      heroMain.className = "bb-hero-main";
+      var heroCopy = document.createElement("div");
+      heroCopy.className = "bb-hero-copy";
       if (title) {
         var ht = document.createElement("h2");
         ht.className = "bb-title";
         ht.textContent = title;
-        inner.appendChild(ht);
+        heroCopy.appendChild(ht);
       }
       if (msg) {
         var hm = document.createElement("p");
         hm.className = "bb-msg";
         hm.textContent = msg;
-        inner.appendChild(hm);
+        heroCopy.appendChild(hm);
       }
+      heroMain.appendChild(heroCopy);
+
       var actRow = document.createElement("div");
       actRow.className = "bb-actions";
       var hBtn1 = makeActionEl(primaryLabel, primaryUrl, primaryRoute, "bb-btn bb-btn-primary");
@@ -2180,7 +2199,18 @@
         var hBtn2 = makeActionEl(String(sec.label || ""), safeActionUrl(sec.url), safeRoute(sec.route), "bb-btn bb-btn-secondary");
         if (hBtn2) actRow.appendChild(hBtn2);
       }
-      if (actRow.childNodes.length) inner.appendChild(actRow);
+      if (actRow.childNodes.length) {
+        // Stack actions below if there are 2 buttons so neither gets cramped horizontally
+        if (actRow.childNodes.length > 1) {
+          inner.appendChild(heroMain);
+          inner.appendChild(actRow);
+        } else {
+          heroMain.appendChild(actRow);
+          inner.appendChild(heroMain);
+        }
+      } else {
+        inner.appendChild(heroMain);
+      }
     }
 
     card.appendChild(inner);

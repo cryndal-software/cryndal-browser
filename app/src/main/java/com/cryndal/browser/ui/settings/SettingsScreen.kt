@@ -96,6 +96,7 @@ import com.cryndal.browser.core.BrowserRole
 import com.cryndal.browser.core.Lang
 import com.cryndal.browser.core.Langs
 import com.cryndal.browser.core.PrefsStore
+import com.cryndal.browser.core.ProxyManager
 import com.cryndal.browser.core.RefreshRate
 import com.cryndal.browser.core.Trace
 import com.cryndal.browser.core.WebEngine
@@ -134,7 +135,10 @@ fun SettingsScreen(
     onOpenExtensions: () -> Unit = {},
     onOpenAdBlock: () -> Unit = {},
     onOpenWatch: () -> Unit = {},
-    onOpenSiteNotifications: () -> Unit = {}
+    onOpenSiteNotifications: () -> Unit = {},
+    onOpenProxyVpn: () -> Unit = {},
+    onOpenFormFill: () -> Unit = {},
+    onOpenWebApps: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -513,6 +517,28 @@ fun SettingsScreen(
                             trailingChevron = true,
                             onClick = onOpenPasswords
                         )
+                        SectionDivider()
+                        SettingsRow(
+                            iconRes = R.drawable.ic_person,
+                            title = Lang.t("ফর্মফিল প্রোফাইল"),
+                            subtitle = Lang.t("নাম, ইমেইল, ফোন ও ঠিকানা এনক্রিপ্ট করে রাখুন"),
+                            tag = "settings_formfill_row",
+                            trailingChevron = true,
+                            onClick = onOpenFormFill
+                        )
+                        SectionDivider()
+                        var shieldEnabled by remember { mutableStateOf(com.cryndal.browser.security.CryndalShield.isEnabled(context)) }
+                        SettingsSwitchRow(
+                            iconRes = R.drawable.ic_shield,
+                            title = "Cryndal Shield",
+                            subtitle = Lang.t("ফিশিং, স্ক্যাম ও নকল ডোমেইন থেকে লোকাল সুরক্ষা"),
+                            checked = shieldEnabled,
+                            tag = "settings_cryndal_shield_switch",
+                            onCheckedChange = {
+                                shieldEnabled = it
+                                com.cryndal.browser.security.CryndalShield.setEnabled(context, it)
+                            }
+                        )
                     }
                 }
 
@@ -682,6 +708,15 @@ fun SettingsScreen(
                         )
                         SectionDivider()
                         SettingsRow(
+                            iconRes = R.drawable.ic_add_to_home,
+                            title = Lang.t("ওয়েব অ্যাপস"),
+                            subtitle = Lang.t("হোম স্ক্রিনে ইনস্টল করা ওয়েব অ্যাপ ম্যানেজ করুন"),
+                            tag = "settings_webapps_row",
+                            trailingChevron = true,
+                            onClick = onOpenWebApps
+                        )
+                        SectionDivider()
+                        SettingsRow(
                             iconRes = R.drawable.ic_public,
                             title = Lang.t("ব্রাউজার ইঞ্জিন / WebView"),
                             subtitle = (if (browserEngine == WebEngine.ENGINE_CUSTOM_TAB) "Chrome Custom Tab" else "Cryndal WebView") +
@@ -689,6 +724,16 @@ fun SettingsScreen(
                             tag = "settings_browser_engine_row",
                             trailingChevron = true,
                             onClick = { showEngineDialog = true }
+                        )
+                        SectionDivider()
+                        val proxyCfg by ProxyManager.configFlow.collectAsState()
+                        SettingsRow(
+                            iconRes = R.drawable.ic_shield,
+                            title = Lang.t("প্রক্সি ও VPN"),
+                            subtitle = ProxyManager.summarySubtitle(proxyCfg),
+                            tag = "settings_proxy_vpn_row",
+                            trailingChevron = true,
+                            onClick = onOpenProxyVpn
                         )
                     }
                 }

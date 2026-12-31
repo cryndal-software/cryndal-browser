@@ -255,6 +255,104 @@ fun HttpWarningDialog(
 }
 
 @Composable
+fun CryndalShieldWarningDialog(
+    verdict: com.cryndal.browser.security.ShieldVerdict,
+    onGoBack: () -> Unit,
+    onContinue: (rememberHost: Boolean) -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    var rememberHost by remember(verdict.host) { mutableStateOf(false) }
+    val isHigh = verdict.level == com.cryndal.browser.security.ShieldRiskLevel.HIGH
+
+    AlertDialog(
+        onDismissRequest = onGoBack,
+        icon = {
+            Icon(
+                painter = painterResource(R.drawable.ic_shield),
+                contentDescription = null,
+                tint = if (isHigh) cs.error else cs.tertiary
+            )
+        },
+        title = {
+            Text(
+                text = if (isHigh) {
+                    Lang.t("Cryndal Shield — ঝুঁকিপূর্ণ সাইট")
+                } else {
+                    Lang.t("Cryndal Shield — সতর্কতা")
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = verdict.unicodeHost.ifBlank { verdict.host },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isHigh) cs.error else cs.onSurface
+                )
+                if (verdict.host != verdict.unicodeHost && verdict.host.isNotBlank()) {
+                    Text(
+                        text = "Punycode: ${verdict.host}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+                verdict.reasons.forEach { reason ->
+                    Text(
+                        text = "• ${com.cryndal.browser.security.CryndalShield.formatRiskReason(reason, verdict.matchedBrand)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = cs.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = Lang.t("HTTPS থাকা মানেই কোনো সাইট সম্পূর্ণ নিরাপদ নয়। যাচাই না করে পাসওয়ার্ড বা ব্যক্তিগত তথ্য দেবেন না।"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = cs.onSurfaceVariant
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { rememberHost = !rememberHost }
+                ) {
+                    Checkbox(
+                        checked = rememberHost,
+                        onCheckedChange = { rememberHost = it },
+                        modifier = Modifier.testTag("shield_warning_remember")
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = Lang.t("এই সাইটের জন্য আর সতর্ক করবেন না"),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            Button(
+                onClick = onGoBack,
+                modifier = Modifier.testTag("shield_warning_back_button")
+            ) {
+                Text(Lang.t("ফিরে যান"))
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onContinue(rememberHost) },
+                modifier = Modifier.testTag("shield_warning_continue_button")
+            ) {
+                Text(Lang.t("ঝুঁকি জেনে এগিয়ে যান"), color = cs.error)
+            }
+        }
+    )
+}
+
+@Composable
 fun HttpAuthDialog(
     prompt: HttpAuthPrompt,
     onSubmit: (String, String, Boolean) -> Unit,
@@ -361,7 +459,8 @@ fun LinkContextSheet(
     onOpenNewTab: (String, Boolean) -> Unit,
     onDownload: (String) -> Unit,
     onShare: (String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPreviewLink: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -382,6 +481,12 @@ fun LinkContextSheet(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
             )
+            if (onPreviewLink != null && (data.link.startsWith("http://") || data.link.startsWith("https://"))) {
+                SheetAction(Lang.t("লিংক প্রিভিউ")) {
+                    onDismiss()
+                    onPreviewLink(data.link)
+                }
+            }
             SheetAction(Lang.t("নতুন ট্যাবে খুলুন")) {
                 onDismiss()
                 onOpenNewTab(data.link, false)
@@ -2477,7 +2582,8 @@ fun SiteSecuritySheet(
     onOpenSource: () -> Unit,
     onSaveOffline: () -> Unit,
     onClearSiteCookies: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenFormFill: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -2553,6 +2659,64 @@ fun SiteSecuritySheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = cs.onSurfaceVariant
                         )
+                        if (isHttps) {
+                            Text(
+                                text = Lang.t("HTTPS সংযোগ এনক্রিপ্ট করে, কিন্তু এটি সাইটটি সম্পূর্ণ নিরাপদ হওয়ার নিশ্চয়তা দেয় না।"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isReal) {
+                val shieldVerdict = remember(url) { com.cryndal.browser.security.CryndalShield.inspectUrl(url) }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (shieldVerdict.shouldWarn) cs.errorContainer.copy(alpha = 0.7f) else cs.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_shield),
+                            contentDescription = null,
+                            tint = if (shieldVerdict.shouldWarn) cs.error else cs.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = if (shieldVerdict.shouldWarn) {
+                                shieldVerdict.reasons.firstOrNull()?.let {
+                                    com.cryndal.browser.security.CryndalShield.formatRiskReason(it, shieldVerdict.matchedBrand)
+                                } ?: Lang.t("Cryndal Shield ঝুঁকি শনাক্ত করেছে")
+                            } else {
+                                Lang.t("Cryndal Shield: কোনো পরিচিত ঝুঁকি পাওয়া যায়নি")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (shieldVerdict.shouldWarn) cs.onErrorContainer else cs.onSurfaceVariant,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                if (onOpenFormFill != null) {
+                    FilledTonalButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenFormFill()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("site_security_formfill_button")
+                    ) {
+                        Icon(painterResource(R.drawable.ic_person), contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(Lang.t("ফর্মফিল দিয়ে তথ্য পূরণ"))
                     }
                 }
             }
@@ -3101,19 +3265,33 @@ fun QrScannerDialog(
 fun AddToHomeChoiceDialog(
     onPinToLauncher: () -> Unit,
     onAddToCryndalGrid: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onInstallWebApp: (() -> Unit)? = null,
+    onManageWebApps: (() -> Unit)? = null
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add to home screen") },
+        title = { Text(Lang.t("হোম স্ক্রিনে যোগ করুন")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                SheetAction("Pin shortcut to phone home screen") {
+                if (onInstallWebApp != null) {
+                    SheetAction(Lang.t("ওয়েব অ্যাপ হিসেবে ইনস্টল করুন")) {
+                        onDismiss()
+                        onInstallWebApp()
+                    }
+                }
+                SheetAction(Lang.t("ফোনের হোম স্ক্রিনে শর্টকাট পিন করুন")) {
                     onPinToLauncher()
                 }
-                SheetAction("Pin to Cryndal speed dial grid") {
+                SheetAction(Lang.t("Cryndal স্পিড ডায়ালে যোগ করুন")) {
                     onDismiss()
                     onAddToCryndalGrid()
+                }
+                if (onManageWebApps != null) {
+                    SheetAction(Lang.t("সেভ করা ওয়েব অ্যাপ ম্যানেজ করুন")) {
+                        onDismiss()
+                        onManageWebApps()
+                    }
                 }
             }
         },
