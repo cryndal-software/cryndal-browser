@@ -47,7 +47,6 @@ Thank you for your interest in improving **Cryndal Browser**! Contributions of a
 ## Licensing & Contributor Rights
 
 - Contributions to `app/` and core repository files are licensed under the **Mozilla Public License 2.0 (`LICENSE`)**.
-- Contributions inside `plugin/` are licensed under **GPL-3.0-or-later (`plugin/LICENSE`)**.
 - By submitting a pull request, you confirm that your contribution is your original work (or you have the right to submit it) under the applicable repository license.
 
 ---

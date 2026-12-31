@@ -75,7 +75,6 @@ Signing values are resolved from environment variables or a gitignored `keystore
 | `app/src/main/java/com/cryndal/browser/ui/` | Jetpack Compose screens & ViewModels (`browser/`, `settings/`, `profile/`, `passwords/`, `player/`, `theme/`) |
 | `app/src/main/assets/` | `home.html`, `dark.js`, `translate.js`, `player.js`, `adblock.txt`, `icon.png` |
 | `app/src/main/res/` | Material 3 themes, adaptive icons, vector icons, `strings.xml` |
-| `plugin/` | Optional GPL-3.0-or-later YouTube helper app (NewPipeExtractor) |
 | `docs/` | GitHub Pages website (`main:/docs`) and architecture notes |
 | `fastlane/` | Store metadata, changelogs, and descriptions |
 | `fdroid/` | F-Droid recipe metadata |
@@ -89,7 +88,7 @@ Signing values are resolved from environment variables or a gitignored `keystore
 2. **Bilingual Strings (`Lang.kt`)**: User-facing strings inside Compose/Kotlin are written in Bengali as source literals with matching English translations in `Lang.kt` (`EN[...]` map), alongside `res/values/strings.xml` for Android resource accessibility labels.
 3. **Architecture**: Follow MVVM (`BrowserViewModel` + `StateFlow`) with Jetpack Compose + Material Design 3 (`MaterialTheme.colorScheme`).
 4. **API 21 Compatibility**: Respect `minSdk = 21` and wrap newer Android APIs (`Build.VERSION.SDK_INT` checks) cleanly.
-5. **License Separation**: Main app code is `MPL-2.0`, `plugin/` is `GPL-3.0-or-later`, and brand assets are reserved under `TRADEMARK.md`.
+5. **License Separation**: Main app code is `MPL-2.0` and brand assets are reserved under `TRADEMARK.md`.
 
 ---
 

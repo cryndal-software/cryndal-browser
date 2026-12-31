@@ -27,10 +27,6 @@ accordance with TRADEMARK.md.
 SUBPROJECT LICENSING
 ------------------------------------------------------------------------
 - Main Application (app/): Mozilla Public License 2.0 (LICENSE)
-- Optional Helper Plugin (plugin/): GNU General Public License v3.0 or
-  later (plugin/LICENSE), bundling NewPipeExtractor (Copyright (C) 2015
-  Christian Schabesberger and the NewPipe e.V. contributors). See
-  plugin/NOTICE for full attribution.
 
 ------------------------------------------------------------------------
 THIRD-PARTY OPEN SOURCE SOFTWARE

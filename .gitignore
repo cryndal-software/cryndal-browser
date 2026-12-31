@@ -8,7 +8,6 @@ keystore.jks
 .DS_Store
 *.idsig
 *.apk.idsig
-plugin/build/
 # Key material — never commit
 *.properties
 !gradle.properties
