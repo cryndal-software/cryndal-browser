@@ -11,89 +11,78 @@
   the Cryndal logo are trademarks of Cryndal Software.
 -->
 
-# Cryndal Browser brand policy
+# Cryndal Browser trademark and brand policy
 
-Last updated: 4 December 2026
+Last updated: 31 December 2026
+Owner: **Cryndal Software**
+Contact: contact.cryndal@gmail.com
 
-This file explains how the Cryndal name and artwork may be used. It applies to
-everyone who downloads the app, reads the source, forks the project or publishes
-a build.
+This policy covers **Cryndal Browser** and this repository. It follows the central Cryndal brand policy in the [Cryndal brand repository](https://github.com/cryndal-software/brand/blob/main/TRADEMARK.md). If this file and the central policy differ, the central policy controls.
 
-## What the brand is
+## Marks and reserved assets
 
-The following are brand assets of the Cryndal Browser project, owned by
-**Cryndal Software**:
+The following are trademarks and brand assets of Cryndal Software:
 
-- The name **Cryndal**
-- The names **Cryndal Browser** and **Cryndal Browser for Android**
-- The Cryndal logo and launcher icons (`app/src/main/res/mipmap-*`, `app/src/main/assets/icon.png`)
-- The home screen logo and the README banner (`docs/banner.png`, `docs/og.png`)
-- The Android package / application ID `com.cryndal.browser`
+- The names **Cryndal** and **Cryndal Software**, and the Cryndal wordmark
+- This app's official name: **Cryndal Browser** and **Cryndal Browser for Android**
+- The Cryndal logo and launcher icons (`app/src/main/res/mipmap-*`, `app/src/main/assets/icon.png`), the home screen logo, and the README banner (`docs/banner.png`, `docs/og.png`).
+- The Android application ID `com.cryndal.browser`
+- The official repository name `cryndal-browser` under the `cryndal-software` organisation
 
-The source code is open source under the Mozilla Public License 2.0. **The brand
-assets are not part of that license.** All rights are reserved by Cryndal Software.
+Third-party fonts, libraries, images, trademarks and other components remain the property of their respective owners and are governed by their own licences and notices; they are not claimed as Cryndal brand assets.
 
-## What you may do without asking
+## Registration status
+
+The Cryndal marks are currently unregistered.
+Cryndal Software intends to apply for trademark
+registration in the future.
+
+The ™ symbol may be used to indicate a trademark
+claim. The ® symbol must not be used unless the
+relevant trademark is officially registered.
+
+## A. Permitted uses without prior permission
 
 - Download, install and use the app.
-- Link to this repository or to a release, and quote its name and icon in an
-  article, video, review or app directory listing that points to the official
-  download.
-- Share unmodified APKs from this repository's releases.
-- Fork the code, change it, publish it and sell support for it, as long as you
-  follow the MPL-2.0 and the next section.
+- Link to the official website, repository or releases.
+- Quote the app name and unmodified icon in a review, video, article, tutorial or app directory listing that points to the official download, without suggesting endorsement.
+- Share unmodified official APKs from the official releases, keeping the source code licence and `NOTICE` files intact and not presenting them as a modified or separate product.
+- Fork the source code under its own licence and publish a modified build after following the rules in section C.
+- Truthfully state that a project is "based on Cryndal Browser" or a similar factual attribution, without using the Cryndal brand as your own product identity.
 
-## What you may not do
+## B. Prohibited uses
 
-- Publish a modified build under the name Cryndal or Cryndal Browser, or under a
-  name that is confusingly similar.
-- Use the Cryndal logo, icon or banner as the icon of your own app, browser,
-  website, extension, package, repository or app store listing.
-- Remove or hide the trademark notice, then redistribute the app as if it were
-  official.
-- Register a domain, social account, package name or app store listing that
-  suggests you are the Cryndal project or its author.
-- Claim endorsement, partnership or authorship of Cryndal Browser.
+- Publish a modified build under the Cryndal name or the Cryndal Browser name, or under a name that is confusingly similar.
+- Use the Cryndal logo or this app's icon, banner or artwork as the icon or branding of your own app, browser, website, extension, package, repository or store listing.
+- Alter, recolour, distort or remove the logo, icon or trademark notice.
+- Remove or hide a trademark notice and redistribute the app as if it were official.
+- Register a domain, social account, package name, app ID or store listing that suggests you are Cryndal Software, the Cryndal project, or its author.
+- Claim endorsement, partnership, sponsorship or authorship of any Cryndal app.
+- Use the marks in a way that damages or dilutes them.
 
-## Forks
+## C. Forks and modified builds
 
 A fork is welcome. A fork that ships to users must:
 
-1. Replace the app name, the launcher icon, the home screen logo and the banner
-   with its own.
-2. Change the package name, so the two apps can be installed side by side.
-3. Keep the MPL-2.0 license and the copyright notice in `NOTICE`.
-4. State plainly, for example "based on Cryndal Browser", if it wants to mention
-   where the code came from. Mentioning the origin in a sentence is fine; using
-   the brand as the product identity is not.
+1. Replace the app name, launcher icon, home screen logo, banner (`docs/banner.png`, `docs/og.png`) and store artwork with its own, and avoid misleading users about official affiliation.
+2. Use an appropriate distinct application ID where separate installation requires it (the official app ID is `com.cryndal.browser`).
+3. Follow the MPL-2.0 and GPL-3.0-or-later licences and preserve the copyright, licence and attribution notices in `LICENSE`, `NOTICE` and plugin notices.
+4. State plainly, for example "based on Cryndal Browser", if it wants to mention the origin. Mentioning the origin in a sentence is fine; using the brand as the product identity is not.
 
-## Registration
+This policy applies to every official Cryndal Browser repository, build and release.
 
-The Cryndal marks are **not registered trademarks yet**. The author intends to
-register them. Registration is what turns these rules into an enforceable
-statutory right in most countries; until then, protection rests on copyright in
-the artwork, the MPL, and rules against passing off or unfair competition.
+## D. Brand assets versus source code licensing
 
-If you plan to build a product on this code and want certainty about the name in
-your market, register your own brand rather than using this one.
+Brand assets are not covered by any source code licence. The source code is open source under the **Mozilla Public License 2.0 (MPL-2.0)**; the optional helper plugin is **GPL-3.0-or-later**. See `LICENSE` and `NOTICE`. Those licences give rights in the code only, not in the Cryndal name, logo, icon, artwork or application ID. Where a source code licence expressly permits a use of the code, that licence governs the code; the brand assets remain separate and controlled by this policy.
 
-## Reporting misuse
+## E. Reporting misuse
 
-If you find a build, listing or account that uses the Cryndal name or artwork
-without permission, open an issue on this repository with a link. The project
-will ask the platform to remove the copy and, once the marks are registered, will
-use the registration.
+Report misuse or confusion to contact.cryndal@gmail.com with a link and a short description. You may also open an issue on this repository.
 
-## Permission
+## F. Permission requests
 
-Want to use the name or artwork for something not listed above? Open an issue and
-ask. Small, clear requests (a review site, a mirror, a school project) are
-usually approved quickly.
+To ask for permission to use a Cryndal mark or brand asset outside the permitted uses above, email contact.cryndal@gmail.com with the subject "Brand permission request". Describe the asset, the intended use, the audience and where it will appear. Permission is not granted unless confirmed in writing; silence is not permission.
 
----
+Nothing in this policy restricts fair use, nominative reference, accurate attribution, or rights you have under applicable law.
 
-This document is a project policy, not legal advice.
-
----
-
-Central brand policy: https://github.com/cryndal-software/brand
+This document is a project policy, not legal advice. Central brand policy: https://github.com/cryndal-software/brand
