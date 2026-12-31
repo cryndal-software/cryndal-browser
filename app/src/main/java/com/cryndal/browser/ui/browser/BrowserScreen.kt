@@ -174,14 +174,7 @@ import com.cryndal.browser.watch.WatchStore
 import com.cryndal.browser.watch.WatchUrlGuard
 import java.util.Locale
 
-private val QuickSearchEngines = listOf(
-    "google_ai" to "Google AI",
-    "google" to "Google",
-    "duckduckgo" to "DuckDuckGo",
-    "bing" to "Bing",
-    "startpage" to "Startpage",
-    "brave" to "Brave"
-)
+private val QuickSearchEngines = com.cryndal.browser.core.SearchEngines.quickChips()
 
 private val AutoScrollSpeeds = listOf(0.5f to "0.5x", 1f to "1x", 2f to "2x", 3f to "3x")
 
@@ -2426,7 +2419,11 @@ fun BrowserScreen(
         DownloadConfirmDialog(
             prompt = prompt,
             onConfirm = { chosenName -> viewModel.confirmPendingDownload(chosenName) },
-            onDismiss = viewModel::dismissPendingDownloadPrompt
+            onDismiss = viewModel::dismissPendingDownloadPrompt,
+            onPlay = {
+                viewModel.dismissPendingDownloadPrompt()
+                viewModel.openPlayer(prompt.url, prompt.suggestedFileName)
+            }
         )
     }
 

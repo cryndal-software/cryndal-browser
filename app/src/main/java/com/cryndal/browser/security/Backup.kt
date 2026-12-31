@@ -39,16 +39,17 @@ data class BackupOptions(
     val settings: Boolean = true,
     val profile: Boolean = true,
     val passwords: Boolean = true,
+    val formFill: Boolean = true,
     val bookmarksAndSites: Boolean = true,
     val history: Boolean = true,
     val tabsAndAi: Boolean = true,
     val siteLogins: Boolean = true
 ) {
     fun hasAny(): Boolean =
-        settings || profile || passwords || bookmarksAndSites || history || tabsAndAi || siteLogins
+        settings || profile || passwords || formFill || bookmarksAndSites || history || tabsAndAi || siteLogins
 
     fun allSelected(): Boolean =
-        settings && profile && passwords && bookmarksAndSites && history && tabsAndAi && siteLogins
+        settings && profile && passwords && formFill && bookmarksAndSites && history && tabsAndAi && siteLogins
 }
 
 object Backup {
@@ -160,7 +161,7 @@ object Backup {
             payload.put("cryndal_shield", CryndalShield.exportBackupJson(context))
         }
 
-        if (options.passwords || options.profile) {
+        if (options.formFill) {
             val ffArr = FormFillStore.exportBackupJson(context)
             if (ffArr.length() > 0) {
                 payload.put("formfill_profiles", ffArr)

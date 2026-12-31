@@ -42,6 +42,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -62,6 +63,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -93,7 +95,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun ProxyVpnScreen(
     onBack: () -> Unit,
-    onSettingsChanged: () -> Unit = {}
+    onSettingsChanged: () -> Unit = {},
+    onOpenUrl: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
@@ -897,6 +900,105 @@ fun ProxyVpnScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = cs.onSurfaceVariant
                             )
+                        }
+                    }
+                }
+
+                // OpenVPN / VPNGate & Trusted Free VPN Providers card
+                item(key = "free_vpn_providers") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = cs.surfaceContainerLow,
+                        border = BorderStroke(1.dp, cs.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_public),
+                                    contentDescription = null,
+                                    tint = cs.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = Lang.t("ফ্রি VPN ও OpenVPN প্রোভাইডার"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = cs.onSurface
+                                    )
+                                    Text(
+                                        text = Lang.t(".ovpn / VPNGate সার্ভার OpenVPN Connect অ্যাপে চালু করুন; ব্রাউজারে SOCKS5/HTTP প্রক্সি সরাসরি চলে। নামের ওপর চাপ দিলে অফিসিয়াল ওয়েবসাইট খুলবে।"),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = cs.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+
+                            ProxyManager.TRUSTED_FREE_VPN_PROVIDERS.forEachIndexed { idx, provider ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            try {
+                                                onOpenUrl(provider.url)
+                                            } catch (_: Exception) {
+                                            }
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 10.dp)
+                                        .testTag("free_vpn_provider_${provider.id}"),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Text(
+                                                text = provider.name,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = cs.primary
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(999.dp),
+                                                color = cs.primaryContainer.copy(alpha = 0.65f)
+                                            ) {
+                                                Text(
+                                                    text = provider.badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = cs.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(
+                                            text = Lang.t(provider.summaryKey),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                    }
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_open_in_new),
+                                        contentDescription = provider.name,
+                                        tint = cs.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                if (idx < ProxyManager.TRUSTED_FREE_VPN_PROVIDERS.lastIndex) {
+                                    HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.28f))
+                                }
+                            }
                         }
                     }
                 }

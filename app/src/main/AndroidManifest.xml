@@ -94,6 +94,16 @@
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.CryndalBrowser.Player" />
 
+        <activity
+            android:name=".webapps.WebAppActivity"
+            android:autoRemoveFromRecents="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode"
+            android:documentLaunchMode="intoExisting"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.CryndalBrowser"
+            android:windowSoftInputMode="adjustResize" />
+
         <provider
             android:name=".core.ApkProvider"
             android:authorities="${applicationId}.apk"

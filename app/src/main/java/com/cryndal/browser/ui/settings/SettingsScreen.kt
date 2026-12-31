@@ -1171,13 +1171,7 @@ fun SettingsScreen(
     }
 
     if (showSearchDialog) {
-        val options = listOf(
-            "google" to "Google",
-            "google_ai" to Lang.t("গুগল এআই মোড"),
-            "duckduckgo" to "DuckDuckGo",
-            "bing" to "Bing",
-            "startpage" to "Startpage"
-        )
+        val options = com.cryndal.browser.core.SearchEngines.settingsOptions()
         SingleChoiceDialog(
             title = Lang.t("সার্চ ইঞ্জিন"),
             options = options,
@@ -2316,13 +2310,8 @@ private fun hideBarsLabel(mode: String): String = when (mode) {
     else -> Lang.t("টপ ও বটম উভয় বার")
 }
 
-private fun searchLabel(engine: String): String = when (engine) {
-    "google_ai" -> Lang.t("গুগল এআই মোড")
-    "duckduckgo" -> "DuckDuckGo"
-    "bing" -> "Bing"
-    "startpage" -> "Startpage"
-    else -> "Google"
-}
+private fun searchLabel(engine: String): String =
+    com.cryndal.browser.core.SearchEngines.labelFor(engine)
 
 private fun zoomLabel(zoom: Int): String = when (zoom) {
     85 -> Lang.t("ছোট (৮৫%)")

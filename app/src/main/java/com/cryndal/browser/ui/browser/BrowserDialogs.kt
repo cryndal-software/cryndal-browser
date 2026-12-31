@@ -1628,7 +1628,8 @@ private fun formatMegabytes(bytes: Long): String {
 fun DownloadConfirmDialog(
     prompt: PendingDownloadPrompt,
     onConfirm: (fileName: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onPlay: (() -> Unit)? = null
 ) {
     val cs = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
@@ -1661,6 +1662,11 @@ fun DownloadConfirmDialog(
     val mimeLower = prompt.mime?.lowercase(Locale.US).orEmpty()
     val nameLower = fileName.lowercase(Locale.US)
     val isApk = "android.package-archive" in mimeLower || nameLower.endsWith(".apk")
+    val isPlayableMedia = remember(mimeLower, nameLower) {
+        mimeLower.startsWith("video/") || mimeLower.startsWith("audio/") ||
+            listOf(".mp4", ".mkv", ".webm", ".m3u8", ".mpd", ".mov", ".3gp", ".mp3", ".m4a", ".aac", ".ogg", ".opus", ".wav", ".flac")
+                .any { nameLower.endsWith(it) }
+    }
     val extLabel = remember(fileName, mimeLower) {
         val dot = fileName.lastIndexOf('.')
         val ext = if (dot in 1 until fileName.length - 1) {
@@ -1935,63 +1941,155 @@ fun DownloadConfirmDialog(
                     }
                 }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    TextButton(
-                        onClick = onDismiss,
-                        enabled = !isStarting,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("download_confirm_cancel_button")
+                if (isPlayableMedia && onPlay != null) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(Lang.t("বাতিল"))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            if (isStarting) return@Button
-                            isStarting = true
-                            scope.launch {
-                                launchProgress.animateTo(
-                                    targetValue = 1f,
-                                    animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
-                                )
-                                delay(120L)
-                                onConfirm(fileName.trim().ifEmpty { prompt.suggestedFileName })
-                            }
-                        },
-                        enabled = !isStarting && fileName.isNotBlank(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("download_confirm_start_button")
-                    ) {
-                        AnimatedContent(
-                            targetState = isStarting,
-                            transitionSpec = {
-                                (fadeIn(tween(150)) + scaleIn(initialScale = 0.9f))
-                                    .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.9f))
-                            },
-                            label = "dl_btn_state"
-                        ) { starting ->
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FilledTonalButton(
+                                onClick = { if (!isStarting) onPlay() },
+                                enabled = !isStarting,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("download_confirm_play_button")
                             ) {
                                 Icon(
-                                    painter = painterResource(
-                                        if (starting && showCheckmark) R.drawable.ic_check else R.drawable.ic_download
-                                    ),
+                                    painter = painterResource(R.drawable.ic_play_arrow),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp)
                                 )
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (starting) Lang.t("শুরু হচ্ছে…") else Lang.t("ডাউনলোড করুন"),
-                                    fontWeight = FontWeight.Bold
+                                    text = Lang.t("প্লে"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
                                 )
+                            }
+                            Button(
+                                onClick = {
+                                    if (isStarting) return@Button
+                                    isStarting = true
+                                    scope.launch {
+                                        launchProgress.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                                        )
+                                        delay(120L)
+                                        onConfirm(fileName.trim().ifEmpty { prompt.suggestedFileName })
+                                    }
+                                },
+                                enabled = !isStarting && fileName.isNotBlank(),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier
+                                    .weight(1.25f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("download_confirm_start_button")
+                            ) {
+                                AnimatedContent(
+                                    targetState = isStarting,
+                                    transitionSpec = {
+                                        (fadeIn(tween(150)) + scaleIn(initialScale = 0.9f))
+                                            .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.9f))
+                                    },
+                                    label = "dl_btn_state_media"
+                                ) { starting ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            painter = painterResource(
+                                                if (starting && showCheckmark) R.drawable.ic_check else R.drawable.ic_download
+                                            ),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = if (starting) Lang.t("শুরু হচ্ছে…") else Lang.t("ডাউনলোড করুন"),
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        TextButton(
+                            onClick = onDismiss,
+                            enabled = !isStarting,
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .heightIn(min = 48.dp)
+                                .testTag("download_confirm_cancel_button")
+                        ) {
+                            Text(Lang.t("বাতিল"))
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(
+                            onClick = onDismiss,
+                            enabled = !isStarting,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("download_confirm_cancel_button")
+                        ) {
+                            Text(Lang.t("বাতিল"))
+                        }
+                        Button(
+                            onClick = {
+                                if (isStarting) return@Button
+                                isStarting = true
+                                scope.launch {
+                                    launchProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing)
+                                    )
+                                    delay(120L)
+                                    onConfirm(fileName.trim().ifEmpty { prompt.suggestedFileName })
+                                }
+                            },
+                            enabled = !isStarting && fileName.isNotBlank(),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("download_confirm_start_button")
+                        ) {
+                            AnimatedContent(
+                                targetState = isStarting,
+                                transitionSpec = {
+                                    (fadeIn(tween(150)) + scaleIn(initialScale = 0.9f))
+                                        .togetherWith(fadeOut(tween(120)) + scaleOut(targetScale = 0.9f))
+                                },
+                                label = "dl_btn_state"
+                            ) { starting ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (starting && showCheckmark) R.drawable.ic_check else R.drawable.ic_download
+                                        ),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = if (starting) Lang.t("শুরু হচ্ছে…") else Lang.t("ডাউনলোড করুন"),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
                     }

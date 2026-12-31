@@ -112,6 +112,7 @@ fun BackupCreateDialog(
                                     settings = next,
                                     profile = next,
                                     passwords = next,
+                                    formFill = next,
                                     bookmarksAndSites = next,
                                     history = next,
                                     tabsAndAi = next,
@@ -156,6 +157,15 @@ fun BackupCreateDialog(
                             checked = options.passwords,
                             tag = "backup_opt_passwords",
                             onToggle = { onOptionsChange(options.copy(passwords = it)) }
+                        )
+                        HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
+                        BackupOptionRow(
+                            iconRes = R.drawable.ic_person,
+                            title = Lang.t("ফর্মফিল প্রোফাইল"),
+                            subtitle = Lang.t("নাম, ইমেইল, ফোন ও ঠিকানার এনক্রিপ্টেড প্রোফাইল"),
+                            checked = options.formFill,
+                            tag = "backup_opt_formfill",
+                            onToggle = { onOptionsChange(options.copy(formFill = it)) }
                         )
                         HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
                         BackupOptionRow(

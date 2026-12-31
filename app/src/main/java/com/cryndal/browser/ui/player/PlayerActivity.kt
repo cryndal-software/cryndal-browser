@@ -135,6 +135,12 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import android.app.ActivityManager
+import android.content.ComponentCallbacks2
+import androidx.compose.foundation.layout.offset
+import android.net.TrafficStats
+import android.os.Process
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
@@ -188,6 +194,87 @@ private enum class StreamFormat(val label: String, val mime: String?) {
     HLS("HLS (m3u8)", MimeTypes.APPLICATION_M3U8),
     DASH("DASH (mpd)", MimeTypes.APPLICATION_MPD),
     PROGRESSIVE("MP4 / Direct", null)
+}
+
+private enum class PreloadMode(
+    val shortLabel: String,
+    val titleKey: String,
+    val subtitleKey: String,
+    val minBufferMs: Int,
+    val maxBufferMs: Int,
+    val bufferForPlaybackMs: Int,
+    val bufferForPlaybackAfterRebufferMs: Int,
+    val backBufferMs: Int
+) {
+    OFF(
+        shortLabel = "Off",
+        titleKey = "প্রিলোড বন্ধ",
+        subtitleKey = "ন্যূনতম বাফার (১৫ সেকেন্ড) · ডেটা সাশ্রয়ী",
+        minBufferMs = 5_000,
+        maxBufferMs = 15_000,
+        bufferForPlaybackMs = 1_500,
+        bufferForPlaybackAfterRebufferMs = 3_000,
+        backBufferMs = 10_000
+    ),
+    MIN_1(
+        shortLabel = "1m",
+        titleKey = "১ মিনিট",
+        subtitleKey = "১ মিনিট প্রিলোড · কোনো সাইজ সীমা নেই",
+        minBufferMs = 15_000,
+        maxBufferMs = 60_000,
+        bufferForPlaybackMs = 2_000,
+        bufferForPlaybackAfterRebufferMs = 4_000,
+        backBufferMs = 20_000
+    ),
+    MIN_5(
+        shortLabel = "5m",
+        titleKey = "৫ মিনিট (ডিফল্ট)",
+        subtitleKey = "৫ মিনিট প্রিলোড · কোনো সাইজ সীমা নেই",
+        minBufferMs = 60_000,
+        maxBufferMs = 300_000,
+        bufferForPlaybackMs = 2_000,
+        bufferForPlaybackAfterRebufferMs = 4_000,
+        backBufferMs = 30_000
+    ),
+    MIN_10(
+        shortLabel = "10m",
+        titleKey = "১০ মিনিট",
+        subtitleKey = "১০ মিনিট প্রিলোড · কোনো সাইজ সীমা নেই",
+        minBufferMs = 120_000,
+        maxBufferMs = 600_000,
+        bufferForPlaybackMs = 2_000,
+        bufferForPlaybackAfterRebufferMs = 4_000,
+        backBufferMs = 45_000
+    ),
+    MIN_15(
+        shortLabel = "15m",
+        titleKey = "১৫ মিনিট",
+        subtitleKey = "১৫ মিনিট প্রিলোড · কোনো সাইজ সীমা নেই",
+        minBufferMs = 180_000,
+        maxBufferMs = 900_000,
+        bufferForPlaybackMs = 2_000,
+        bufferForPlaybackAfterRebufferMs = 4_000,
+        backBufferMs = 60_000
+    ),
+    FULL(
+        shortLabel = "Full",
+        titleKey = "সম্পূর্ণ ভিডিও (সীমাহীন)",
+        subtitleKey = "কোনো সাইজ সীমা ছাড়া পুরো ভিডিও লোড · কম মেমোরিতে সতর্কতা",
+        minBufferMs = 300_000,
+        maxBufferMs = 12 * 3_600_000,
+        bufferForPlaybackMs = 1_500,
+        bufferForPlaybackAfterRebufferMs = 3_000,
+        backBufferMs = 90_000
+    );
+
+    companion object {
+        fun fromPref(raw: String?): PreloadMode = when (raw) {
+            "SMART" -> MIN_1
+            "HIGH" -> MIN_5
+            null, "" -> MIN_5
+            else -> entries.firstOrNull { it.name == raw } ?: MIN_5
+        }
+    }
 }
 
 private data class TrackOption(
@@ -282,6 +369,9 @@ class PlayerActivity : ComponentActivity() {
 
     private var isPlaying by mutableStateOf(false)
     private var isBuffering by mutableStateOf(true)
+    private var preloadMode by mutableStateOf(PreloadMode.MIN_5)
+    private var lowMemoryPreloadWarning by mutableStateOf(false)
+    private var liveNetSpeedText by mutableStateOf("")
     private var isMuted by mutableStateOf(false)
     private var isLooping by mutableStateOf(false)
     private var isLocked by mutableStateOf(false)
@@ -324,6 +414,11 @@ class PlayerActivity : ComponentActivity() {
         decoderMode = DecoderMode.entries.firstOrNull { it.name == savedDecoder } ?: DecoderMode.AUTO
         val savedRotation = prefs.getString("player_rotation_mode", RotationMode.AUTO.name)
         rotationMode = RotationMode.entries.firstOrNull { it.name == savedRotation } ?: RotationMode.AUTO
+        val savedPreload = prefs.getString("player_preload_mode", null)
+        preloadMode = PreloadMode.fromPref(savedPreload)
+        if (preloadMode == PreloadMode.FULL && isLowMemoryCondition()) {
+            lowMemoryPreloadWarning = true
+        }
         requestedOrientation = rotationMode.orientation
         selectedQualityTarget = prefs.getInt("player_quality_target", QUALITY_AUTO)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -578,9 +673,22 @@ class PlayerActivity : ComponentActivity() {
         }
         appliedQualityOverrideOnce = false
 
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                preloadMode.minBufferMs,
+                preloadMode.maxBufferMs,
+                preloadMode.bufferForPlaybackMs,
+                preloadMode.bufferForPlaybackAfterRebufferMs
+            )
+            .setBackBuffer(preloadMode.backBufferMs, false)
+            .setTargetBufferBytes(C.LENGTH_UNSET)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setTrackSelector(trackSelector)
             .setBandwidthMeter(bandwidthMeter)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
@@ -1323,6 +1431,8 @@ class PlayerActivity : ComponentActivity() {
         var showSubtitleDialog by remember { mutableStateOf(false) }
         var showQualityDialog by remember { mutableStateOf(false) }
         var showSpeedDialog by remember { mutableStateOf(false) }
+        var showPreloadDialog by remember { mutableStateOf(false) }
+        var showFullPreloadLowMemWarning by remember { mutableStateOf(false) }
         var showDecoderDialog by remember { mutableStateOf(false) }
         var showRotationDialog by remember { mutableStateOf(false) }
         var showInfoDialog by remember { mutableStateOf(false) }
@@ -1357,6 +1467,30 @@ class PlayerActivity : ComponentActivity() {
             if (hudOverlay != null) {
                 delay(900L)
                 hudOverlay = null
+            }
+        }
+
+        // Live network speed sampler while streaming remotely
+        LaunchedEffect(isBuffering, url) {
+            val isRemote = url.startsWith("http://", true) || url.startsWith("https://", true)
+            if (!isRemote) {
+                liveNetSpeedText = ""
+                return@LaunchedEffect
+            }
+            val uid = Process.myUid()
+            var lastBytes = TrafficStats.getUidRxBytes(uid)
+            var lastAt = System.currentTimeMillis()
+            while (true) {
+                delay(900L)
+                val nowBytes = TrafficStats.getUidRxBytes(uid)
+                val nowAt = System.currentTimeMillis()
+                val dt = (nowAt - lastAt).coerceAtLeast(1L)
+                if (lastBytes >= 0L && nowBytes >= lastBytes) {
+                    val bps = ((nowBytes - lastBytes) * 1000L) / dt
+                    liveNetSpeedText = formatNetworkSpeed(bps)
+                }
+                lastBytes = nowBytes
+                lastAt = nowAt
             }
         }
 
@@ -1700,13 +1834,83 @@ class PlayerActivity : ComponentActivity() {
                 }
             }
 
-            // Standalone buffering spinner when controls hidden or loading
+            // Runtime low-memory warning banner when Full preload is active
+            if (lowMemoryPreloadWarning && preloadMode == PreloadMode.FULL && playbackError == null && !inPipMode) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = cs.errorContainer.copy(alpha = 0.94f),
+                    border = BorderStroke(1.dp, cs.error.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(ComposeWindowInsets.statusBars)
+                        .padding(horizontal = 16.dp, vertical = 56.dp)
+                        .widthIn(max = 480.dp)
+                        .testTag("player_low_memory_warning_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_shield),
+                            contentDescription = null,
+                            tint = cs.onErrorContainer,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = Lang.t("ফোনের মেমোরি কম! সম্পূর্ণ প্রিলোডের কারণে প্লেয়ার স্লো বা বন্ধ হতে পারে।"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = cs.onErrorContainer,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TextButton(
+                            onClick = { applyPreloadMode(PreloadMode.MIN_5) }
+                        ) {
+                            Text(Lang.t("৫ মি."))
+                        }
+                        IconButton(
+                            onClick = { lowMemoryPreloadWarning = false }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = Lang.t("বন্ধ"),
+                                tint = cs.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Standalone buffering spinner + live network speed when controls hidden or loading
             if (isBuffering && playbackError == null && (!controlsVisible || inPipMode)) {
-                CircularProgressIndicator(
+                Column(
                     modifier = Modifier.align(Alignment.Center),
-                    color = cs.primary,
-                    strokeWidth = 3.dp
-                )
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = cs.primary,
+                        strokeWidth = 3.dp
+                    )
+                    if (liveNetSpeedText.isNotEmpty() && !inPipMode) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.Black.copy(alpha = 0.65f)
+                        ) {
+                            Text(
+                                text = liveNetSpeedText,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontFamily = JetBrainsMonoFamily,
+                                color = Color.White,
+                                modifier = Modifier
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .testTag("player_live_speed_badge")
+                            )
+                        }
+                    }
+                }
             }
 
             // Playback Error & Smart Recovery Overlay
@@ -2132,6 +2336,25 @@ class PlayerActivity : ComponentActivity() {
                                     color = Color.White,
                                     strokeWidth = 3.dp
                                 )
+                                if (liveNetSpeedText.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = Color.Black.copy(alpha = 0.68f),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .offset(y = 26.dp)
+                                    ) {
+                                        Text(
+                                            text = liveNetSpeedText,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontFamily = JetBrainsMonoFamily,
+                                            color = Color.White,
+                                            modifier = Modifier
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                .testTag("player_controls_live_speed")
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -2301,6 +2524,13 @@ class PlayerActivity : ComponentActivity() {
                                 active = speed != 1.0f,
                                 tag = "player_speed_button",
                                 onClick = { showSpeedDialog = true }
+                            )
+                            ControlPill(
+                                iconRes = R.drawable.ic_download,
+                                text = "${Lang.t("প্রিলোড")}: ${preloadMode.shortLabel}",
+                                active = preloadMode != PreloadMode.OFF,
+                                tag = "player_preload_button",
+                                onClick = { showPreloadDialog = true }
                             )
                             ControlPill(
                                 iconRes = R.drawable.ic_aspect_ratio,
@@ -2711,6 +2941,102 @@ class PlayerActivity : ComponentActivity() {
             )
         }
 
+        // Preload / Buffer Dialog
+        if (showPreloadDialog) {
+            AlertDialog(
+                onDismissRequest = { showPreloadDialog = false },
+                title = { Text(Lang.t("ভিডিও প্রিলোড / বাফার")) },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        PreloadMode.entries.forEach { option ->
+                            val selected = option == preloadMode
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        showPreloadDialog = false
+                                        if (option == PreloadMode.FULL && option != preloadMode && isLowMemoryCondition()) {
+                                            showFullPreloadLowMemWarning = true
+                                        } else if (option != preloadMode) {
+                                            applyPreloadMode(option)
+                                            hudOverlay = HudOverlay("↓", Lang.t(option.titleKey))
+                                        }
+                                    }
+                                    .padding(vertical = 10.dp, horizontal = 10.dp)
+                                    .testTag("player_preload_option_${option.name.lowercase(Locale.US)}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = Lang.t(option.titleKey),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                    Text(
+                                        text = Lang.t(option.subtitleKey),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (option == PreloadMode.FULL) cs.error else cs.onSurfaceVariant
+                                    )
+                                }
+                                if (selected) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_check),
+                                        contentDescription = null,
+                                        tint = cs.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showPreloadDialog = false }) { Text(Lang.t("বন্ধ")) }
+                }
+            )
+        }
+
+        // Low-memory confirmation dialog when switching to Full unlimited preload
+        if (showFullPreloadLowMemWarning) {
+            AlertDialog(
+                onDismissRequest = { showFullPreloadLowMemWarning = false },
+                title = { Text(Lang.t("মেমোরি কম — সতর্কতা")) },
+                text = {
+                    Text(
+                        Lang.t("আপনার ডিভাইসে এখন ফ্রি মেমোরি কম আছে। সম্পূর্ণ (সীমাহীন) প্রিলোড চালু করলে পুরো ভিডিও RAM-এ জমতে থাকবে এবং বড় ভিডিওতে অ্যাপ ক্র্যাশ বা ধীর হতে পারে।")
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showFullPreloadLowMemWarning = false
+                            applyPreloadMode(PreloadMode.FULL)
+                            lowMemoryPreloadWarning = true
+                            hudOverlay = HudOverlay("↓", Lang.t(PreloadMode.FULL.titleKey))
+                        },
+                        modifier = Modifier.testTag("player_full_preload_confirm_low_mem")
+                    ) {
+                        Text(Lang.t("তবুও চালু করুন"), color = cs.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showFullPreloadLowMemWarning = false
+                            applyPreloadMode(PreloadMode.MIN_5)
+                        }
+                    ) {
+                        Text(Lang.t("৫ মিনিট রাখুন"))
+                    }
+                }
+            )
+        }
+
         // Audio Track Dialog
         if (showAudioDialog) {
             AlertDialog(
@@ -2919,6 +3245,68 @@ class PlayerActivity : ComponentActivity() {
     private fun formatSpeed(s: Float): String {
         return if (s == s.toInt().toFloat()) s.toInt().toString()
         else String.format(Locale.US, "%.2f", s).trimEnd('0').trimEnd('.')
+    }
+
+    private fun formatNetworkSpeed(bytesPerSec: Long): String {
+        val bps = bytesPerSec.coerceAtLeast(0L)
+        return when {
+            bps >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB/s", bps / (1024f * 1024f))
+            bps >= 1024L -> String.format(Locale.US, "%.0f KB/s", bps / 1024f)
+            else -> "$bps B/s"
+        }
+    }
+
+    private fun applyPreloadMode(option: PreloadMode) {
+        preloadMode = option
+        if (option != PreloadMode.FULL) {
+            lowMemoryPreloadWarning = false
+        } else if (isLowMemoryCondition()) {
+            lowMemoryPreloadWarning = true
+        }
+        PrefsStore.prefs(this)
+            .edit()
+            .putString("player_preload_mode", option.name)
+            .apply()
+        val pos = currentPos()
+        if (!useLegacy) {
+            startExo(pos, activeSw)
+        }
+    }
+
+    private fun isLowMemoryCondition(): Boolean {
+        return try {
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            if (am != null) {
+                am.getMemoryInfo(memInfo)
+                if (memInfo.lowMemory || am.isLowRamDevice) return true
+                if (memInfo.availMem in 1L until 384L * 1024L * 1024L) return true
+            }
+            val rt = Runtime.getRuntime()
+            val freeHeap = rt.maxMemory() - (rt.totalMemory() - rt.freeMemory())
+            freeHeap in 1L until 48L * 1024L * 1024L
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (preloadMode == PreloadMode.FULL && (
+                level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                    level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+                )
+        ) {
+            lowMemoryPreloadWarning = true
+        }
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (preloadMode == PreloadMode.FULL) {
+            lowMemoryPreloadWarning = true
+        }
     }
 
     private fun formatTime(ms: Long): String {

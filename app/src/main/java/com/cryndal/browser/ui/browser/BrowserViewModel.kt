@@ -2494,6 +2494,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun launchWebApp(app: SavedWebApp) {
         if (!WebSecurity.isSafeHttpUrl(app.startUrl)) return
+        if (app.standalone) {
+            val launched = WebAppManifestExtractor.launchWebApp(appCtx, app)
+            if (launched) {
+                _activeStandaloneWebApp.value = null
+                return
+            }
+        }
         _activeStandaloneWebApp.value = if (app.standalone) app else null
         openTab(app.startUrl, incognito = false)
     }
@@ -3567,14 +3574,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val enc = try { URLEncoder.encode(q, "UTF-8") } catch (_: Exception) { q }
-        val url = when (engine) {
-            "google_ai" -> "https://www.google.com/search?udm=50&q=$enc"
-            "duckduckgo", "ddg" -> "https://duckduckgo.com/?q=$enc"
-            "bing" -> "https://www.bing.com/search?q=$enc"
-            "startpage" -> "https://www.startpage.com/do/search?query=$enc"
-            "brave" -> "https://search.brave.com/search?q=$enc"
-            else -> "https://www.google.com/search?q=$enc"
-        }
+        val url = com.cryndal.browser.core.SearchEngines.resolveUrl(engine, enc)
         val wv = activeWebView() ?: return
         _isUrlFocused.value = false
         _suggestions.value = emptyList()
@@ -3634,14 +3634,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             return toDirectUrl(input)
         }
         val enc = try { URLEncoder.encode(input, "UTF-8") } catch (_: Exception) { input }
-        return when (prefs.getString("search", "google")) {
-            "google_ai" -> "https://www.google.com/search?udm=50&q=$enc"
-            "duckduckgo", "ddg" -> "https://duckduckgo.com/?q=$enc"
-            "bing" -> "https://www.bing.com/search?q=$enc"
-            "startpage" -> "https://www.startpage.com/do/search?query=$enc"
-            "brave" -> "https://search.brave.com/search?q=$enc"
-            else -> "https://www.google.com/search?q=$enc"
-        }
+        return com.cryndal.browser.core.SearchEngines.resolveUrl(prefs.getString("search", "google"), enc)
     }
 
     fun prettyUrl(url: String?): String {

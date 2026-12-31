@@ -223,12 +223,7 @@ object WebAppManifestExtractor {
             SavedWebApp.ICON_DEFAULT -> IconCompat.createWithResource(context, R.mipmap.ic_launcher)
             else -> IconCompat.createWithBitmap(buildMonogramIcon(webApp.name, webApp.themeColorHex))
         }
-        val launchIntent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = Uri.parse(webApp.startUrl)
-            putExtra(EXTRA_WEB_APP_ID, webApp.id)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
+        val launchIntent = buildLaunchIntent(context, webApp)
         val safeLabel = webApp.name.trim().ifBlank { Creds.hostOf(webApp.startUrl) ?: "Web App" }.take(28)
         val info = ShortcutInfoCompat.Builder(context, "cryndal_webapp_${webApp.id}")
             .setShortLabel(safeLabel)
@@ -238,6 +233,27 @@ object WebAppManifestExtractor {
             .build()
         return try {
             ShortcutManagerCompat.requestPinShortcut(context, info, null)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun buildLaunchIntent(context: Context, webApp: SavedWebApp): Intent {
+        return Intent(context, WebAppActivity::class.java).apply {
+            action = Intent.ACTION_VIEW
+            data = Uri.parse("cryndal-webapp://app/${Uri.encode(webApp.id)}")
+            putExtra(EXTRA_WEB_APP_ID, webApp.id)
+            flags = Intent.FLAG_ACTIVITY_NEW_DOCUMENT or
+                Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
+                Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+    }
+
+    fun launchWebApp(context: Context, webApp: SavedWebApp): Boolean {
+        if (!WebSecurity.isSafeHttpUrl(webApp.startUrl)) return false
+        return try {
+            context.startActivity(buildLaunchIntent(context, webApp))
+            true
         } catch (_: Exception) {
             false
         }

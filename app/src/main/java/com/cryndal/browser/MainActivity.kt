@@ -351,7 +351,11 @@ class MainActivity : ComponentActivity() {
                         composable<ProxyVpnRoute> {
                             ProxyVpnScreen(
                                 onBack = { navController.popBackStack() },
-                                onSettingsChanged = { viewModel.onSettingsUpdated() }
+                                onSettingsChanged = { viewModel.onSettingsUpdated() },
+                                onOpenUrl = { url ->
+                                    navController.popBackStack(BrowserRoute, inclusive = false)
+                                    viewModel.openTab(url, incognito = false)
+                                }
                             )
                         }
 
@@ -459,7 +463,9 @@ class MainActivity : ComponentActivity() {
                         composable<WebAppsRoute> {
                             WebAppsScreen(
                                 onLaunchWebApp = { app ->
-                                    navController.popBackStack(BrowserRoute, inclusive = false)
+                                    if (!app.standalone) {
+                                        navController.popBackStack(BrowserRoute, inclusive = false)
+                                    }
                                     viewModel.launchWebApp(app)
                                 },
                                 onBack = { navController.popBackStack() }

@@ -153,11 +153,71 @@ data class QuickVpnToggleResult(
     val state: ProxyApplyState
 )
 
+data class FreeVpnProvider(
+    val id: String,
+    val name: String,
+    val badge: String,
+    val summaryKey: String,
+    val url: String
+)
+
 object ProxyManager {
     internal const val PREFS_NAME = "cryndal_proxy"
     const val ORBOT_PACKAGE = "org.torproject.android"
     const val ORBOT_OFFICIAL_URL = "https://orbot.app"
     const val ORBOT_HOST = "127.0.0.1"
+
+    val TRUSTED_FREE_VPN_PROVIDERS: List<FreeVpnProvider> = listOf(
+        FreeVpnProvider(
+            id = "vpngate",
+            name = "VPNGate (OpenVPN)",
+            badge = "OpenVPN · Free",
+            summaryKey = "বিশ্ববিদ্যালয় পরিচালিত ফ্রি পাবলিক OpenVPN সার্ভার তালিকা",
+            url = "https://www.vpngate.net/en/"
+        ),
+        FreeVpnProvider(
+            id = "openvpn",
+            name = "OpenVPN Connect",
+            badge = "Official App",
+            summaryKey = "VPNGate বা যেকোনো .ovpn ফাইল চালু করার অফিসিয়াল ক্লায়েন্ট",
+            url = "https://openvpn.net/client/"
+        ),
+        FreeVpnProvider(
+            id = "protonvpn",
+            name = "Proton VPN Free",
+            badge = "No Logs · Free",
+            summaryKey = "আনলিমিটেড ডেটা ও ওপেন-সোর্স বিশ্বস্ত ফ্রি VPN",
+            url = "https://protonvpn.com/free-vpn"
+        ),
+        FreeVpnProvider(
+            id = "riseup",
+            name = "RiseupVPN",
+            badge = "Open Source",
+            summaryKey = "অ্যাকাউন্ট ছাড়াই ওপেন-সোর্স ও বিজ্ঞাপন-মুক্ত ফ্রি VPN",
+            url = "https://riseup.net/en/vpn"
+        ),
+        FreeVpnProvider(
+            id = "psiphon",
+            name = "Psiphon",
+            badge = "Free · Proxy",
+            summaryKey = "সেন্সরশিপ বাইপাস ও লোকাল প্রক্সি সাপোর্টসহ ফ্রি VPN",
+            url = "https://psiphon.ca/"
+        ),
+        FreeVpnProvider(
+            id = "windscribe",
+            name = "Windscribe Free",
+            badge = "Free Tier",
+            summaryKey = "মাসিক ফ্রি ডেটা ও একাধিক দেশের সার্ভার সুবিধা",
+            url = "https://windscribe.com/"
+        ),
+        FreeVpnProvider(
+            id = "orbot",
+            name = "Orbot (Tor)",
+            badge = "Built-in Preset",
+            summaryKey = "Tor নেটওয়ার্কে সরাসরি SOCKS5/HTTP লোকাল প্রক্সি সংযোগ",
+            url = "https://orbot.app/"
+        )
+    )
 
     private const val KEY_MODE = "mode"
     private const val KEY_LAST_ACTIVE_MODE = "last_active_mode"

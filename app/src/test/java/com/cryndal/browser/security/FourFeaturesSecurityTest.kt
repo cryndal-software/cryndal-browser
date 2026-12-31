@@ -452,4 +452,58 @@ class FourFeaturesSecurityTest {
         assertEquals(1, restoredApps.size)
         assertEquals("Mail", restoredApps[0].name)
     }
+
+    @Test
+    fun backupOptionsFormFillFlagIsIndependentlyControlled() {
+        val full = BackupOptions()
+        assertTrue(full.formFill)
+        assertTrue(full.allSelected())
+
+        val withoutFormFill = full.copy(formFill = false)
+        assertFalse(withoutFormFill.allSelected())
+
+        FormFillStore.save(
+            context,
+            FormFillProfile(label = "Solo", fullName = "Rina Das", email = "rina@example.org", isDefault = true)
+        )
+        val baos = ByteArrayOutputStream()
+        Backup.save(context, baos, "StrongPassphrase!2026", BackupOptions(
+            settings = false,
+            profile = false,
+            passwords = false,
+            formFill = false,
+            bookmarksAndSites = false,
+            history = false,
+            tabsAndAi = false,
+            siteLogins = false
+        ))
+        FormFillStore.clear(context)
+        Backup.restore(context, ByteArrayInputStream(baos.toByteArray()), "StrongPassphrase!2026")
+        assertTrue(FormFillStore.list(context).isEmpty())
+    }
+
+    @Test
+    fun webAppLaunchIntentTargetsDedicatedDocumentWindow() {
+        val app = SavedWebApp(id = "docs-123", name = "Docs", startUrl = "https://docs.example.org/")
+        val intent = WebAppManifestExtractor.buildLaunchIntent(context, app)
+        assertEquals("cryndal-webapp://app/docs-123", intent.data?.toString())
+        assertEquals("docs-123", intent.getStringExtra(WebAppManifestExtractor.EXTRA_WEB_APP_ID))
+        assertTrue((intent.flags and android.content.Intent.FLAG_ACTIVITY_NEW_DOCUMENT) != 0)
+        assertEquals("com.cryndal.browser.webapps.WebAppActivity", intent.component?.className)
+    }
+
+    @Test
+    fun privacySearchEnginesAndTrustedVpnProvidersAreValidHttps() {
+        val ids = com.cryndal.browser.core.SearchEngines.all.map { it.id }
+        assertTrue(ids.containsAll(listOf("duckduckgo", "brave", "startpage", "qwant", "ecosia", "mojeek", "swisscows", "metager")))
+        com.cryndal.browser.core.SearchEngines.all.forEach { engine ->
+            assertTrue(engine.buildUrl("cryndal").startsWith("https://"))
+        }
+        val providers = com.cryndal.browser.core.ProxyManager.TRUSTED_FREE_VPN_PROVIDERS
+        assertTrue(providers.any { it.id == "vpngate" })
+        assertTrue(providers.any { it.id == "openvpn" })
+        providers.forEach { p ->
+            assertTrue("Expected https:// URL for ${p.id}", p.url.startsWith("https://"))
+        }
+    }
 }
